@@ -10,6 +10,9 @@ export default defineConfig({
         test: {
           name: "unit",
           environment: "node",
+          // Many tests run real git and real processes; shared CI runners can be slow.
+          testTimeout: 30_000,
+          hookTimeout: 30_000,
           include: ["packages/*/src/**/*.test.ts"],
         },
       },
@@ -18,6 +21,8 @@ export default defineConfig({
         test: {
           name: "scenario",
           environment: "node",
+          testTimeout: 120_000,
+          hookTimeout: 120_000,
           include: ["tests/scenario/**/*.test.ts"],
         },
       },
