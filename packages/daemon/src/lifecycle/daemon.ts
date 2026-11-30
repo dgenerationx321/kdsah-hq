@@ -9,6 +9,7 @@ import { createLogger, type DaemonLogger } from "../log/logger.js";
 import { createSecretRegistry, type SecretRegistry } from "../log/secret-registry.js";
 import { createProjectRegistry, type ProjectRegistry } from "../projects/registry.js";
 import { openGlobalDb, type GlobalDb } from "../storage/global/open-global-db.js";
+import type { CheckEnv } from "../setup/checks.js";
 import type { WsHubOptions } from "../ws/hub.js";
 import { readDaemonFile, removeDaemonFileIfOwned, writeDaemonFile } from "./daemon-file.js";
 import { pingDaemon } from "./discover.js";
@@ -28,6 +29,8 @@ export interface StartDaemonOptions {
   logStream?: Writable;
   /** WebSocket tuning (tests). */
   ws?: WsHubOptions;
+  /** Machine facts for the setup checks (tests). */
+  checkEnv?: () => CheckEnv;
 }
 
 export interface RunningDaemon {
@@ -152,6 +155,7 @@ export const startDaemon = async (options: StartDaemonOptions): Promise<RunningD
         requestStop();
       },
       ...(options.ws === undefined ? {} : { ws: options.ws }),
+      ...(options.checkEnv === undefined ? {} : { checkEnv: options.checkEnv }),
     });
     undo.push(() => app.close());
     boundPort = await listen(app, options.port ?? DEFAULT_PORT);

@@ -113,7 +113,8 @@ describe("GET /api/setup/checks", () => {
   it("needs a token and returns the report", async () => {
     const h = createHarness();
     try {
-      const daemon = await h.daemon(h.home());
+      // A fake machine: the route is under test here, not the CI runner's installed tools.
+      const daemon = await h.daemon(h.home(), { checkEnv: () => env("linux", everything) });
       expect((await fetch(`${daemon.url}/api/setup/checks`)).status).toBe(401);
       const report = (await (await h.api(daemon, "/api/setup/checks")).json()) as {
         checks: unknown[];

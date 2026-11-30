@@ -120,8 +120,10 @@ describe("SQLite event store performance (loose CI budgets)", () => {
     const readMs = performance.now() - start;
 
     expect(count).toBe(20_000);
-    expect(batchMs).toBeLessThan(2_000);
-    expect(singleMs).toBeLessThan(15_000);
-    expect(readMs / 2).toBeLessThan(1_000);
-  }, 60_000);
+    // Guards against gross regressions (e.g. accidentally quadratic code), not exact speed: shared
+    // CI runners are sometimes 10x slower than a laptop. Real budgets live in the Phase 3 perf suite.
+    expect(batchMs).toBeLessThan(10_000);
+    expect(singleMs).toBeLessThan(60_000);
+    expect(readMs / 2).toBeLessThan(5_000);
+  }, 180_000);
 });
