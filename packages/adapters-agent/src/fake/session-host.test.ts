@@ -1,0 +1,125 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { HqError, type Agent } from "@kdsah-hq/shared";
+import { FAKE_DIR } from "./script.js";
+import { agentEnvironment, createChildProcessSessionHost } from "./session-host.js";
+
+/** Review of PR #12: session host safety. */
+
+const dirs: string[] = [];
+afterEach(async () => {
+  for (const dir of dirs.splice(0)) {
+    const host = createChildProcessSessionHost({ workspaceOf: () => dir });
+    await host.kill("meera");
+    // On Windows a killed process keeps its working folder open until it has fully exited.
+    const deadline = Date.now() + 10_000;
+    while ((await host.isAlive("meera")) && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    // ...and Windows releases the folder a moment after that.
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+  }
+});
+
+const workspace = (): string => {
+  const dir = mkdtempSync(join(tmpdir(), "kdsah-host-"));
+  dirs.push(dir);
+  mkdirSync(join(dir, FAKE_DIR), { recursive: true });
+  return dir;
+};
+
+const agent = { id: "meera" } as Agent;
+const node = (code: string): string[] => [process.execPath, "-e", code];
+
+const waitFor = async (check: () => boolean, ms = 15_000): Promise<void> => {
+  const deadline = Date.now() + ms;
+  while (!check()) {
+    if (Date.now() > deadline) throw new Error("timed out");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+};
+
+describe("agent environment", () => {
+  it("passes only what a program needs, never the daemon's secrets", () => {
+    process.env.KDSAH_TEST_SECRET_TOKEN = "do-not-leak";
+    try {
+      const env = agentEnvironment({ EXTRA: "1" });
+      expect(env).not.toHaveProperty("KDSAH_TEST_SECRET_TOKEN");
+      expect(env.EXTRA).toBe("1");
+      expect(Object.keys(env).some((k) => k.toUpperCase() === "PATH")).toBe(true);
+    } finally {
+      delete process.env.KDSAH_TEST_SECRET_TOKEN;
+    }
+  });
+
+  it("is what the agent process actually sees", async () => {
+    const dir = workspace();
+    process.env.KDSAH_TEST_SECRET_TOKEN = "do-not-leak";
+    try {
+      const host = createChildProcessSessionHost({ workspaceOf: () => dir });
+      await host.start(
+        agent,
+        node("require('fs').writeFileSync('env.json', JSON.stringify(process.env))"),
+        dir,
+        {},
+      );
+      await waitFor(() => existsSync(join(dir, "env.json")));
+    } finally {
+      delete process.env.KDSAH_TEST_SECRET_TOKEN;
+    }
+    await waitFor(() => readFileSync(join(dir, "env.json"), "utf8").endsWith("}"));
+    expect(readFileSync(join(dir, "env.json"), "utf8")).not.toContain("do-not-leak");
+  });
+});
+
+describe("child-process session host", () => {
+  it("refuses to start a second session for a running agent", async () => {
+    const dir = workspace();
+    const host = createChildProcessSessionHost({ workspaceOf: () => dir });
+    await host.start(agent, node("setInterval(() => {}, 1000)"), dir, {});
+    const error: unknown = await host.start(agent, node(""), dir, {}).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(HqError);
+    expect((error as HqError).code).toBe("CONFLICT");
+  });
+
+  it("rejects a command that cannot start instead of crashing the daemon", async () => {
+    const dir = workspace();
+    const host = createChildProcessSessionHost({ workspaceOf: () => dir });
+    const error: unknown = await host
+      .start(agent, ["kdsah-no-such-binary-xyz"], dir, {})
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(HqError);
+    expect((error as HqError).message).toMatch(/Could not start agent meera/);
+  });
+
+  it("does not trust a pid recorded before the machine last booted", async () => {
+    const dir = workspace();
+    writeFileSync(join(dir, FAKE_DIR, "pid"), JSON.stringify({ pid: process.pid, startedAt: 0 }));
+    expect(await createChildProcessSessionHost({ workspaceOf: () => dir }).isAlive("meera")).toBe(
+      false,
+    );
+  });
+
+  it("delivers output across polls, including multibyte text, and survives a recreated log", async () => {
+    const dir = workspace();
+    const host = createChildProcessSessionHost({ workspaceOf: () => dir });
+    const log = join(dir, FAKE_DIR, "output.log");
+    writeFileSync(log, "");
+    let seen = "";
+    const stop = host.onOutput("meera", (chunk) => {
+      seen += chunk;
+    });
+    const hindi = Buffer.from("नमस्ते\n", "utf8");
+    writeFileSync(log, hindi.subarray(0, 4), { flag: "a" });
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    writeFileSync(log, hindi.subarray(4), { flag: "a" });
+    await waitFor(() => seen.includes("नमस्ते"));
+    writeFileSync(log, "after\n");
+    await waitFor(() => seen.includes("after"));
+    stop();
+    expect(seen).not.toContain("�");
+  });
+});

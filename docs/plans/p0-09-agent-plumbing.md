@@ -7,8 +7,8 @@ Phase plan: docs/plans/phase-0.md → P0-09 (OQ-1: thin slice of Phase 1).
 Goal: agents talk to HQ only through hooks and the Team MCP server, identified by their own token; the
 four Phase 0 tools work; every hook is validated and turned into events.
 Branch: `feat/p0-agent-plumbing`
-Status: In review (autonomous mode)
-Stopped at / next step: implemented; PR open, review + CI, then merge. Next: P0-10 fake agent.
+Status: Done (merged via #11 on 2026-12-01)
+Stopped at / next step: done.
 
 ## Design
 
