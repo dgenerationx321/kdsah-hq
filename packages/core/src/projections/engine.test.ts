@@ -41,11 +41,15 @@ const withSnapshotEvery = (every: number): Phase0Projections => ({
     ...PHASE0_PROJECTIONS.pullRequests,
     projection: { ...PHASE0_PROJECTIONS.pullRequests.projection, snapshotEvery: every },
   },
+  actions: {
+    ...PHASE0_PROJECTIONS.actions,
+    projection: { ...PHASE0_PROJECTIONS.actions.projection, snapshotEvery: every },
+  },
 });
 
 const spySink = () => {
   const table = () => ({ write: vi.fn(), replaceAll: vi.fn() });
-  return { tasks: table(), agents: table(), pullRequests: table() };
+  return { tasks: table(), agents: table(), pullRequests: table(), actions: table() };
 };
 
 const setup = <R extends Registrations>(

@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import type {
+  ActionRow,
   AgentRow,
   Phase0Projections,
   ProjectionSink,
@@ -9,7 +10,7 @@ import type {
 } from "@kdsah-hq/core";
 import { SIZE_WEIGHT } from "@kdsah-hq/shared";
 import { withSqliteErrors } from "./errors.js";
-import { agents, pullRequests, tasks } from "./schema.js";
+import { actionItems, agents, pullRequests, tasks } from "./schema.js";
 
 const taskValues = (row: TaskRow): typeof tasks.$inferInsert => ({
   id: row.id,
@@ -49,6 +50,18 @@ const pullRequestValues = (row: PullRequestRow): typeof pullRequests.$inferInser
   branch: row.branch,
   state: row.state,
   updatedAt: row.updatedAt,
+});
+
+const actionValues = (row: ActionRow): typeof actionItems.$inferInsert => ({
+  id: row.id,
+  kind: row.kind,
+  agentId: row.agentId ?? null,
+  taskId: row.taskId ?? null,
+  title: row.title,
+  body: row.body ?? null,
+  status: row.status,
+  resolution: row.resolution ?? null,
+  at: row.resolvedAt ?? row.createdAt,
 });
 
 /**
@@ -119,6 +132,26 @@ export const createSqliteProjectionSink = (
       withSqliteErrors("rewriting the pull_requests table", () => {
         db.delete(pullRequests).run();
         for (const row of rows) db.insert(pullRequests).values(pullRequestValues(row)).run();
+      });
+    },
+  },
+  actions: {
+    write: ({ upserts, deletes }) => {
+      withSqliteErrors("updating the action_items table", () => {
+        for (const row of upserts) {
+          const values = actionValues(row);
+          db.insert(actionItems)
+            .values(values)
+            .onConflictDoUpdate({ target: actionItems.id, set: values })
+            .run();
+        }
+        for (const id of deletes) db.delete(actionItems).where(eq(actionItems.id, id)).run();
+      });
+    },
+    replaceAll: (rows) => {
+      withSqliteErrors("rewriting the action_items table", () => {
+        db.delete(actionItems).run();
+        for (const row of rows) db.insert(actionItems).values(actionValues(row)).run();
       });
     },
   },

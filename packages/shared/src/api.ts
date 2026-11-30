@@ -2,7 +2,7 @@ import { z } from "zod";
 import { HQ_ERROR_CODES } from "./errors.js";
 import { AgentIdSchema, ProjectIdSchema } from "./ids.js";
 import { JsonValueSchema, type StoredEvent } from "./events/index.js";
-import type { AgentView, PullRequestRow, TaskRow } from "./projections.js";
+import type { ActionRow, AgentView, PullRequestRow, TaskRow } from "./projections.js";
 
 /** HTTP bodies and WebSocket messages used in Phase 0 (§2.3). */
 
@@ -78,6 +78,8 @@ export interface ProjectSnapshot {
   tasks: Record<string, TaskRow>;
   agents: Record<string, AgentView>;
   pullRequests: Record<string, PullRequestRow>;
+  /** Inbox items (open and resolved). */
+  actions: Record<string, ActionRow>;
 }
 
 /** One prerequisite check (§1.17 wizard step 2). `fix` is the install command for this OS. */

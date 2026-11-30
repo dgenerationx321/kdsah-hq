@@ -1,5 +1,6 @@
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from "fastify";
 import type { Logger as Pino } from "pino";
+import type { AgentSupervisor } from "../agents/supervisor.js";
 import { registerHookRoutes } from "../hooks/route.js";
 import { registerMcpRoutes } from "../mcp/route.js";
 import type { ProjectRegistry } from "../projects/registry.js";
@@ -7,6 +8,7 @@ import { registerWsHub, type WsHubOptions } from "../ws/hub.js";
 import type { CheckEnv } from "../setup/checks.js";
 import { registerAuth, type DaemonTokens } from "./auth.js";
 import { registerErrorHandling } from "./errors.js";
+import { registerActionRoutes } from "./routes/actions.js";
 import { registerDaemonRoutes } from "./routes/daemon.js";
 import { registerProjectRoutes } from "./routes/projects.js";
 import { registerSetupRoutes } from "./routes/setup.js";
@@ -21,6 +23,8 @@ export interface ServerDeps {
   ws?: WsHubOptions;
   /** Machine facts for the setup checks (tests inject a fake machine). */
   checkEnv?: () => CheckEnv;
+  /** Runs agents and the PR flow for wired projects (absent: no agents run). */
+  supervisor?: AgentSupervisor;
 }
 
 /** The daemon's HTTP + WebSocket API (§2.3). Routes are added task by task. */
@@ -41,6 +45,7 @@ export const buildServer = async (deps: ServerDeps): Promise<FastifyInstance> =>
   registerSetupRoutes(app, deps.checkEnv);
   registerHookRoutes(app, deps.registry);
   registerMcpRoutes(app, deps.registry);
+  registerActionRoutes(app, deps.registry, deps.supervisor);
   await registerWsHub(app, deps.registry, deps.ws);
   return app;
 };

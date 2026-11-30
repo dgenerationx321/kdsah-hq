@@ -12,6 +12,9 @@
     },
     "./main": {
       "default": "./dist/main.js"
+    },
+    "./testing/main-fake": {
+      "default": "./dist/testing/main-fake.js"
     }
   },
   "files": [

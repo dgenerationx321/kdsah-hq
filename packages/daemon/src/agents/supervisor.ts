@@ -1,0 +1,337 @@
+import { randomBytes } from "node:crypto";
+import { eventsForChecks, eventsForGates, planRecovery, reconcilePrs } from "@kdsah-hq/core";
+import {
+  HqError,
+  type ActionRow,
+  type Agent,
+  type AgentAdapter,
+  type GateKind,
+  type GateRunner,
+  type GitProvider,
+  type HqEvent,
+  type IdGen,
+  type Logger,
+  type SessionHost,
+} from "@kdsah-hq/shared";
+import type { HqHome } from "../home.js";
+import type { ProjectRegistry } from "../projects/registry.js";
+import type { ProjectRuntime } from "../projects/runtime.js";
+import { provisionWorkspace } from "../workspace/plain.js";
+import { mintAgentToken } from "./tokens.js";
+
+/** What a project's agents run on: injected (fakes in tests, real CLIs and providers in Phase 1). */
+export interface AgentRuntime {
+  adapter: AgentAdapter;
+  sessionHost: SessionHost;
+  provider: GitProvider;
+  /** URL or path agents clone from. */
+  remote: string;
+  gateRunner: GateRunner;
+  /** Gates a PR must pass after the checks; none in Phase 0 (OQ-2). */
+  requiredGates?: readonly GateKind[];
+}
+
+export interface AgentWiring {
+  /** The runtime for a project, or undefined when its agents are not run by this daemon. */
+  forProject(
+    projectId: string,
+    tokens: { tokenFor(agentId: string): string },
+  ): AgentRuntime | undefined;
+  /** How often PRs are reconciled with the provider (default 2 s). */
+  pollMs?: number;
+}
+
+export interface AgentSupervisor {
+  isWired(projectId: string): boolean;
+  /** Starts (or restarts) an agent's session with a fresh token and an optional resume prompt. */
+  startAgent(projectId: string, agentId: string, prompt?: string): Promise<void>;
+  /** One pass: PRs from the provider, then checks and gates for tasks that are due. */
+  reconcile(projectId: string): Promise<void>;
+  /** Daemon start (§2.5): reconcile, then restart or return work as the recovery plan says. */
+  recover(projectId: string): Promise<void>;
+  /** The user's merge decision (§1.9), atomic with respect to polls and other decisions. */
+  resolveMerge(
+    projectId: string,
+    actionId: string,
+    decision: "approve" | "deny",
+  ): Promise<ActionRow>;
+  startPolling(): void;
+  /** Stops polling and waits for work already running, so nothing writes after shutdown. */
+  stop(): Promise<void>;
+}
+
+const opaqueIds: IdGen = { next: () => `hq_${randomBytes(9).toString("base64url")}` };
+
+/**
+ * Runs agents and the PR flow for every wired project. Each project's work is queued, so a poll, a
+ * merge decision and recovery never interleave between reading state and appending events.
+ */
+export const createAgentSupervisor = (deps: {
+  home: HqHome;
+  registry: ProjectRegistry;
+  wiring: AgentWiring;
+  logger: Logger;
+}): AgentSupervisor => {
+  const { home, registry, wiring, logger } = deps;
+  const tokens = new Map<string, string>();
+  const runtimes = new Map<string, AgentRuntime | undefined>();
+  const queues = new Map<string, Promise<unknown>>();
+  let poller: NodeJS.Timeout | undefined;
+  let stopping = false;
+
+  const key = (projectId: string, agentId: string): string => `${projectId}/${agentId}`;
+
+  const lookup = (projectId: string): AgentRuntime | undefined => {
+    if (!runtimes.has(projectId)) {
+      runtimes.set(
+        projectId,
+        wiring.forProject(projectId, {
+          tokenFor: (agentId) => {
+            const token = tokens.get(key(projectId, agentId));
+            if (token === undefined)
+              throw new HqError("INTERNAL", `Agent ${agentId} has no token yet`);
+            return token;
+          },
+        }),
+      );
+    }
+    return runtimes.get(projectId);
+  };
+
+  const runtimeFor = (projectId: string): AgentRuntime => {
+    const runtime = lookup(projectId);
+    if (runtime === undefined) {
+      throw new HqError("NOT_FOUND", `Agents of project ${projectId} are not run by this daemon`);
+    }
+    return runtime;
+  };
+
+  const queued = <T>(projectId: string, work: () => Promise<T>): Promise<T> => {
+    const next = (queues.get(projectId) ?? Promise.resolve()).then(() => {
+      if (stopping) throw new HqError("CONFLICT", "The daemon is shutting down");
+      return work();
+    });
+    queues.set(
+      projectId,
+      next.catch(() => undefined),
+    );
+    return next;
+  };
+
+  const append = (project: ProjectRuntime, events: HqEvent[]): void => {
+    if (events.length > 0) project.store.appendMany(events, { actor: "hq" });
+  };
+
+  const startAgentNow = async (
+    projectId: string,
+    agentId: string,
+    prompt?: string,
+  ): Promise<void> => {
+    const project = registry.runtime(projectId);
+    const runtime = runtimeFor(projectId);
+    if (project.engine.state("agents")[agentId] === undefined) {
+      throw new HqError("NOT_FOUND", `No agent ${agentId} in project ${projectId}`);
+    }
+    // A new token on every start (§1.6): the previous session's token stops working at once.
+    const { token, tokenHash } = mintAgentToken();
+    tokens.set(key(projectId, agentId), token);
+    project.store.append(
+      {
+        type: "agent.state",
+        agentId: agentId as never,
+        status: "provisioning",
+        tokenHash,
+        restarted: true,
+      },
+      { actor: "hq" },
+    );
+    const row = project.engine.state("agents")[agentId];
+    if (row === undefined) throw new HqError("INTERNAL", `Agent ${agentId} vanished`);
+    const agent: Agent = { ...row };
+    const workspace = await provisionWorkspace({
+      home,
+      projectId,
+      agent,
+      remote: runtime.remote,
+      adapter: runtime.adapter,
+    });
+    await runtime.sessionHost.kill(agentId);
+    await runtime.sessionHost.start(agent, runtime.adapter.launchCommand(agent), workspace, {
+      ...(prompt === undefined ? {} : { HQ_RESUME_PROMPT: prompt }),
+    });
+    logger.info({ projectId, agentId }, "agent session started");
+  };
+
+  const reconcileNow = async (projectId: string): Promise<void> => {
+    const project = registry.runtime(projectId);
+    const runtime = runtimeFor(projectId);
+    const prs = await runtime.provider.listPullRequests();
+    append(
+      project,
+      reconcilePrs(
+        {
+          tasks: project.engine.state("tasks"),
+          pullRequests: project.engine.state("pullRequests"),
+          actions: project.engine.state("actions"),
+        },
+        prs,
+      ),
+    );
+
+    for (const task of Object.values(project.engine.state("tasks"))) {
+      if (task.prNumber === undefined) continue;
+      // Checks and gates only for a PR that is still open on the provider.
+      const pr = prs.find((p) => p.number === task.prNumber);
+      if (pr?.state !== "open") continue;
+      if (task.status === "checks") {
+        const result = await runtime.gateRunner.runChecks(pr);
+        const current = project.engine.state("tasks")[task.id];
+        if (current?.status !== "checks") continue; // moved meanwhile
+        append(project, eventsForChecks(current, pr.number, result, opaqueIds));
+      }
+      const fresh = project.engine.state("tasks")[task.id];
+      if (fresh?.status === "gates" || fresh?.status === "ready_to_merge") {
+        append(
+          project,
+          eventsForGates(
+            fresh,
+            runtime.requiredGates ?? [],
+            project.engine.state("actions"),
+            opaqueIds,
+          ),
+        );
+      }
+    }
+  };
+
+  const recoverNow = async (projectId: string): Promise<void> => {
+    const project = registry.runtime(projectId);
+    const runtime = runtimeFor(projectId);
+    await reconcileNow(projectId);
+    const agents = project.engine.state("agents");
+    const alive = new Map<string, boolean>();
+    for (const agent of Object.values(agents))
+      alive.set(agent.id, await runtime.sessionHost.isAlive(agent.id));
+    const handoffs = new Map<string, string>();
+    for (const event of project.store.since(0, { types: ["handoff.written"] })) {
+      if (event.type === "handoff.written") handoffs.set(event.taskId, event.summary);
+    }
+    for (const action of planRecovery(
+      { agents, tasks: project.engine.state("tasks") },
+      alive,
+      handoffs,
+    )) {
+      if (action.kind === "restart") {
+        await startAgentNow(projectId, action.agentId, action.prompt);
+      } else {
+        append(project, [
+          {
+            type: "task.status",
+            taskId: action.taskId,
+            from: action.from,
+            to: "todo",
+            reason: "agent lost",
+          },
+        ]);
+      }
+    }
+  };
+
+  const resolveMergeNow = async (
+    projectId: string,
+    actionId: string,
+    decision: "approve" | "deny",
+  ): Promise<ActionRow> => {
+    const project = registry.runtime(projectId);
+    const action = project.engine.state("actions")[actionId];
+    if (action === undefined) throw new HqError("NOT_FOUND", `No Inbox item ${actionId}`);
+    if (action.status !== "open")
+      throw new HqError("CONFLICT", `Inbox item ${actionId} is already resolved`);
+    if (action.kind !== "merge" || action.taskId === undefined || action.prNumber === undefined) {
+      throw new HqError("CONFLICT", `Inbox items of kind ${action.kind} are not handled yet`);
+    }
+    const task = project.engine.state("tasks")[action.taskId];
+    if (task?.status !== "ready_to_merge") {
+      throw new HqError("CONFLICT", `Task ${action.taskId} is not ready to merge any more`, {
+        fix: "It changed after this item was created; a new merge item appears once it is ready again.",
+      });
+    }
+    const resolve = (resolution: "approved" | "denied"): void => {
+      if (project.engine.state("actions")[actionId]?.status === "open") {
+        project.store.append(
+          { type: "action.resolved", actionId: actionId, resolution, by: "user" },
+          { actor: "user" },
+        );
+      }
+    };
+
+    if (decision === "deny") {
+      project.store.append(
+        {
+          type: "task.status",
+          taskId: action.taskId,
+          from: "ready_to_merge",
+          to: "in_progress",
+          reason: "merge denied",
+        },
+        { actor: "user" },
+      );
+      resolve("denied");
+    } else {
+      const runtime = runtimeFor(projectId);
+      // Merge only the head HQ checked: if the provider now shows a different one, refuse.
+      const checked = project.engine.state("pullRequests")[String(action.prNumber)]?.headSha;
+      const live = (await runtime.provider.listPullRequests()).find(
+        (p) => p.number === action.prNumber,
+      );
+      if (live?.state === "open" && live.headSha !== checked) {
+        throw new HqError(
+          "CONFLICT",
+          `Pull request #${String(action.prNumber)} changed after it was checked`,
+          {
+            fix: "Its new commits are checked automatically; approve the new merge item when it appears.",
+          },
+        );
+      }
+      await runtime.provider.merge(action.prNumber);
+      try {
+        await reconcileNow(projectId); // records pr.merged, done, and resolves the item
+      } finally {
+        resolve("approved"); // the merge happened even if recording the rest failed
+      }
+    }
+    const resolved = project.engine.state("actions")[actionId];
+    if (resolved === undefined) throw new HqError("INTERNAL", `Inbox item ${actionId} vanished`);
+    return resolved;
+  };
+
+  const wiredProjects = (): string[] =>
+    registry.list().flatMap((project) => (lookup(project.id) === undefined ? [] : [project.id]));
+
+  return {
+    isWired: (projectId) => lookup(projectId) !== undefined,
+    startAgent: (projectId, agentId, prompt) =>
+      queued(projectId, () => startAgentNow(projectId, agentId, prompt)),
+    reconcile: (projectId) => queued(projectId, () => reconcileNow(projectId)),
+    recover: (projectId) => queued(projectId, () => recoverNow(projectId)),
+    resolveMerge: (projectId, actionId, decision) =>
+      queued(projectId, () => resolveMergeNow(projectId, actionId, decision)),
+    startPolling() {
+      poller ??= setInterval(() => {
+        for (const projectId of wiredProjects()) {
+          void queued(projectId, () => reconcileNow(projectId)).catch((error: unknown) => {
+            if (!stopping)
+              logger.warn({ err: error, projectId }, "PR reconcile failed; will retry");
+          });
+        }
+      }, wiring.pollMs ?? 2_000);
+      poller.unref();
+    },
+    async stop() {
+      stopping = true;
+      if (poller !== undefined) clearInterval(poller);
+      poller = undefined;
+      await Promise.allSettled([...queues.values()]);
+    },
+  };
+};

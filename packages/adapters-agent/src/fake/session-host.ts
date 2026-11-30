@@ -186,16 +186,28 @@ export const createChildProcessSessionHost = (options: {
 
     isAlive: (agentId) => Promise.resolve(alive(agentId) !== undefined),
 
-    kill: (agentId) => {
+    /** Resolves only once the process has really exited, so a restart can start right after. */
+    kill: async (agentId) => {
       const pid = alive(agentId);
-      if (pid !== undefined) {
-        try {
-          process.kill(pid);
-        } catch {
-          // already gone
-        }
+      if (pid === undefined) return;
+      try {
+        process.kill(pid);
+      } catch {
+        return; // already gone
       }
-      return Promise.resolve();
+      const deadline = Date.now() + 10_000;
+      while (isPidAlive(pid)) {
+        if (Date.now() > deadline) {
+          throw new HqError(
+            "INTERNAL",
+            `Agent ${agentId}'s session did not stop within 10 seconds`,
+            {
+              fix: `End process ${String(pid)} by hand.`,
+            },
+          );
+        }
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
     },
   };
 };

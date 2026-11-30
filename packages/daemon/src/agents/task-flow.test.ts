@@ -1,0 +1,266 @@
+import { createServer } from "node:net";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  createChildProcessSessionHost,
+  createFakeAgentAdapter,
+  type FakeScriptInput,
+} from "@kdsah-hq/adapters-agent/testing";
+import { runGit } from "@kdsah-hq/adapters-git";
+import {
+  cloneRemote,
+  commitFile,
+  createBareRemote,
+  createLocalBareGitProvider,
+} from "@kdsah-hq/adapters-git/testing";
+import {
+  parseEvent,
+  type ActionRow,
+  type HqEvent,
+  type RegisterProjectResult,
+} from "@kdsah-hq/shared";
+import { EVENT_FIXTURES } from "@kdsah-hq/shared/testing";
+import { passThroughGateRunner } from "../flow/pass-through-gates.js";
+import type { HqHome } from "../home.js";
+import type { RunningDaemon } from "../lifecycle/daemon.js";
+import { createHarness } from "../testing/harness.js";
+import { mintAgentToken } from "./tokens.js";
+import type { AgentWiring } from "./supervisor.js";
+
+let h = createHarness();
+afterEach(async () => {
+  await h.cleanup();
+  h = createHarness();
+});
+
+const ev = (type: keyof typeof EVENT_FIXTURES, overrides: Record<string, unknown> = {}): HqEvent =>
+  parseEvent({ ...EVENT_FIXTURES[type], ...overrides });
+
+const BRANCH = "meera/M1-T01-add-greeting";
+const SCRIPT: FakeScriptInput = {
+  version: 1,
+  agent: { name: "Meera" },
+  steps: [
+    { hook: "SessionStart" },
+    { mcp: "get_my_task" },
+    { hook: "UserPromptSubmit" },
+    { git: "branch" },
+    { write: { path: "src/hello.txt", content: "hello\n" } },
+    { git: "commit" },
+    { git: "push" },
+    { open_pr: { title: "[${task.id}] ${task.title}", body: "Adds src/hello.txt" } },
+    {
+      mcp: "write_handoff",
+      args: {
+        taskId: "${task.id}",
+        summary: "Adds src/hello.txt",
+        howToTest: ["cat src/hello.txt"],
+      },
+    },
+    { hook: "Stop" },
+    { wait_for: { pr_state: "merged", timeoutMs: 120_000 } },
+  ],
+};
+
+const freePort = (): Promise<number> =>
+  new Promise((resolve) => {
+    const server = createServer();
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      server.close(() => {
+        resolve(typeof address === "object" && address !== null ? address.port : 0);
+      });
+    });
+  });
+
+const until = async (
+  check: () => boolean | Promise<boolean>,
+  what: string,
+  ms = 60_000,
+): Promise<void> => {
+  const deadline = Date.now() + ms;
+  while (!(await check())) {
+    if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}`);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+};
+
+const wiringFor = (home: HqHome, bare: string, port: number): AgentWiring => ({
+  pollMs: 150,
+  forProject: (projectId, tokens) => ({
+    adapter: createFakeAgentAdapter({
+      hqUrl: () => `http://127.0.0.1:${String(port)}`,
+      tokenFor: (agentId) => tokens.tokenFor(agentId),
+      scriptFor: () => SCRIPT,
+      provider: { kind: "local", bare },
+    }),
+    sessionHost: createChildProcessSessionHost({
+      workspaceOf: (id) => join(home.agentsDir(projectId), id),
+    }),
+    provider: createLocalBareGitProvider({ bare }),
+    remote: bare,
+    gateRunner: passThroughGateRunner,
+  }),
+});
+
+/** A daemon with agent wiring, a bare remote, a registered project and task M1-T01 assigned to meera. */
+const setup = async () => {
+  const home = h.home();
+  const port = await freePort();
+  const base = join(home.root, "..", `flow-${String(Date.now())}`);
+  const bare = await createBareRemote({ dir: base });
+  const repo = await cloneRemote(bare, join(base, "repo"));
+  const wiring = wiringFor(home, bare, port);
+  const daemon = await h.daemon(home, { port, agents: wiring });
+  const { project } = (await (
+    await h.api(daemon, "/api/projects", { body: { path: repo } })
+  ).json()) as RegisterProjectResult;
+  const runtime = daemon.registry.runtime(project.id);
+  runtime.store.appendMany(
+    [
+      ev("agent.hired", { tokenHash: mintAgentToken().tokenHash }),
+      ev("task.created"),
+      ev("task.assigned", { branch: BRANCH }),
+    ],
+    { actor: "hq" },
+  );
+  const sessions = createChildProcessSessionHost({
+    workspaceOf: (id) => join(home.agentsDir(project.id), id),
+  });
+  h.defer(() => sessions.kill("meera"));
+  return { home, port, bare, repo, wiring, daemon, runtime, projectId: project.id, sessions };
+};
+
+const task = (daemon: RunningDaemon, projectId: string) =>
+  daemon.registry.runtime(projectId).engine.state("tasks")["M1-T01"];
+const openMergeItem = (daemon: RunningDaemon, projectId: string): ActionRow | undefined =>
+  Object.values(daemon.registry.runtime(projectId).engine.state("actions")).find(
+    (a) => a.kind === "merge" && a.status === "open",
+  );
+
+const toReady = async (s: Awaited<ReturnType<typeof setup>>) => {
+  await s.daemon.supervisor?.startAgent(s.projectId, "meera");
+  await until(() => openMergeItem(s.daemon, s.projectId) !== undefined, "a merge item");
+  expect(task(s.daemon, s.projectId)?.status).toBe("ready_to_merge");
+  const item = openMergeItem(s.daemon, s.projectId);
+  if (item === undefined) throw new Error("no merge item");
+  return item;
+};
+
+const resolve = (s: Awaited<ReturnType<typeof setup>>, actionId: string, decision: string) =>
+  h.api(s.daemon, `/api/projects/${s.projectId}/actions/${actionId}`, { body: { decision } });
+
+describe("task flow: agent PR → checks → merge item → user decision", () => {
+  it("approve merges through the provider, finishes the task and resolves the item once", async () => {
+    const s = await setup();
+    const item = await toReady(s);
+    const approved = await resolve(s, item.id, "approve");
+    expect(approved.status).toBe(200);
+    expect(await approved.json()).toMatchObject({ status: "resolved", resolution: "approved" });
+    expect(task(s.daemon, s.projectId)?.status).toBe("done");
+    expect((await runGit(["show", "main:src/hello.txt"], { cwd: s.bare })).stdout).toBe("hello\n");
+    const types = [...s.runtime.store.since(0)].map((e) => e.type);
+    expect(types.filter((t) => t === "pr.opened")).toHaveLength(1);
+    expect(types.filter((t) => t === "pr.merged")).toHaveLength(1);
+    expect((await resolve(s, item.id, "approve")).status).toBe(409);
+    expect((await resolve(s, "nope_000000", "approve")).status).toBe(404);
+  });
+
+  it("deny sends the task back to its author (ADR 0003)", async () => {
+    const s = await setup();
+    const item = await toReady(s);
+    expect((await resolve(s, item.id, "deny")).status).toBe(200);
+    expect(task(s.daemon, s.projectId)?.status).toBe("in_progress");
+    expect(s.runtime.engine.state("actions")[item.id]).toMatchObject({
+      status: "resolved",
+      resolution: "denied",
+    });
+  });
+
+  it("a merge conflict is reported plainly and the item stays open", async () => {
+    const s = await setup();
+    const item = await toReady(s);
+    const other = await cloneRemote(s.bare, join(s.repo, "..", "other"));
+    await commitFile(other, "src/hello.txt", "conflicting\n");
+    await runGit(["push", "--quiet", "origin", "main"], { cwd: other });
+    const response = await resolve(s, item.id, "approve");
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: "CONFLICT" });
+    expect(openMergeItem(s.daemon, s.projectId)?.id).toBe(item.id);
+  });
+});
+
+describe("agent sessions and recovery", () => {
+  it("each start rotates the agent's token; the old one stops working", async () => {
+    const s = await setup();
+    await s.daemon.supervisor?.startAgent(s.projectId, "meera");
+    const first = s.runtime.engine.state("agents").meera?.tokenHash;
+    await s.daemon.supervisor?.startAgent(s.projectId, "meera");
+    const second = s.runtime.engine.state("agents").meera?.tokenHash;
+    expect(first).toBeDefined();
+    expect(second).not.toBe(first);
+  });
+
+  it("after a daemon crash, recovery restarts the agent with work and the flow completes", async () => {
+    const s = await setup();
+    await s.daemon.supervisor?.startAgent(s.projectId, "meera");
+    await until(
+      () => (task(s.daemon, s.projectId)?.status ?? "") !== "assigned",
+      "the agent to start",
+    );
+    // Crash: the daemon stops and the agent's session dies with it.
+    await s.daemon.stop();
+    await s.sessions.kill("meera");
+    await until(async () => !(await s.sessions.isAlive("meera")), "the agent to die", 15_000);
+
+    const again = await h.daemon(s.home, { port: s.port, agents: s.wiring });
+    expect(await s.sessions.isAlive("meera")).toBe(true);
+    await until(
+      () => openMergeItem(again, s.projectId) !== undefined,
+      "a merge item after recovery",
+    );
+    const item = openMergeItem(again, s.projectId);
+    if (item === undefined) throw new Error("no merge item");
+    expect(
+      (
+        await h.api(again, `/api/projects/${s.projectId}/actions/${item.id}`, {
+          body: { decision: "approve" },
+        })
+      ).status,
+    ).toBe(200);
+    expect(task(again, s.projectId)?.status).toBe("done");
+    const events = [...again.registry.runtime(s.projectId).store.since(0)];
+    expect(events.filter((e) => e.type === "pr.opened")).toHaveLength(1);
+    expect(
+      events.filter((e) => e.type === "agent.state" && e.restarted === true).length,
+    ).toBeGreaterThanOrEqual(2);
+    expect(await createLocalBareGitProvider({ bare: s.bare }).listPullRequests()).toHaveLength(1);
+  });
+});
+
+describe("review of PR #13", () => {
+  it("refuses to merge a head that was pushed after the checks, even if the provider already saw it", async () => {
+    const s = await setup();
+    const item = await toReady(s);
+    // Stop polling so HQ keeps the checked head, then push and let the provider see the new head.
+    await s.daemon.supervisor?.stop();
+    const workspace = join(s.home.agentsDir(s.projectId), "meera");
+    await commitFile(workspace, "src/unchecked.txt", "never checked\n");
+    await runGit(["push", "--quiet", "origin", BRANCH], { cwd: workspace });
+    await createLocalBareGitProvider({ bare: s.bare }).listPullRequests();
+    const runtime = s.daemon.registry.runtime(s.projectId);
+    const supervisorAgain = (await import("./supervisor.js")).createAgentSupervisor({
+      home: s.home,
+      registry: s.daemon.registry,
+      wiring: s.wiring,
+      logger: s.daemon.logger.port,
+    });
+    const error: unknown = await supervisorAgain
+      .resolveMerge(s.projectId, item.id, "approve")
+      .catch((e: unknown) => e);
+    expect((error as { code?: string }).code).toBe("CONFLICT");
+    expect((error as Error).message).toMatch(/changed after it was checked/);
+    await expect(runGit(["show", "main:src/unchecked.txt"], { cwd: s.bare })).rejects.toThrow();
+    expect(runtime.engine.state("actions")[item.id]?.status).toBe("open");
+  });
+});
