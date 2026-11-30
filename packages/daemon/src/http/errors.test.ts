@@ -45,6 +45,28 @@ describe("API error handling", () => {
     expect(response.json()).toMatchObject({ code: "VALIDATION_FAILED" });
   });
 
+  it("labels an oversized body REQUEST_TOO_LARGE and a wrong content type UNSUPPORTED_MEDIA_TYPE", async () => {
+    const small = Fastify({ logger: false, bodyLimit: 16 });
+    registerErrorHandling(small);
+    small.post("/json", (request) => request.body ?? null);
+    const tooLarge = await small.inject({
+      method: "POST",
+      url: "/json",
+      headers: { "content-type": "application/json" },
+      payload: JSON.stringify({ pad: "x".repeat(100) }),
+    });
+    expect(tooLarge.statusCode).toBe(413);
+    expect(tooLarge.json()).toMatchObject({ code: "REQUEST_TOO_LARGE" });
+    const wrongType = await small.inject({
+      method: "POST",
+      url: "/json",
+      headers: { "content-type": "application/xml" },
+      payload: "<a/>",
+    });
+    expect(wrongType.statusCode).toBe(415);
+    expect(wrongType.json()).toMatchObject({ code: "UNSUPPORTED_MEDIA_TYPE" });
+  });
+
   it("maps codes to HTTP statuses", () => {
     expect(statusFor("UNAUTHORIZED")).toBe(401);
     expect(statusFor("FORBIDDEN")).toBe(403);

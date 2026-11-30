@@ -235,17 +235,6 @@ describe("daemon API guard", () => {
     }
   });
 
-  it("labels an oversized body REQUEST_TOO_LARGE", async () => {
-    const daemon = await start(freshHome());
-    const response = await api(daemon, "/api/daemon/shutdown", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ pad: "x".repeat(2 * 1024 * 1024) }),
-    });
-    expect(response.status).toBe(413);
-    expect(await response.json()).toMatchObject({ code: "REQUEST_TOO_LARGE" });
-  });
-
   it("answers unknown routes with a NOT_FOUND body", async () => {
     const daemon = await start(freshHome());
     const response = await api(daemon, "/api/nope");
