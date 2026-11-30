@@ -6,7 +6,8 @@ import { HqError } from "@kdsah-hq/shared";
 import { defaultBranch, originUrl, repoRoot } from "./read.js";
 import { GitCommandError, redactUrlCredentials, runGit } from "./run.js";
 
-const base = realpathSync(mkdtempSync(join(tmpdir(), "kdsah-hq-git-")));
+// .native expands Windows 8.3 short names (RUNNER~1), which git never prints.
+const base = realpathSync.native(mkdtempSync(join(tmpdir(), "kdsah-hq-git-")));
 afterAll(() => {
   rmSync(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
