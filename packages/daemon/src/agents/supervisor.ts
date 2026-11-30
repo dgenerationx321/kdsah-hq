@@ -50,7 +50,11 @@ export interface AgentSupervisor {
   startAgent(projectId: string, agentId: string, prompt?: string): Promise<void>;
   /** One pass: PRs from the provider, then checks and gates for tasks that are due. */
   reconcile(projectId: string): Promise<void>;
-  /** Daemon start (§2.5): reconcile, then restart or return work as the recovery plan says. */
+  /**
+   * Daemon start (§2.5): reconcile, then restart or return work as the recovery plan says. If it
+   * fails (e.g. the provider is briefly unavailable) the project stays pending and every poll retries
+   * recovery instead of a plain reconcile, until it succeeds.
+   */
   recover(projectId: string): Promise<void>;
   /** The user's merge decision (§1.9), atomic with respect to polls and other decisions. */
   resolveMerge(
@@ -81,6 +85,8 @@ export const createAgentSupervisor = (deps: {
   const queues = new Map<string, Promise<unknown>>();
   let poller: NodeJS.Timeout | undefined;
   let stopping = false;
+  /** Projects whose recovery failed; polls retry recovery for them. */
+  const pendingRecovery = new Set<string>();
 
   const key = (projectId: string, agentId: string): string => `${projectId}/${agentId}`;
 
@@ -318,15 +324,28 @@ export const createAgentSupervisor = (deps: {
     startAgent: (projectId, agentId, prompt) =>
       queued(projectId, () => startAgentNow(projectId, agentId, prompt)),
     reconcile: (projectId) => queued(projectId, () => reconcileNow(projectId)),
-    recover: (projectId) => queued(projectId, () => recoverNow(projectId)),
+    recover: (projectId) =>
+      queued(projectId, async () => {
+        pendingRecovery.add(projectId);
+        await recoverNow(projectId);
+        pendingRecovery.delete(projectId);
+      }),
     resolveMerge: (projectId, actionId, decision) =>
       queued(projectId, () => resolveMergeNow(projectId, actionId, decision)),
     startPolling() {
       poller ??= setInterval(() => {
         for (const projectId of wiredProjects()) {
-          void queued(projectId, () => reconcileNow(projectId)).catch((error: unknown) => {
-            if (!stopping)
-              logger.warn({ err: error, projectId }, "PR reconcile failed; will retry");
+          const recovering = pendingRecovery.has(projectId);
+          void queued(projectId, async () => {
+            if (!pendingRecovery.has(projectId)) return reconcileNow(projectId);
+            await recoverNow(projectId);
+            pendingRecovery.delete(projectId);
+            logger.info({ projectId }, "recovery completed on retry");
+          }).catch((error: unknown) => {
+            if (!stopping) {
+              const what = recovering ? "recovery" : "PR reconcile";
+              logger.warn({ err: error, projectId }, `${what} failed; will retry`);
+            }
           });
         }
       }, wiring.pollMs ?? 2_000);

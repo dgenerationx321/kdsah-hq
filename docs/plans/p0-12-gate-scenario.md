@@ -78,3 +78,10 @@ invariant is never a replay compared with itself.
    after the daemon's hard kill stayed a zombie, and signal 0 still succeeds for a zombie. The session
    host now treats a `/proc/<pid>/stat` state of Z or X as exited on Linux, which also covers real
    containers run without an init.
+8. macOS/Windows CI (S3, S4): a daemon hard-killed during a PR poll leaves the local PR store's lock
+   behind. The store counted a lock stale after 30 s but waiters gave up after 15 s, so the restarted
+   daemon's recovery (S3) and the test's merge (S4) failed before they could take it over. Now the
+   heartbeat is 2 s, a lock is stale after 10 s, and waiters wait the stale time plus 5 s, so a crashed
+   holder's lock is always taken over (`store.test.ts`).
+9. A startup recovery that fails is no longer skipped until the next daemon start: the project stays
+   pending and every poll retries recovery until it succeeds (`task-flow.test.ts`, mutation-checked).

@@ -226,14 +226,18 @@ export const startDaemon = async (options: StartDaemonOptions): Promise<RunningD
     logger.port.info({ port: boundPort, version }, "daemon started");
 
     // §2.5 recovery on start: every wired project is reconciled with its provider and its agents are
-    // restarted where needed; then PRs are polled. A failing project is logged, not fatal.
+    // restarted where needed; then PRs are polled. A failing project is logged, not fatal, and its
+    // recovery is retried by the poller until it succeeds.
     if (supervisor !== undefined) {
       for (const project of registry.list()) {
         if (!supervisor.isWired(project.id)) continue;
         try {
           await supervisor.recover(project.id);
         } catch (error) {
-          logger.port.warn({ err: error, projectId: project.id }, "recovery skipped for project");
+          logger.port.warn(
+            { err: error, projectId: project.id },
+            "recovery failed for project; polling will retry it",
+          );
         }
       }
       supervisor.startPolling();
