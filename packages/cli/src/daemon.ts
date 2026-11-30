@@ -75,8 +75,15 @@ export const startDaemonProcess = (deps: DaemonDeps, port: number): Promise<Daem
       settled = true;
       fn();
     };
-    const startError = (): HqError =>
-      fromDaemonStderr(readFileSync(stderrPath).subarray(offset).toString("utf8"));
+    const startError = (): HqError => {
+      try {
+        return fromDaemonStderr(readFileSync(stderrPath).subarray(offset).toString("utf8"));
+      } catch {
+        return new HqError("INTERNAL", "The daemon failed to start", {
+          fix: "Run npx kdsah-hq doctor, then try again.",
+        });
+      }
+    };
 
     started.on("error", (error) => {
       settle(() => {
@@ -87,6 +94,8 @@ export const startDaemonProcess = (deps: DaemonDeps, port: number): Promise<Daem
     // one to wait for, and polling continues instead of failing.
     let lostRace = false;
     started.on("exit", () => {
+      // After a timeout we ended the child ourselves; nothing is waiting for its exit any more.
+      if (settled) return;
       const error = startError();
       if (/starting right now|took over|already running/i.test(error.message)) {
         lostRace = true;
