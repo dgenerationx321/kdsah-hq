@@ -7,8 +7,8 @@ Goal: pure projections for tasks, agents and pull requests that enforce §2.1 at
 in memory, written through to the §1.5 tables in the same transaction as the event, snapshotted every
 N events, and rebuilt on start from snapshot + tail — proven equal to a replay from zero.
 Branch: `feat/p0-projections`
-Status: In review (approved 2026-11-30, D1–D3 accepted)
-Stopped at / next step: implemented, all checks green locally; PR open. Next: P0-05 daemon lifecycle.
+Status: Done (merged via #6 on 2026-11-30)
+Stopped at / next step: done.
 
 ## Design
 
