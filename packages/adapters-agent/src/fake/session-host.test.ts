@@ -4,7 +4,11 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { HqError, type Agent } from "@kdsah-hq/shared";
 import { EXITED_FILE, FAKE_DIR } from "./script.js";
-import { agentEnvironment, createChildProcessSessionHost } from "./session-host.js";
+import {
+  agentEnvironment,
+  createChildProcessSessionHost,
+  procStatIsExited,
+} from "./session-host.js";
 
 /** Review of PR #12: session host safety. */
 
@@ -41,6 +45,19 @@ const waitFor = async (check: () => boolean, ms = 15_000): Promise<void> => {
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
 };
+
+describe("procStatIsExited", () => {
+  it.each([
+    ["1234 (node) S 1 1234", false],
+    ["1234 (node) R 1 1234", false],
+    ["1234 (node) Z 1 1234", true],
+    ["1234 (node) X 1 1234", true],
+    ["1234 (my (odd) name) Z 1 1234", true],
+    ["1234 (Z) S 1 1234", false],
+  ])("%s → %s", (stat, exited) => {
+    expect(procStatIsExited(stat)).toBe(exited);
+  });
+});
 
 describe("agent environment", () => {
   it("passes only what a program needs, never the daemon's secrets", () => {

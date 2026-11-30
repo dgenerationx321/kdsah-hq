@@ -74,3 +74,7 @@ invariant is never a replay compared with itself.
 5. Port race: the first daemon start retries on a new port if the daemon exits during start (before
    any agent knows the port).
 6. `gate-world.ts` split: seeding and the database checks moved to `gate-checks.ts`.
+7. Bare-Linux CI (container `node:22-bookworm-slim`, PID 1 does not reap): an orphaned agent killed
+   after the daemon's hard kill stayed a zombie, and signal 0 still succeeds for a zombie. The session
+   host now treats a `/proc/<pid>/stat` state of Z or X as exited on Linux, which also covers real
+   containers run without an init.

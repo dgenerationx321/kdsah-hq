@@ -53,13 +53,38 @@ export const agentEnvironment = (extra: Record<string, string>): Record<string, 
   return { ...env, ...extra };
 };
 
+/**
+ * Whether a Linux `/proc/<pid>/stat` line describes a process that has already exited: a zombie (Z) or
+ * a dead one (X). The state follows the last ")" because the command name may contain spaces or ")".
+ */
+export const procStatIsExited = (stat: string): boolean => {
+  const state = stat
+    .slice(stat.lastIndexOf(")") + 1)
+    .trim()
+    .charAt(0);
+  return state === "Z" || state === "X";
+};
+
+/**
+ * An orphaned agent (its daemon was killed) is reparented to PID 1; in a container whose PID 1 does
+ * not reap children it stays a zombie after it exits, and signal 0 still succeeds for it.
+ */
+const isExitedOnLinux = (pid: number): boolean => {
+  if (process.platform !== "linux") return false;
+  try {
+    return procStatIsExited(readFileSync(`/proc/${String(pid)}/stat`, "utf8"));
+  } catch {
+    return false; // no /proc: rely on the signal check
+  }
+};
+
 const isPidAlive = (pid: number): boolean => {
   try {
     process.kill(pid, 0);
-    return true;
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === "EPERM";
   }
+  return !isExitedOnLinux(pid);
 };
 
 interface PidRecord {
