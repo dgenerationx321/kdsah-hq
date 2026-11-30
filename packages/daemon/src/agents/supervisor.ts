@@ -29,6 +29,8 @@ export interface AgentRuntime {
   gateRunner: GateRunner;
   /** Gates a PR must pass after the checks; none in Phase 0 (OQ-2). */
   requiredGates?: readonly GateKind[];
+  /** Extra environment for agent sessions (never secrets; agents get an allowlisted env otherwise). */
+  sessionEnv?: Record<string, string>;
 }
 
 export interface AgentWiring {
@@ -157,6 +159,7 @@ export const createAgentSupervisor = (deps: {
     });
     await runtime.sessionHost.kill(agentId);
     await runtime.sessionHost.start(agent, runtime.adapter.launchCommand(agent), workspace, {
+      ...runtime.sessionEnv,
       ...(prompt === undefined ? {} : { HQ_RESUME_PROMPT: prompt }),
     });
     logger.info({ projectId, agentId }, "agent session started");

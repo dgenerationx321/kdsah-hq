@@ -5,5 +5,21 @@
     "outDir": "../.tsbuild/tests"
   },
   "include": ["scenario/**/*.ts"],
-  "references": [{ "path": "../packages/shared" }]
+  "references": [
+    {
+      "path": "../packages/shared"
+    },
+    {
+      "path": "../packages/core"
+    },
+    {
+      "path": "../packages/daemon"
+    },
+    {
+      "path": "../packages/adapters-git"
+    },
+    {
+      "path": "../packages/adapters-agent"
+    }
+  ]
 }

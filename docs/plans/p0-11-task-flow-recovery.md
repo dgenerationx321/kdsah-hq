@@ -7,8 +7,8 @@ is the truth for PRs). Phase plan: docs/plans/phase-0.md → P0-11 (OQ-2 pass-th
 Goal: everything the gate needs between "agent opened a PR" and "PR merged", and a daemon start that
 puts every task and agent back where the event log and the git provider say they are.
 Branch: `feat/p0-task-flow-recovery`
-Status: In review (autonomous mode)
-Stopped at / next step: implemented; PR open, review + CI, then merge. Next: P0-12 gate scenario tests.
+Status: Done (merged via #13 on 2026-12-01)
+Stopped at / next step: done.
 
 ## Design
 

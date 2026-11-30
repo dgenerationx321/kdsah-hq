@@ -1,0 +1,103 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { createLocalBareGitProvider } from "@kdsah-hq/adapters-git/testing";
+import { BRANCH, createGateWorld, waitFor, type GateWorld } from "./gate-world.js";
+
+/**
+ * THE PHASE 0 GATE (full-project.md §1.21): a fake agent takes a scripted task to a merged PR on a local
+ * bare git remote, and a daemon restart in the middle resumes correctly. Real processes throughout: a
+ * real daemon process (hard-killed), detached fake-agent processes, real git, the real CLI.
+ */
+
+const worlds: GateWorld[] = [];
+afterEach(async () => {
+  for (const world of worlds.splice(0)) await world.cleanup();
+});
+
+const world = async (name: string): Promise<GateWorld> => {
+  const w = await createGateWorld(name);
+  worlds.push(w);
+  await w.registerAndSeed();
+  return w;
+};
+
+/** Waits for the merge item, approves it, and waits for the task to be done. */
+const approveWhenReady = async (w: GateWorld): Promise<void> => {
+  let actionId: string | undefined;
+  await waitFor(async () => (actionId = await w.openMergeItem()) !== undefined, "a merge item");
+  expect(await w.approve(actionId ?? "")).toBe(200);
+  await waitFor(
+    async () => (await w.snapshot()).tasks["M1-T01"]?.status === "done",
+    "the task to be done",
+  );
+};
+
+describe("Phase 0 gate", () => {
+  it("S1 — no crash: the fake agent's task goes all the way to a merged PR", async () => {
+    const w = await world("s1");
+    await w.startDaemon(); // recovery starts the seeded agent
+    await approveWhenReady(w);
+    await w.assertResumedCorrectly();
+    expect(w.restarts()).toBe(1);
+  }, 300_000);
+
+  it("S2 — daemon hard-killed after the push; the agent keeps working and the restart resumes", async () => {
+    const w = await world("s2");
+    w.writeConfig({ KDSAH_FAKE_PAUSE: "pushed" });
+    await w.startDaemon();
+    await waitFor(() => w.paused("pushed"), "the agent to push its branch");
+
+    await w.hardKillDaemon();
+    w.release("pushed"); // the agent opens its PR while HQ is down; its MCP call keeps retrying
+    await waitFor(
+      async () =>
+        (await createLocalBareGitProvider({ bare: w.bare }).listPullRequests()).some(
+          (p) => p.branch === BRANCH,
+        ),
+      "the agent to open its PR while HQ is down",
+    );
+    expect(w.agentAlive()).toBe(true);
+
+    w.writeConfig({});
+    await w.startDaemon(); // the agent is alive, so recovery leaves it; the poller finds the PR
+    await approveWhenReady(w);
+    await w.assertResumedCorrectly();
+    expect(w.restarts()).toBe(1); // never restarted: it survived the daemon crash
+  }, 300_000);
+
+  it("S3 — daemon and agent both killed after the PR; recovery restarts the agent and it resumes", async () => {
+    const w = await world("s3");
+    w.writeConfig({ KDSAH_FAKE_PAUSE: "pr-opened" });
+    await w.startDaemon();
+    await waitFor(() => w.paused("pr-opened"), "the agent to open its PR");
+
+    await w.hardKillDaemon();
+    await w.killAgent();
+    w.release("pr-opened");
+
+    w.writeConfig({});
+    await w.startDaemon(); // recovery: agent has work, no session → restart with a new token
+    await waitFor(() => w.agentAlive(), "recovery to restart the agent");
+    await approveWhenReady(w);
+    await w.assertResumedCorrectly(); // exactly one pr.opened: the resumed agent opened no second PR
+    expect(w.restarts()).toBe(2);
+  }, 300_000);
+
+  it("S4 — daemon hard-killed while the merge item is open; the PR is merged on the provider meanwhile", async () => {
+    const w = await world("s4");
+    await w.startDaemon();
+    await waitFor(async () => (await w.openMergeItem()) !== undefined, "a merge item");
+
+    await w.hardKillDaemon();
+    const provider = createLocalBareGitProvider({ bare: w.bare });
+    await provider.listPullRequests();
+    await provider.merge(1); // the user merges "on GitHub" while HQ is down
+
+    await w.startDaemon(); // reconcile on start records pr.merged once and finishes the task
+    await waitFor(
+      async () => (await w.snapshot()).tasks["M1-T01"]?.status === "done",
+      "the task to be done",
+    );
+    expect(await w.openMergeItem()).toBeUndefined();
+    await w.assertResumedCorrectly();
+  }, 300_000);
+});

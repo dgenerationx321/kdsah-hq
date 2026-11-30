@@ -1,0 +1,61 @@
+# P0-12 Gate scenario tests, docs, phase close
+
+Spec: full-project.md §1.21 Phase 0 gate ("a fake agent takes a scripted task to a merged PR on a local
+git remote, and a daemon restart mid-task resumes correctly"), §1.12 (daemon crash: resume from the last
+checkpoint), §2.5 (recovery), §2.8 (scenario tests, local bare remote). Phase plan:
+docs/plans/phase-0.md §1 (definition of "resumes correctly") and P0-12.
+Goal: prove the Phase 0 gate with **real processes** on every CI OS: a real daemon process (hard-killed
+mid-task), real detached fake-agent processes, real git on a local bare remote, and the real CLI.
+Branch: `feat/p0-gate-scenario`
+Status: In review (autonomous mode)
+Stopped at / next step: PR open, review + CI; then the user signs off the Phase 0 gate.
+
+## Design
+
+`tests/scenario/gate.test.ts`, one temp world per scenario:
+
+1. A bare remote and a user clone; a free port; a config file for the test-only daemon entry
+   (`packages/daemon/dist/testing/main-fake.js`: fake agents, child-process sessions, local provider).
+2. Start the daemon process; register the clone **with the real CLI** (`npx kdsah-hq` path, which finds
+   the running daemon); stop the daemon gracefully.
+3. Seed `agent.hired`, `task.created`, `task.assigned` into `project.db` (no scheduler or lead in
+   Phase 0, OQ-1) through the real event store and projections.
+4. Start the daemon again: **recovery** sees an agent with work and no session and starts it — the
+   same path a real restart takes.
+5. Drive and break the run with the agent's pause points, a **hard kill** of the daemon process
+   (`SIGKILL` / `TerminateProcess`), and approvals through the HTTP API.
+
+| Scenario | Break                                                                                                    | What must happen                                                                                                                                         |
+| -------- | -------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| S1       | none                                                                                                     | merge item appears; approve; task `done`, PR merged, file on `main`                                                                                      |
+| S2       | daemon hard-killed after the branch is pushed, before the PR; agent keeps running                        | agent opens the PR while HQ is down (hooks dropped, MCP retried); restarted daemon sees the agent alive, reconciles the PR → merge item → approve → done |
+| S3       | daemon **and** agent killed after the PR is opened, before the handoff                                   | restarted daemon restarts the agent with a new token; the agent resumes idempotently (no second PR) → merge item → approve → done                        |
+| S4       | daemon hard-killed while the merge item is open; the PR is merged directly on the provider ("on GitHub") | restarted daemon records `pr.merged` once, finishes the task and resolves the item                                                                       |
+
+**Invariants checked after every scenario** (phase-0.md §1), on the stopped daemon's `project.db`:
+
+1. task `done`; PR merged on the provider; `src/hello.txt` on the bare repo's `main`;
+2. exactly one `pr.opened`, one `pr.merged` and one `task.assigned`;
+3. projections rebuilt from snapshot + tail equal a replay of every event from id 1;
+4. every transition is legal — the replay applies the §2.1 rules and would throw on an illegal one.
+
+Small wiring addition: `AgentRuntime.sessionEnv` (extra environment for agent sessions, here
+`KDSAH_FAKE_PAUSE`) — needed because agent processes now get an allowlisted environment only.
+
+## Files
+
+`tests/scenario/gate.test.ts`, `tests/scenario/gate-world.ts`; `packages/daemon/src/agents/supervisor.ts`
+(`sessionEnv`), `packages/daemon/src/testing/main-fake.ts` (`agentEnv`); README "Development";
+`docs/plans/phase-0.md` (status and results).
+
+## Acceptance (= Phase 0 gate)
+
+S1–S4 green in CI on macOS, Ubuntu, Windows and bare Linux. Declaring the gate passed and moving
+"Current phase" in CLAUDE.md is the user's call (CLAUDE.md autonomous-mode stop point).
+
+## Results
+
+S1–S4 pass locally on Windows (about 6–7 s each, twice in a row). Mutation check: with recovery
+disabled the gate fails. Snapshot note: the daemon snapshots every 500 events, so these short runs
+rebuild from the log alone; snapshot + tail equality is covered by the core property test, and the gate
+additionally compares the incrementally written `tasks` table with the replayed state.
