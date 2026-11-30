@@ -65,6 +65,18 @@ const diff = (previous: Rows, next: Rows): RowChange<object> => {
   return { upserts, deletes };
 };
 
+/** A snapshot's state, or undefined if it is not a JSON object (damaged): never trusted blindly. */
+const parseSnapshot = (text: string): Rows | undefined => {
+  try {
+    const value: unknown = JSON.parse(text);
+    return typeof value === "object" && value !== null && !Array.isArray(value)
+      ? (value as Rows)
+      : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
 const applyOne = (entry: Entry, state: Rows, event: StoredEvent, replaying: boolean): Rows => {
   try {
     return entry.registration.projection.apply(state, event);
@@ -148,24 +160,36 @@ export const createProjectionEngine = <R extends Registrations>(
     const replace: Entry[] = [];
     for (const entry of entries) {
       const snapshot = storage.getSnapshot(entry.name);
-      if (snapshot?.version === entry.registration.version) {
-        entry.state = JSON.parse(snapshot.state) as Rows;
+      const restored =
+        snapshot?.version === entry.registration.version
+          ? parseSnapshot(snapshot.state)
+          : undefined;
+      if (snapshot !== undefined && restored !== undefined) {
+        entry.state = restored;
         entry.lastEventId = snapshot.lastEventId;
       } else {
-        if (snapshot !== undefined) {
-          logger?.warn(
-            { projection: entry.name, from: snapshot.version, to: entry.registration.version },
-            "projection format changed; replaying all events",
-          );
-        }
         entry.state = entry.registration.initial;
         entry.lastEventId = 0;
-        replace.push(entry);
+        if (snapshot !== undefined) {
+          // Format changed or snapshot damaged: replay everything and rewrite the table, which may
+          // have been written by older projection logic. Without any snapshot the table is
+          // already consistent (written in the append transaction), so it is left alone.
+          logger?.warn(
+            {
+              projection: entry.name,
+              from: snapshot.version,
+              to: entry.registration.version,
+              damaged: snapshot.version === entry.registration.version,
+            },
+            "projection snapshot unusable; replaying all events",
+          );
+          replace.push(entry);
+        }
       }
       entry.sinceSnapshot = 0;
       entry.staged = undefined;
     }
-    const from = Math.min(...entries.map((entry) => entry.lastEventId));
+    const from = entries.length === 0 ? 0 : Math.min(...entries.map((entry) => entry.lastEventId));
     for (const event of readEvents(storage, from)) {
       for (const entry of entries) {
         if (event.id <= entry.lastEventId) continue;

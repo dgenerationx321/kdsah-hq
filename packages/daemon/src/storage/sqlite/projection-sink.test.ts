@@ -104,18 +104,50 @@ describe("SQLite projection tables", () => {
     expect(second.engine.state("agents")).toEqual(replayed.agents);
   });
 
+  const snapshotEvery = (every: number, version = 1): Phase0Projections => ({
+    ...PHASE0_PROJECTIONS,
+    tasks: {
+      ...PHASE0_PROJECTIONS.tasks,
+      version,
+      projection: { ...PHASE0_PROJECTIONS.tasks.projection, snapshotEvery: every },
+    },
+  });
+
   it("are rewritten from events when a projection's format version changes", () => {
-    const first = start("bump.db");
+    const first = start("bump.db", snapshotEvery(1));
     first.store.appendMany(happyPath, { actor: "hq" });
     first.db.sqlite.prepare("UPDATE tasks SET status = 'garbage'").run();
     first.db.close();
     opened.splice(opened.indexOf(first.db), 1);
 
-    const bumped: Phase0Projections = {
-      ...PHASE0_PROJECTIONS,
-      tasks: { ...PHASE0_PROJECTIONS.tasks, version: 2 },
-    };
-    const second = start("bump.db", bumped);
+    const second = start("bump.db", snapshotEvery(1, 2));
     expect(rows(second.db, "tasks")).toEqual([expect.objectContaining({ status: "checks" })]);
+  });
+
+  it("are rewritten from events when the snapshot is damaged", () => {
+    const first = start("damaged.db", snapshotEvery(1));
+    first.store.appendMany(happyPath, { actor: "hq" });
+    first.db.sqlite
+      .prepare("UPDATE snapshots SET state = '{trunc' WHERE projection = 'tasks'")
+      .run();
+    first.db.close();
+    opened.splice(opened.indexOf(first.db), 1);
+
+    const second = start("damaged.db", snapshotEvery(1));
+    expect(second.engine.state("tasks")).toEqual(
+      replayFromZero(PHASE0_PROJECTIONS, second.store.since(0)).tasks,
+    );
+  });
+
+  it("are left alone on restart when there is no snapshot yet", () => {
+    const first = start("nosnap.db");
+    first.store.appendMany(happyPath, { actor: "hq" });
+    // A sentinel only survives the restart if nothing rewrites the table.
+    first.db.sqlite.prepare("UPDATE tasks SET title = 'sentinel'").run();
+    first.db.close();
+    opened.splice(opened.indexOf(first.db), 1);
+
+    const second = start("nosnap.db");
+    expect(rows(second.db, "tasks")).toEqual([expect.objectContaining({ title: "sentinel" })]);
   });
 });

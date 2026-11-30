@@ -181,3 +181,20 @@ transition-table cases and a 300-run property test; daemon 24).
 
 - Cross-projection checks (assigned agent exists and has the task's role) — scheduler, Phase 2.
 - `doctor --verify` can use `replayFromZero` to compare tables with a full replay (Phase 3 CLI polish).
+
+## Independent review (PR #6) — all 9 findings fixed
+
+1. `rounds` counted every failing gate → now `max(rounds, event.round)`, once per round.
+2. Failed checks did not count → they do: checks failures are `gate.failed { gate: "checks" }` (P0-02 D1).
+3. A new push (`pr.opened` without `taskId`) erased the PR's task link → kept.
+4. `reverted → todo` kept assignee/branch/PR/rounds → fresh attempt clears them, rounds 0.
+5. A blocked task could not return to todo when its agent was lost → allowed when blocked from
+   `assigned`/`in_progress` (§2.1).
+6. A damaged snapshot crashed rebuild with a raw `SyntaxError` → full replay + table rewrite, logged.
+7. No registrations → `Math.min()` gave `Infinity` → guarded.
+8. Tables were rewritten on every start when no snapshot existed yet → only on version mismatch or a
+   damaged snapshot (sentinel test proves the table is left alone otherwise).
+9. `sessionId` outlived the session → dropped on `offline`/`stopped`.
+
+Regression tests in `review-fixes.test.ts` and `projection-sink.test.ts`; 6 of them fail on the
+pre-fix code. Total now 367 tests.

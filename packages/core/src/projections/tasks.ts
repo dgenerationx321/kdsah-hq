@@ -47,8 +47,17 @@ const moveStatus = (row: TaskRow, to: TaskStatus, at: string): TaskRow => {
   const from = row.status;
   if (to === "blocked") return { ...row, status: to, blockedFrom: from, updatedAt: at };
   const base = without(row, "blockedFrom");
-  // Agent lost (§2.1): back to todo with the branch kept and the assignee cleared.
-  if (to === "todo" && (from === "assigned" || from === "in_progress")) {
+  if (to === "todo" && from === "reverted") {
+    // A reverted task starts a fresh attempt: new assignee, branch, PR and round count.
+    return {
+      ...without(base, "assignee", "branch", "prNumber"),
+      status: to,
+      rounds: 0,
+      updatedAt: at,
+    };
+  }
+  if (to === "todo") {
+    // Agent lost (§2.1), also while blocked: back to todo, branch kept, assignee cleared.
     return { ...without(base, "assignee"), status: to, updatedAt: at };
   }
   return { ...base, status: to, updatedAt: at };
@@ -118,9 +127,11 @@ export const tasksProjection: Projection<TasksState> = {
         return put(state, { ...row, prNumber: e.prNumber, updatedAt: e.at });
       }
       case "gate.failed": {
+        // A round fails once however many gates fail in it; failed checks are gate "checks"
+        // (P0-02 D1), so both count (§2.5 "rounds += 1").
         const row = Object.values(state).find((t) => t.prNumber === e.prNumber);
-        if (row === undefined) return state;
-        return put(state, { ...row, rounds: row.rounds + 1, updatedAt: e.at });
+        if (row === undefined || e.round <= row.rounds) return state;
+        return put(state, { ...row, rounds: e.round, updatedAt: e.at });
       }
       default:
         return state;

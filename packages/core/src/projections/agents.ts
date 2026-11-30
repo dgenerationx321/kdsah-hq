@@ -67,8 +67,10 @@ export const agentsProjection: Projection<AgentsState> = {
         if (e.status === "paused" && e.reason === undefined) {
           throw illegal(`Agent ${e.agentId} cannot be paused without a reason`);
         }
+        // offline/stopped mean the session is gone, so its id no longer applies.
+        const sessionGone = e.status === "offline" || e.status === "stopped";
         const next: AgentRow = {
-          ...without(row, "reason", "resetAt"),
+          ...without(row, "reason", "resetAt", ...(sessionGone ? (["sessionId"] as const) : [])),
           status: e.status,
           ...(e.reason === undefined ? {} : { reason: e.reason }),
           ...(e.resetAt === undefined ? {} : { resetAt: e.resetAt }),

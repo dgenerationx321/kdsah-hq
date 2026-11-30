@@ -28,11 +28,13 @@ export const pullRequestsProjection: Projection<PullRequestsState> = {
         if (row !== undefined && row.state !== "open") {
           throw illegal(`PR #${key} is ${row.state}; it cannot be opened again`);
         }
+        // A new push reuses pr.opened, possibly without the task link; keep the one we have.
+        const taskId = e.taskId ?? row?.taskId;
         return {
           ...state,
           [key]: {
             number: e.prNumber,
-            ...(e.taskId === undefined ? {} : { taskId: e.taskId }),
+            ...(taskId === undefined ? {} : { taskId }),
             branch: e.branch,
             title: e.title,
             state: "open",

@@ -13,7 +13,8 @@ export const ACTIVE_TASK_STATES: readonly TaskStatus[] = [
 /**
  * Moves allowed through a `task.status` event (§2.1, plus `ready_to_merge → in_progress` from
  * ADR 0003). `todo → assigned` happens only through `task.assigned`, and `done → reverted` only
- * through `task.reverted`. `blocked` returns only to the state it came from (checked separately).
+ * through `task.reverted`. `blocked` returns only to the state it came from, or to `todo` when its
+ * agent is lost and it was blocked from `assigned`/`in_progress` (checked in `canMoveTask`).
  */
 export const TASK_STATUS_MOVES: Readonly<Record<TaskStatus, readonly TaskStatus[]>> = {
   todo: ["blocked", "cancelled"],
@@ -33,7 +34,12 @@ export const canMoveTask = (
   from: TaskStatus,
   to: TaskStatus,
   blockedFrom: TaskStatus | undefined,
-): boolean => TASK_STATUS_MOVES[from].includes(to) || (from === "blocked" && to === blockedFrom);
+): boolean =>
+  TASK_STATUS_MOVES[from].includes(to) ||
+  (from === "blocked" &&
+    (to === blockedFrom ||
+      // Agent lost while blocked (§2.1): the task still returns to todo.
+      (to === "todo" && (blockedFrom === "assigned" || blockedFrom === "in_progress"))));
 
 export const illegal = (message: string): HqError => new HqError("ILLEGAL_TRANSITION", message);
 
