@@ -44,9 +44,14 @@ describe("project identity helpers", () => {
     ["https://user:tok@github.com/kumar/shop.git/", "github.com/kumar/shop"],
     ["ssh://git@github.com/kumar/shop", "github.com/kumar/shop"],
     ["/srv/git/shop.git", "srv/git/shop"],
-    ["C:\\git\\Shop.git", "c:/git/shop"],
   ])("normalise %s to %s", (url, key) => {
     expect(remoteKey(url)).toBe(key);
+  });
+
+  it("compare local paths case-insensitively only where the filesystem is (Windows, macOS)", () => {
+    const insensitive = process.platform === "win32" || process.platform === "darwin";
+    expect(remoteKey("C:\\git\\Shop.git")).toBe(insensitive ? "c:/git/shop" : "C:/git/Shop");
+    expect(remoteKey("/srv/git/App.git") === remoteKey("/srv/git/app.git")).toBe(insensitive);
   });
 
   it("detect providers only when the host says so", () => {
