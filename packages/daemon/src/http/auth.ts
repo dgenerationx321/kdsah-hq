@@ -31,7 +31,7 @@ export interface DaemonTokens {
   browser: string;
 }
 
-const bearer = (request: FastifyRequest): string | undefined => {
+export const bearerToken = (request: FastifyRequest): string | undefined => {
   const header = request.headers.authorization;
   if (header === undefined) return undefined;
   return /^Bearer (\S+)$/.exec(header)?.[1];
@@ -85,7 +85,7 @@ export const registerAuth = (
         return;
       }
     }
-    const token = mode === "ws" ? subprotocolToken(request) : bearer(request);
+    const token = mode === "ws" ? subprotocolToken(request) : bearerToken(request);
     if (token !== undefined && safeEqual(token, tokens.local)) request.caller = "local";
     else if (token !== undefined && safeEqual(token, tokens.browser)) request.caller = "browser";
     else {
