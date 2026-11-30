@@ -24,7 +24,9 @@
     "@kdsah-hq/core": "workspace:*",
     "@kdsah-hq/shared": "workspace:*",
     "better-sqlite3": "13.2.0",
-    "drizzle-orm": "0.45.4"
+    "drizzle-orm": "0.45.4",
+    "fastify": "5.12.8",
+    "pino": "10.4.0"
   },
   "devDependencies": {
     "@types/better-sqlite3": "9.6.0"

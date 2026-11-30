@@ -1082,6 +1082,7 @@ The daemon binds to 127.0.0.1 only; browser calls carry the per-start browser to
 | PUT    | `/api/projects/:id/settings`             | UI                | Budgets, limits, modes, network, notifications        |
 | POST   | `/api/accounts`                          | UI                | Connect an account (secret goes to SecretStore)       |
 | GET    | `/api/setup/checks`                      | UI, CLI           | OS prerequisite checks with fix commands              |
+| POST   | `/api/daemon/shutdown`                   | CLI (local token) | Graceful daemon stop for `kdsah-hq stop` (ADR 0004)   |
 | POST   | `/hooks/:agentId/:event`                 | Agent hooks       | Lifecycle hook payloads                               |
 | POST   | `/mcp`                                   | Agent CLIs        | Team MCP server (Streamable HTTP)                     |
 | WS     | `/ws?project=:id`                        | UI                | Event deltas and terminal streams                     |

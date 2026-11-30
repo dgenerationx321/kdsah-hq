@@ -1,0 +1,180 @@
+import type { Writable } from "node:stream";
+import type { FastifyInstance } from "fastify";
+import { HqError, type Clock } from "@kdsah-hq/shared";
+import { randomToken } from "../crypto.js";
+import { ensureHome, type HqHome } from "../home.js";
+import { buildServer } from "../http/server.js";
+import { DailyFileStream } from "../log/daily-file-stream.js";
+import { createLogger, type DaemonLogger } from "../log/logger.js";
+import { createSecretRegistry, type SecretRegistry } from "../log/secret-registry.js";
+import { openGlobalDb, type GlobalDb } from "../storage/global/open-global-db.js";
+import { readDaemonFile, removeDaemonFileIfOwned, writeDaemonFile } from "./daemon-file.js";
+import { pingDaemon } from "./discover.js";
+import { acquireDaemonLock, type DaemonLock } from "./lock.js";
+import { isPidAlive } from "./pid.js";
+
+export const DEFAULT_PORT = 7420;
+
+export interface StartDaemonOptions {
+  home: HqHome;
+  version: string;
+  /** Default 7420; 0 picks a free port (tests). */
+  port?: number;
+  clock?: Clock;
+  logLevel?: string;
+  /** Overrides the daily log files (tests). */
+  logStream?: Writable;
+}
+
+export interface RunningDaemon {
+  /** Always 127.0.0.1 (§1.3); exposed so tests can assert it. */
+  host: string;
+  port: number;
+  url: string;
+  localToken: string;
+  browserToken: string;
+  logger: DaemonLogger;
+  secrets: SecretRegistry;
+  globalDb: GlobalDb;
+  /** Graceful, idempotent stop (§1.4). */
+  stop(reason?: string): Promise<void>;
+  /** Resolves once the daemon has fully stopped, whoever asked. */
+  stopped: Promise<void>;
+}
+
+const systemClock: Clock = { now: () => new Date() };
+
+const listen = async (app: FastifyInstance, port: number): Promise<number> => {
+  try {
+    await app.listen({ host: "127.0.0.1", port });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EADDRINUSE") {
+      throw new HqError("PORT_IN_USE", `Port ${String(port)} is already used by another program`, {
+        cause: error,
+        fix: "Pick another port: npx kdsah-hq --port 8420",
+      });
+    }
+    throw error;
+  }
+  const address = app.server.address();
+  if (address === null || typeof address === "string" || address.address !== "127.0.0.1") {
+    throw new HqError("INTERNAL", "The daemon must listen on 127.0.0.1 only");
+  }
+  return address.port;
+};
+
+/**
+ * Starts the one daemon for this machine (§1.3, §1.4): lock, global.db, HTTP on 127.0.0.1, then
+ * `daemon.json`. Anything that fails part-way is undone, so a failed start leaves nothing behind.
+ */
+export const startDaemon = async (options: StartDaemonOptions): Promise<RunningDaemon> => {
+  const { home, version } = options;
+  const clock = options.clock ?? systemClock;
+  ensureHome(home);
+
+  const secrets = createSecretRegistry();
+  const stream =
+    options.logStream ?? new DailyFileStream({ dir: home.logsDir, name: "daemon", clock, secrets });
+  const logger = createLogger({
+    stream,
+    clock,
+    ...(options.logLevel === undefined ? {} : { level: options.logLevel }),
+  });
+
+  const undo: (() => void | Promise<void>)[] = [];
+  const unwind = async (): Promise<void> => {
+    for (const step of undo.splice(0).reverse()) {
+      try {
+        await step();
+      } catch (error) {
+        logger.port.error({ err: error }, "cleanup step failed");
+      }
+    }
+  };
+
+  try {
+    const lock: DaemonLock = await acquireDaemonLock(home.daemonLock, {
+      pid: process.pid,
+      now: () => clock.now(),
+      isAlive: isPidAlive,
+      probe: async () => {
+        const info = readDaemonFile(home.daemonJson);
+        return info !== undefined && (await pingDaemon(info));
+      },
+    });
+    undo.push(() => {
+      lock.release();
+    });
+
+    const globalDb = openGlobalDb(home.globalDb);
+    undo.push(() => {
+      globalDb.close();
+    });
+
+    const tokens = { local: randomToken(), browser: randomToken() };
+    secrets.add(tokens.local);
+    secrets.add(tokens.browser);
+
+    let boundPort = 0;
+    let requestStop: () => void = () => undefined;
+    const app = buildServer({
+      logger: logger.pino,
+      tokens,
+      port: () => boundPort,
+      globalDb,
+      onShutdown: () => {
+        requestStop();
+      },
+    });
+    undo.push(() => app.close());
+    boundPort = await listen(app, options.port ?? DEFAULT_PORT);
+
+    writeDaemonFile(home.daemonJson, {
+      version: 1,
+      pid: process.pid,
+      port: boundPort,
+      startedAt: clock.now().toISOString(),
+      cliVersion: version,
+      localToken: tokens.local,
+    });
+    undo.push(() => {
+      removeDaemonFileIfOwned(home.daemonJson, tokens.local);
+    });
+
+    let resolveStopped: () => void = () => undefined;
+    const stopped = new Promise<void>((resolve) => {
+      resolveStopped = resolve;
+    });
+    let stopping: Promise<void> | undefined;
+    const stop = (reason = "requested"): Promise<void> => {
+      stopping ??= (async () => {
+        logger.port.info({ reason }, "daemon stopping");
+        await unwind();
+        logger.port.info({ reason }, "daemon stopped");
+        resolveStopped();
+      })();
+      return stopping;
+    };
+    requestStop = () => {
+      void stop("shutdown route");
+    };
+
+    logger.port.info({ port: boundPort, version }, "daemon started");
+    return {
+      host: "127.0.0.1",
+      port: boundPort,
+      url: `http://127.0.0.1:${String(boundPort)}`,
+      localToken: tokens.local,
+      browserToken: tokens.browser,
+      logger,
+      secrets,
+      globalDb,
+      stop,
+      stopped,
+    };
+  } catch (error) {
+    logger.port.error({ err: error }, "daemon failed to start");
+    await unwind();
+    throw error;
+  }
+};

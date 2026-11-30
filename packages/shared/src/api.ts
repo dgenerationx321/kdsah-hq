@@ -68,3 +68,15 @@ export const WsClientMessageSchema = z.discriminatedUnion("t", [
   z.strictObject({ t: z.literal("resume-from"), eventId: z.number().int().nonnegative() }),
 ]);
 export type WsClientMessage = z.infer<typeof WsClientMessageSchema>;
+
+/** `GET /api/projects` item (§2.3): one row of `global.db` `projects`. */
+export interface ProjectSummary {
+  id: string;
+  name: string;
+  repoRoot: string;
+  remoteUrl?: string;
+  provider?: "github" | "gitlab";
+  status: string;
+  priority: number;
+  createdAt: string;
+}
