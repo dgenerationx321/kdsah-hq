@@ -955,6 +955,7 @@ stateDiagram-v2
   Gates --> InProgress: changes requested
   Gates --> ReadyToMerge: all gates pass
   ReadyToMerge --> Done: user merges
+  ReadyToMerge --> InProgress: user denies merge (ADR 0003)
   Done --> Reverted: user reverts
   Reverted --> Todo: back to todo
   Done --> [*]

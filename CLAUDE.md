@@ -11,8 +11,12 @@ user watches a game-like office and approves at four points.
   - Part 2 = LLD (contracts, schemas, algorithms)
   - Part 3 = Build guide (how we work, phase prompts, definition of done)
 - Authority: Part 1 (HLD) > Part 2 (LLD) > existing code.
-- Never invent behaviour the spec does not describe. If something is unclear or missing,
-  add it to docs/open-questions.md and ask me before building it.
+- Never invent behaviour the spec does not describe. If a product behaviour is unclear or
+  missing (a new feature, approval point or user-visible flow), add it to
+  docs/open-questions.md and ask me before building it. A small technical gap (a field shape,
+  a missing table, an internal edge case) you decide yourself: write an ADR and continue.
+- Motto: build exactly the full project in the spec — advanced, scalable, performant and
+  properly functional. No throwaway shortcuts; thin early slices must be extendable.
 - If you must deviate from the spec, write an ADR in docs/adr/NNNN-<slug>.md first,
   then update docs/full-project.md in the same PR.
 
@@ -51,10 +55,32 @@ Phase 0 — Foundations. Do not start work from a later phase.
 
 ## Workflow
 
-- One task per session. Follow docs/full-project.md → Part 3 → "3.2 Working method".
-- Plan first in docs/plans/, wait for my OK, then implement.
+- Follow docs/full-project.md → Part 3 → "3.2 Working method", one task at a time.
 - Branch per task (feat/p0-event-store), Conventional Commits, PR per task. Never push to main.
 - At the end of a session, write "Stopped at / next step" in the task's plan file.
+
+### Autonomous mode (granted 2026-11-30)
+
+Work non-stop, task after task, without waiting for my OK:
+
+1. Write the task plan in docs/plans/ and commit it with the task (no approval wait).
+2. Implement, then run pnpm lint && pnpm typecheck && pnpm test (+ test:scenario).
+3. Open the PR, then get an independent review of the diff (a fresh-context reviewer, not
+   your own re-read) and fix what it finds.
+4. Merge only when CI is green on all four jobs (Ubuntu, macOS, Windows, bare Linux) and the
+   review has nothing blocking. Delete the branch, mark the plan Done, start the next task.
+5. Summarise each merged task in a few lines: what, decisions/ADRs, test results.
+
+Stop and ask me before:
+
+- declaring a phase gate passed (I change "Current phase" above);
+- anything that touches real accounts, tokens, secrets, money, npm publishing, the name,
+  trademark or licence;
+- a product-behaviour gap (see "Source of truth");
+- continuing when CI still fails after 2–3 real fix attempts;
+- anything destructive or hard to undo.
+
+If I say "ruko" (stop), stop.
 
 ## jsm-hq
 

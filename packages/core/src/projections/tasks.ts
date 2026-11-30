@@ -1,0 +1,140 @@
+import type {
+  AgentId,
+  MilestoneId,
+  Projection,
+  RoleId,
+  Size,
+  StoredEvent,
+  TaskId,
+  TaskStatus,
+} from "@kdsah-hq/shared";
+import { canMoveTask, illegal, without } from "./machines.js";
+
+/** One task (§1.5 `tasks`), kept in memory and written through to the table. */
+export interface TaskRow {
+  id: TaskId;
+  milestoneId: MilestoneId;
+  title: string;
+  body: string;
+  role: RoleId;
+  files: string[];
+  needs: TaskId[];
+  shared: string[];
+  size: Size;
+  acceptance: string[];
+  status: TaskStatus;
+  /** Where a `blocked` task returns to. */
+  blockedFrom?: TaskStatus;
+  assignee?: AgentId;
+  branch?: string;
+  prNumber?: number;
+  rounds: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type TasksState = Readonly<Record<string, TaskRow>>;
+
+const existing = (state: TasksState, id: string): TaskRow => {
+  const row = state[id];
+  if (row === undefined) throw illegal(`Task ${id} does not exist`);
+  return row;
+};
+
+const put = (state: TasksState, row: TaskRow): TasksState => ({ ...state, [row.id]: row });
+
+const moveStatus = (row: TaskRow, to: TaskStatus, at: string): TaskRow => {
+  const from = row.status;
+  if (to === "blocked") return { ...row, status: to, blockedFrom: from, updatedAt: at };
+  const base = without(row, "blockedFrom");
+  if (to === "todo" && from === "reverted") {
+    // A reverted task starts a fresh attempt: new assignee, branch, PR and round count.
+    return {
+      ...without(base, "assignee", "branch", "prNumber"),
+      status: to,
+      rounds: 0,
+      updatedAt: at,
+    };
+  }
+  if (to === "todo") {
+    // Agent lost (§2.1), also while blocked: back to todo, branch kept, assignee cleared.
+    return { ...without(base, "assignee"), status: to, updatedAt: at };
+  }
+  return { ...base, status: to, updatedAt: at };
+};
+
+/** Tasks and their §2.1 state machine. Every illegal move throws `ILLEGAL_TRANSITION`. */
+export const tasksProjection: Projection<TasksState> = {
+  name: "tasks",
+  snapshotEvery: 500,
+  apply(state, e: StoredEvent) {
+    switch (e.type) {
+      case "task.created": {
+        if (state[e.taskId] !== undefined) throw illegal(`Task ${e.taskId} already exists`);
+        return put(state, {
+          id: e.taskId,
+          milestoneId: e.milestoneId,
+          title: e.title,
+          body: e.body,
+          role: e.role,
+          files: e.files,
+          needs: e.needs,
+          shared: e.shared,
+          size: e.size,
+          acceptance: e.acceptance,
+          status: "todo",
+          rounds: 0,
+          createdAt: e.at,
+          updatedAt: e.at,
+        });
+      }
+      case "task.assigned": {
+        const row = existing(state, e.taskId);
+        if (row.status !== "todo") {
+          throw illegal(`Task ${e.taskId} is ${row.status}; only a todo task can be assigned`);
+        }
+        return put(state, {
+          ...row,
+          status: "assigned",
+          assignee: e.agentId,
+          branch: e.branch,
+          updatedAt: e.at,
+        });
+      }
+      case "task.status": {
+        const row = existing(state, e.taskId);
+        if (row.status !== e.from) {
+          throw illegal(
+            `Task ${e.taskId} is ${row.status}, not ${e.from}; the status change is out of date`,
+          );
+        }
+        if (!canMoveTask(row.status, e.to, row.blockedFrom)) {
+          throw illegal(`Task ${e.taskId} is ${row.status}; it cannot move to ${e.to}`);
+        }
+        return put(state, moveStatus(row, e.to, e.at));
+      }
+      case "task.reverted": {
+        const row = existing(state, e.taskId);
+        if (row.status !== "done") {
+          throw illegal(`Task ${e.taskId} is ${row.status}; only a done task can be reverted`);
+        }
+        return put(state, { ...row, status: "reverted", updatedAt: e.at });
+      }
+      case "pr.opened": {
+        if (e.taskId === undefined) return state;
+        const row = state[e.taskId];
+        if (row === undefined || row.prNumber === e.prNumber) return state;
+        return put(state, { ...row, prNumber: e.prNumber, updatedAt: e.at });
+      }
+      case "gate.failed": {
+        // A round fails once however many gates fail in it; failed checks are gate "checks"
+        // (P0-02 D1), so both count (§2.5 "rounds += 1").
+        const row = Object.values(state).find((t) => t.prNumber === e.prNumber);
+        if (row === undefined || e.round <= row.rounds) return state;
+        return put(state, { ...row, rounds: e.round, updatedAt: e.at });
+      }
+      default:
+        return state;
+    }
+  },
+};

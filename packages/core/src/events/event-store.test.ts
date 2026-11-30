@@ -119,12 +119,30 @@ describe("since", () => {
   });
 });
 
-describe("guards", () => {
-  it("abort the append when they throw, so nothing is stored or delivered", () => {
-    const guard = vi.fn((event: HqEvent) => {
-      if (event.type === "task.status") throw new HqError("ILLEGAL_TRANSITION", "not allowed");
+describe("participants", () => {
+  const participant = (stage: (stored: readonly StoredEvent[]) => void = () => undefined) => ({
+    stage: vi.fn(stage),
+    commit: vi.fn(),
+    abort: vi.fn(),
+  });
+
+  it("see stored events (with ids) inside the transaction, then commit before subscribers", () => {
+    const order: string[] = [];
+    const p = participant((stored) => order.push(`stage:${stored.map((e) => e.id).join(",")}`));
+    p.commit.mockImplementation(() => order.push("commit"));
+    const { store } = makeStore({ participants: [p] });
+    store.subscribe((e) => order.push(`deliver:${String(e.id)}`));
+    store.appendMany([ev("task.created"), ev("task.assigned")], { actor: "hq" });
+    expect(order).toEqual(["stage:1,2", "commit", "deliver:1", "deliver:2"]);
+    expect(p.abort).not.toHaveBeenCalled();
+  });
+
+  it("reject the append by throwing: nothing stored or delivered, every participant aborted", () => {
+    const rejecting = participant(() => {
+      throw new HqError("ILLEGAL_TRANSITION", "not allowed");
     });
-    const { store } = makeStore({ guards: [guard] });
+    const bystander = participant();
+    const { store } = makeStore({ participants: [bystander, rejecting] });
     const seen: StoredEvent[] = [];
     store.subscribe((e) => seen.push(e));
     expect(() =>
@@ -132,7 +150,16 @@ describe("guards", () => {
     ).toThrow("not allowed");
     expect([...store.since(0)]).toEqual([]);
     expect(seen).toEqual([]);
-    expect(guard).toHaveBeenCalledWith(expect.objectContaining({ type: "task.created" }), "hq");
+    expect(bystander.abort).toHaveBeenCalledOnce();
+    expect(rejecting.abort).toHaveBeenCalledOnce();
+    expect(bystander.commit).not.toHaveBeenCalled();
+  });
+
+  it("are not called for an event that fails validation", () => {
+    const p = participant();
+    const { store } = makeStore({ participants: [p] });
+    expect(() => store.append(ev("task.status", { to: "exploded" }), { actor: "hq" })).toThrow();
+    expect(p.stage).not.toHaveBeenCalled();
   });
 });
 

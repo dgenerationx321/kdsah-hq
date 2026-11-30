@@ -6,31 +6,36 @@ import {
   toEventRow,
   type Actor,
   type Clock,
-  type EventFilter,
   type EventStorage,
   type EventStore,
   type HqEvent,
   type Logger,
   type StoredEvent,
 } from "@kdsah-hq/shared";
+import { DEFAULT_PAGE_SIZE, readEvents } from "./read.js";
 import { createSubscriberHub } from "./subscribers.js";
 
 /**
- * Runs inside the append transaction, before insert; throwing aborts the append. P0-04 plugs the
- * projection engine in here to reject illegal state transitions.
+ * Takes part in every append. The projection engine is one: it rejects illegal transitions, writes
+ * table rows in the same transaction, and updates in-memory state only after commit.
  */
-export type EventGuard = (event: HqEvent, actor: Actor) => void;
+export interface AppendParticipant {
+  /** Inside the transaction, after insert. Throw to reject the whole append. */
+  stage(stored: readonly StoredEvent[]): void;
+  /** After commit, before subscribers run. */
+  commit(): void;
+  /** After rollback (including a failed commit). */
+  abort(): void;
+}
 
 export interface EventStoreDeps {
   storage: EventStorage;
   clock: Clock;
   logger?: Logger;
-  guards?: readonly EventGuard[];
+  participants?: readonly AppendParticipant[];
   /** Rows read per page in `since()`. */
   pageSize?: number;
 }
-
-const DEFAULT_PAGE_SIZE = 500;
 
 const validateAll = (events: readonly HqEvent[]): HqEvent[] =>
   events.map((event, index) => {
@@ -50,16 +55,24 @@ const validateAll = (events: readonly HqEvent[]): HqEvent[] =>
 
 /** The append-only event store (§1.5, §2.2). Pure: all I/O goes through `storage` and `clock`. */
 export const createEventStore = (deps: EventStoreDeps): EventStore => {
-  const { storage, clock, logger, guards = [], pageSize = DEFAULT_PAGE_SIZE } = deps;
+  const { storage, clock, logger, participants = [], pageSize = DEFAULT_PAGE_SIZE } = deps;
   const hub = createSubscriberHub(logger);
 
   const write = (events: readonly HqEvent[], actor: Actor, at: string): StoredEvent[] => {
     const valid = validateAll(events);
-    const stored = storage.transaction(() => {
-      for (const event of valid) for (const guard of guards) guard(event, actor);
-      const rows = storage.insertEvents(valid.map((event) => toEventRow(event, { at, actor })));
-      return rows.map(fromEventRow);
-    });
+    let stored: StoredEvent[];
+    try {
+      stored = storage.transaction(() => {
+        const rows = storage.insertEvents(valid.map((event) => toEventRow(event, { at, actor })));
+        const committed = rows.map(fromEventRow);
+        for (const participant of participants) participant.stage(committed);
+        return committed;
+      });
+    } catch (error) {
+      for (const participant of participants) participant.abort();
+      throw error;
+    }
+    for (const participant of participants) participant.commit();
     hub.deliver(stored);
     return stored;
   };
@@ -76,19 +89,8 @@ export const createEventStore = (deps: EventStoreDeps): EventStore => {
       return write(events, meta.actor, clock.now().toISOString());
     },
 
-    /**
-     * Events with id > `id`, ascending. Reads in pages so no storage cursor stays open while the
-     * caller works; events appended during iteration can therefore appear in later pages.
-     */
-    *since(id: number, filter: EventFilter = {}): Generator<StoredEvent> {
-      let afterId = id;
-      for (;;) {
-        const rows = storage.readSince(afterId, filter, pageSize);
-        for (const row of rows) yield fromEventRow(row);
-        const last = rows.at(-1);
-        if (last === undefined || rows.length < pageSize) return;
-        afterId = last.id;
-      }
+    since(id, filter = {}) {
+      return readEvents(storage, id, filter, pageSize);
     },
 
     subscribe(fn) {
