@@ -7,8 +7,8 @@ docs/plans/phase-0.md §1 (definition of "resumes correctly") and P0-12.
 Goal: prove the Phase 0 gate with **real processes** on every CI OS: a real daemon process (hard-killed
 mid-task), real detached fake-agent processes, real git on a local bare remote, and the real CLI.
 Branch: `feat/p0-gate-scenario`
-Status: In review (autonomous mode), review fixes pushed
-Stopped at / next step: PR open, review + CI; then the user signs off the Phase 0 gate.
+Status: Done (merged, PR #14; 4-OS CI green)
+Stopped at / next step: merged. Phase 0 gate awaits the user's sign-off (they change "Current phase" in CLAUDE.md).
 
 ## Design
 
