@@ -1,0 +1,68 @@
+import type {
+  AgentId,
+  AgentsState,
+  TaskId,
+  TaskRow,
+  TaskStatus,
+  TasksState,
+} from "@kdsah-hq/shared";
+
+export type RecoveryAction =
+  | { kind: "restart"; agentId: AgentId; taskId: TaskId; prompt: string }
+  | { kind: "return-task"; taskId: TaskId; from: TaskStatus };
+
+const ACTIVE: readonly TaskStatus[] = [
+  "assigned",
+  "in_progress",
+  "checks",
+  "gates",
+  "ready_to_merge",
+  "blocked",
+];
+
+/** States in which a dead session means the agent should be restarted (§2.5; provisioning = a restart cut short). */
+const RESTARTABLE = ["working", "idle", "needs_input", "provisioning"];
+
+/** The resume prompt (§2.5): what the agent needs to continue without its old context. */
+export const resumePrompt = (task: TaskRow, lastHandoff?: string): string =>
+  [
+    `You are resuming task ${task.id}: ${task.title}.`,
+    `Its status is ${task.status}${task.branch === undefined ? "" : ` and your branch is ${task.branch}`}.`,
+    task.prNumber === undefined ? "" : `Pull request #${String(task.prNumber)} is already open.`,
+    lastHandoff === undefined ? "" : `Your last handoff said: ${lastHandoff}`,
+    "Check git log and the PR before changing anything, then continue where you left off.",
+  ]
+    .filter((line) => line !== "")
+    .join("\n");
+
+/**
+ * What to do on daemon start (§2.5, ADR 0006), from projections and which sessions are alive:
+ * restart an agent whose session died while it has work; give a task back to `todo` (branch kept) when
+ * its agent is gone for good.
+ */
+export const planRecovery = (
+  state: { agents: AgentsState; tasks: TasksState },
+  alive: ReadonlyMap<string, boolean>,
+  lastHandoff: ReadonlyMap<string, string> = new Map(),
+): RecoveryAction[] => {
+  const actions: RecoveryAction[] = [];
+  for (const task of Object.values(state.tasks)) {
+    if (!ACTIVE.includes(task.status) || task.assignee === undefined) continue;
+    const agent = state.agents[task.assignee];
+    if (agent === undefined || agent.status === "stopped") {
+      if (task.status === "assigned" || task.status === "in_progress") {
+        actions.push({ kind: "return-task", taskId: task.id, from: task.status });
+      }
+      continue;
+    }
+    if (RESTARTABLE.includes(agent.status) && alive.get(agent.id) !== true) {
+      actions.push({
+        kind: "restart",
+        agentId: agent.id,
+        taskId: task.id,
+        prompt: resumePrompt(task, lastHandoff.get(task.id)),
+      });
+    }
+  }
+  return actions;
+};

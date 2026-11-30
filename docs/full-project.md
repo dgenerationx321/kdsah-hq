@@ -1229,7 +1229,7 @@ if rounds > maxRounds: escalate to lead; if still failing → action for the use
 
 ```text
 rebuild projections from latest snapshot + events since
-for agent in agents where status in (working, idle, needs_input):
+for agent in agents where status in (working, idle, needs_input) and agent has an active task:   # ADR 0006
   alive = sessionHost.isAlive(agent)
   if not alive:
      restart session with resume prompt:

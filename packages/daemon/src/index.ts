@@ -20,3 +20,12 @@ export {
   type CheckEnv,
 } from "./setup/checks.js";
 export type { Exec, ExecResult } from "./setup/exec.js";
+export {
+  createAgentSupervisor,
+  type AgentRuntime,
+  type AgentSupervisor,
+  type AgentWiring,
+} from "./agents/supervisor.js";
+export { mintAgentToken } from "./agents/tokens.js";
+export { passThroughGateRunner } from "./flow/pass-through-gates.js";
+export { provisionWorkspace } from "./workspace/plain.js";

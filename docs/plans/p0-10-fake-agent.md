@@ -9,8 +9,8 @@ Goal: a scripted stand-in for a CLI agent that uses exactly the channels a real 
 HTTP, Team MCP over Streamable HTTP, real git in its own clone, PRs through the provider — and resumes
 correctly after any crash or daemon restart.
 Branch: `feat/p0-fake-agent`
-Status: In review (autonomous mode)
-Stopped at / next step: implemented; PR open, review + CI, then merge. Next: P0-11 PR reconcile, merge action, recovery.
+Status: Done (merged via #12 on 2026-12-01)
+Stopped at / next step: done.
 
 ## Design
 

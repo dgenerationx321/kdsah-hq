@@ -22,6 +22,7 @@ const toPr = (stored: StoredPr): PR => ({
   body: stored.body,
   state: stored.state,
   headSha: stored.headSha,
+  ...(stored.mergeSha === undefined ? {} : { mergeSha: stored.mergeSha }),
   updatedAt: stored.updatedAt,
 });
 

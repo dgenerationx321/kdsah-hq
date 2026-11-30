@@ -48,6 +48,8 @@ export interface PR {
   body?: string;
   state: PrState;
   headSha: string;
+  /** Set once merged, so HQ can record `pr.merged` from the provider (§2.5). */
+  mergeSha?: string;
   url?: string;
   updatedAt: string;
 }

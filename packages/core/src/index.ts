@@ -8,3 +8,6 @@ export {
 export { readEvents } from "./events/read.js";
 export { createSubscriberHub, type SubscriberHub } from "./events/subscribers.js";
 export * from "./projections/index.js";
+export { eventsForChecks, eventsForGates } from "./flow/gate-flow.js";
+export { reconcilePrs, taskIdFromTitle, type ReconcileState } from "./flow/reconcile-prs.js";
+export { planRecovery, resumePrompt, type RecoveryAction } from "./recovery/plan.js";

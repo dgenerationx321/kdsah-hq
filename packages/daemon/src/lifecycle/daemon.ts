@@ -7,6 +7,11 @@ import { buildServer } from "../http/server.js";
 import { DailyFileStream } from "../log/daily-file-stream.js";
 import { createLogger, type DaemonLogger } from "../log/logger.js";
 import { createSecretRegistry, type SecretRegistry } from "../log/secret-registry.js";
+import {
+  createAgentSupervisor,
+  type AgentSupervisor,
+  type AgentWiring,
+} from "../agents/supervisor.js";
 import { createProjectRegistry, type ProjectRegistry } from "../projects/registry.js";
 import { openGlobalDb, type GlobalDb } from "../storage/global/open-global-db.js";
 import type { CheckEnv } from "../setup/checks.js";
@@ -31,6 +36,8 @@ export interface StartDaemonOptions {
   ws?: WsHubOptions;
   /** Machine facts for the setup checks (tests). */
   checkEnv?: () => CheckEnv;
+  /** How agents, sessions and git providers are wired per project (tests now; real CLIs in Phase 1). */
+  agents?: AgentWiring;
 }
 
 export interface RunningDaemon {
@@ -44,6 +51,7 @@ export interface RunningDaemon {
   secrets: SecretRegistry;
   globalDb: GlobalDb;
   registry: ProjectRegistry;
+  supervisor: AgentSupervisor | undefined;
   /** Graceful, idempotent stop (§1.4). */
   stop(reason?: string): Promise<void>;
   /** Resolves once the daemon has fully stopped, whoever asked. */
@@ -140,6 +148,14 @@ export const startDaemon = async (options: StartDaemonOptions): Promise<RunningD
       registry.closeAll();
     });
 
+    const supervisor =
+      options.agents === undefined
+        ? undefined
+        : createAgentSupervisor({ home, registry, wiring: options.agents, logger: logger.port });
+    undo.push(() => {
+      supervisor?.stop();
+    });
+
     const tokens = { local: randomToken(), browser: randomToken() };
     secrets.add(tokens.local);
     secrets.add(tokens.browser);
@@ -156,6 +172,7 @@ export const startDaemon = async (options: StartDaemonOptions): Promise<RunningD
       },
       ...(options.ws === undefined ? {} : { ws: options.ws }),
       ...(options.checkEnv === undefined ? {} : { checkEnv: options.checkEnv }),
+      ...(supervisor === undefined ? {} : { supervisor }),
     });
     undo.push(() => app.close());
     boundPort = await listen(app, options.port ?? DEFAULT_PORT);
@@ -201,6 +218,19 @@ export const startDaemon = async (options: StartDaemonOptions): Promise<RunningD
     };
 
     logger.port.info({ port: boundPort, version }, "daemon started");
+
+    // §2.5 recovery on start: every wired project is reconciled with its provider and its agents are
+    // restarted where needed; then PRs are polled. A failing project is logged, not fatal.
+    if (supervisor !== undefined) {
+      for (const project of registry.list()) {
+        try {
+          await supervisor.recover(project.id);
+        } catch (error) {
+          logger.port.warn({ err: error, projectId: project.id }, "recovery skipped for project");
+        }
+      }
+      supervisor.startPolling();
+    }
     return {
       host: "127.0.0.1",
       port: boundPort,
@@ -211,6 +241,7 @@ export const startDaemon = async (options: StartDaemonOptions): Promise<RunningD
       secrets,
       globalDb,
       registry,
+      supervisor,
       stop,
       stopped,
     };

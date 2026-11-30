@@ -1,3 +1,4 @@
+import type { ActionKind } from "./events/ops.js";
 import type { AgentId, MilestoneId, TaskId } from "./ids.js";
 import type {
   AgentCli,
@@ -78,3 +79,21 @@ export type PullRequestsState = Readonly<Record<string, PullRequestRow>>;
 
 /** An agent as shown to clients: the token hash stays inside the daemon. */
 export type AgentView = Omit<AgentRow, "tokenHash">;
+
+/** One Inbox item (§1.5 `action_items`): opened by `action.created`, closed once by `action.resolved`. */
+export interface ActionRow {
+  id: string;
+  kind: ActionKind;
+  title: string;
+  body?: string;
+  agentId?: AgentId;
+  taskId?: TaskId;
+  prNumber?: number;
+  ref?: string;
+  status: "open" | "resolved";
+  resolution?: "approved" | "edited" | "denied" | "answered";
+  createdAt: string;
+  resolvedAt?: string;
+}
+
+export type ActionsState = Readonly<Record<string, ActionRow>>;
