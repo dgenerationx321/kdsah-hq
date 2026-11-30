@@ -14,9 +14,20 @@ const STATUS: Partial<Record<HqErrorCode, number>> = {
   DAEMON_STARTING: 409,
   DAEMON_OUTDATED: 409,
   PR_NOT_OPEN: 409,
+  DAEMON_UNRESPONSIVE: 409,
+  REQUEST_TOO_LARGE: 413,
+  UNSUPPORTED_MEDIA_TYPE: 415,
 };
 
 export const statusFor = (code: HqErrorCode): number => STATUS[code] ?? 500;
+
+/** Framework 4xx errors (bad JSON, body too large, wrong content type) get a matching code. */
+const clientErrorCode = (status: number): HqErrorCode => {
+  if (status === 404 || status === 405) return "NOT_FOUND";
+  if (status === 413) return "REQUEST_TOO_LARGE";
+  if (status === 415) return "UNSUPPORTED_MEDIA_TYPE";
+  return "VALIDATION_FAILED";
+};
 
 /**
  * Every error leaves the API as `{ code, message, fix? }` (§2.8). `HqError` messages are written for
@@ -37,7 +48,7 @@ export const registerErrorHandling = (app: FastifyInstance): void => {
     const status =
       "statusCode" in error && typeof error.statusCode === "number" ? error.statusCode : 500;
     if (status < 500) {
-      const body: ErrorBody = { code: "VALIDATION_FAILED", message: error.message };
+      const body: ErrorBody = { code: clientErrorCode(status), message: error.message };
       return reply.code(status).send(body);
     }
     request.log.error({ err: error }, "unexpected error");

@@ -117,3 +117,22 @@ No rotation library: a ~60-line `DailyFileStream` covers daily files and retenti
 ## Results
 
 daemon package: 57 tests (lifecycle 13, lock/version 7, logging 5, errors 4, global.db 2, + P0-03/04).
+
+## Independent review (PR #7) — all 9 findings fixed
+
+1. **Auth bypass (confirmed on the real daemon):** `/%61pi/projects` returned 200 without a token —
+   the router decodes the path, the hook checked the raw URL prefix. Auth is now deny-by-default from
+   the matched route's `config.auth` (`token` | `local` | `agent`); unknown routes need a token too.
+   Regression test covers `/%61pi/…`, `/api/%70…`, `/API/…`, `//api/…`.
+2. Lock visible empty between create and write → content is written to a temp file and hard-linked
+   into place (atomic create with content); fallback to exclusive create where links are unsupported.
+3. Check-then-delete race on stale locks → rename aside, verify it is the stale lock that was read,
+   put it back otherwise; the daemon re-checks it still holds the lock after `listen`.
+4. A busy live daemon could be taken over after 30 s → never: advertised-but-silent is
+   `DAEMON_UNRESPONSIVE`; only a dead pid or a reused, unadvertised pid past the grace is stale.
+5. Discovery could delete a fresh `daemon.json` → removes only the file it read (by token).
+6. Shutdown tied to `finish` → `close`, so a client hanging up early still stops the daemon.
+7. Own log stream is closed on stop and on a failed start.
+8. `--port 74x0` silently became 74 → validated (zod) with a plain message; `parsePort` tested.
+9. Framework 4xx errors all said `VALIDATION_FAILED` → 404/405 `NOT_FOUND`, 413 `REQUEST_TOO_LARGE`,
+   415 `UNSUPPORTED_MEDIA_TYPE`.

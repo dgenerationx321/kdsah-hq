@@ -3,7 +3,8 @@ import { createRequire } from "node:module";
 import { parseArgs } from "node:util";
 import { isHqError } from "@kdsah-hq/shared";
 import { resolveHome } from "./home.js";
-import { DEFAULT_PORT, startDaemon } from "./lifecycle/daemon.js";
+import { startDaemon } from "./lifecycle/daemon.js";
+import { parsePort } from "./lifecycle/port.js";
 
 /** Daemon process entry. The CLI (P0-07) starts this detached; it exits after a clean stop. */
 const main = async (): Promise<void> => {
@@ -11,7 +12,7 @@ const main = async (): Promise<void> => {
     options: { port: { type: "string" }, "log-level": { type: "string" } },
     strict: true,
   });
-  const port = values.port === undefined ? DEFAULT_PORT : Number.parseInt(values.port, 10);
+  const port = parsePort(values.port);
   const { version } = createRequire(import.meta.url)("../package.json") as { version: string };
 
   const daemon = await startDaemon({

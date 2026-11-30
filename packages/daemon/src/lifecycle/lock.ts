@@ -1,8 +1,10 @@
-import { closeSync, openSync, readFileSync, rmSync, writeSync } from "node:fs";
+import { linkSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { HqError } from "@kdsah-hq/shared";
 import { randomToken } from "../crypto.js";
 
 export interface DaemonLock {
+  /** Whether the lock file still holds this start's nonce (nobody took it over). */
+  isHeld(): boolean;
   release(): void;
 }
 
@@ -12,11 +14,13 @@ export interface LockDeps {
   isAlive: (pid: number) => boolean;
   /** Whether a daemon answers right now (daemon.json + authenticated ping). */
   probe: () => Promise<boolean>;
-  /** A live lock younger than this belongs to a daemon that is still starting. */
+  /** The pid named in daemon.json, if any. */
+  advertisedPid: () => number | undefined;
+  /** A lock younger than this belongs to a daemon that may still be starting. */
   startingGraceMs?: number;
 }
 
-interface LockContent {
+export interface LockContent {
   pid: number;
   nonce: string;
   at: string;
@@ -38,25 +42,77 @@ const readLock = (path: string): LockContent | undefined => {
       return { pid: value.pid, nonce: value.nonce, at: value.at };
     }
   } catch {
-    // unreadable or half-written: treated as stale below
+    // missing, unreadable or damaged
   }
   return undefined;
 };
 
-const tryCreate = (path: string, content: LockContent): boolean => {
-  let fd: number;
+const code = (error: unknown): string | undefined => (error as NodeJS.ErrnoException).code;
+
+/**
+ * Creates the lock with its content already in place: write a temp file, then hard-link it to the
+ * lock path. `link` fails if the path exists, so creation is atomic and the lock is never seen
+ * empty. Filesystems without hard links fall back to an exclusive create.
+ */
+const createAtomically = (path: string, content: LockContent): boolean => {
+  const temp = `${path}.${content.nonce}.tmp`;
+  writeFileSync(temp, JSON.stringify(content), { mode: 0o600 });
   try {
-    fd = openSync(path, "wx", 0o600);
+    linkSync(temp, path);
+    return true;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "EEXIST") return false;
-    throw error;
-  }
-  try {
-    writeSync(fd, JSON.stringify(content));
+    if (code(error) === "EEXIST") return false;
+    if (!["EPERM", "ENOTSUP", "EXDEV", "ENOSYS"].includes(code(error) ?? "")) throw error;
+    try {
+      writeFileSync(path, JSON.stringify(content), { flag: "wx", mode: 0o600 });
+      return true;
+    } catch (fallbackError) {
+      if (code(fallbackError) === "EEXIST") return false;
+      throw fallbackError;
+    }
   } finally {
-    closeSync(fd);
+    rmSync(temp, { force: true });
   }
-  return true;
+};
+
+/**
+ * Replaces a stale lock without the check-then-delete race: rename it aside (atomic, only one
+ * starter can move a given file), confirm it is the stale lock that was inspected, and only then
+ * create ours. If a live lock was moved by mistake it is put back.
+ */
+export const takeOverStaleLock = (
+  path: string,
+  staleNonce: string | undefined,
+  content: LockContent,
+): boolean => {
+  const aside = `${path}.${content.nonce}.stale`;
+  try {
+    renameSync(path, aside);
+  } catch (error) {
+    if (code(error) !== "ENOENT") throw error;
+    return createAtomically(path, content);
+  }
+  const moved = readLock(aside);
+  if (moved?.nonce !== staleNonce) {
+    try {
+      linkSync(aside, path);
+    } catch {
+      // someone created a new lock meanwhile; theirs stands
+    }
+    rmSync(aside, { force: true });
+    return false;
+  }
+  rmSync(aside, { force: true });
+  return createAtomically(path, content);
+};
+
+const lockAgeMs = (path: string, content: LockContent | undefined, now: Date): number => {
+  if (content !== undefined) return now.getTime() - Date.parse(content.at);
+  try {
+    return now.getTime() - statSync(path).mtimeMs;
+  } catch {
+    return Number.POSITIVE_INFINITY;
+  }
 };
 
 const ALREADY_RUNNING = (): HqError =>
@@ -69,10 +125,20 @@ const STARTING = (): HqError =>
     fix: "Wait a few seconds and run the command again.",
   });
 
+const UNRESPONSIVE = (pid: number): HqError =>
+  new HqError(
+    "DAEMON_UNRESPONSIVE",
+    `A KDSah-HQ daemon (pid ${String(pid)}) is running but not answering`,
+    {
+      fix: `Wait a moment and retry. If it stays stuck, end process ${String(pid)} and start again.`,
+    },
+  );
+
 /**
- * One daemon per machine (§1.4). The lock file is created atomically before anything binds, so two
- * simultaneous starts cannot both win, whatever ports they ask for. Stale locks (dead pid, or a
- * reused pid that does not answer after the grace period) are removed.
+ * One daemon per machine (§1.4, ADR 0004). A live daemon is never taken over: if it answers it is
+ * "already running", if it is advertised in daemon.json but silent it is "unresponsive", and a young
+ * lock is "starting". Only a lock whose pid is dead, or whose pid is alive but neither advertised
+ * nor young (the pid was reused by another program after a crash), is replaced.
  */
 export const acquireDaemonLock = async (path: string, deps: LockDeps): Promise<DaemonLock> => {
   const content: LockContent = {
@@ -81,19 +147,23 @@ export const acquireDaemonLock = async (path: string, deps: LockDeps): Promise<D
     at: deps.now().toISOString(),
   };
   const lock: DaemonLock = {
+    isHeld: () => readLock(path)?.nonce === content.nonce,
     release: () => {
-      if (readLock(path)?.nonce === content.nonce) rmSync(path, { force: true });
+      if (lock.isHeld()) rmSync(path, { force: true });
     },
   };
-  if (tryCreate(path, content)) return lock;
+  if (createAtomically(path, content)) return lock;
 
   const existing = readLock(path);
-  if (existing !== undefined && deps.isAlive(existing.pid)) {
+  const age = lockAgeMs(path, existing, deps.now());
+  const grace = deps.startingGraceMs ?? 30_000;
+  if (existing === undefined) {
+    if (age < grace) throw STARTING();
+  } else if (deps.isAlive(existing.pid)) {
     if (await deps.probe()) throw ALREADY_RUNNING();
-    const age = deps.now().getTime() - Date.parse(existing.at);
-    if (age < (deps.startingGraceMs ?? 30_000)) throw STARTING();
+    if (deps.advertisedPid() === existing.pid) throw UNRESPONSIVE(existing.pid);
+    if (age < grace) throw STARTING();
   }
-  rmSync(path, { force: true });
-  if (tryCreate(path, content)) return lock;
+  if (takeOverStaleLock(path, existing?.nonce, content)) return lock;
   throw STARTING();
 };

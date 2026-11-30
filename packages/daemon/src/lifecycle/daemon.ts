@@ -73,8 +73,12 @@ export const startDaemon = async (options: StartDaemonOptions): Promise<RunningD
   ensureHome(home);
 
   const secrets = createSecretRegistry();
-  const stream =
-    options.logStream ?? new DailyFileStream({ dir: home.logsDir, name: "daemon", clock, secrets });
+  const ownStream =
+    options.logStream === undefined
+      ? new DailyFileStream({ dir: home.logsDir, name: "daemon", clock, secrets })
+      : undefined;
+  const stream = ownStream ?? options.logStream;
+  if (stream === undefined) throw new HqError("INTERNAL", "No log stream");
   const logger = createLogger({
     stream,
     clock,
@@ -82,6 +86,17 @@ export const startDaemon = async (options: StartDaemonOptions): Promise<RunningD
   });
 
   const undo: (() => void | Promise<void>)[] = [];
+  // Runs last (first pushed): the log file closes after everything else has logged.
+  if (ownStream !== undefined) {
+    undo.push(
+      () =>
+        new Promise<void>((resolve) => {
+          ownStream.end(() => {
+            resolve();
+          });
+        }),
+    );
+  }
   const unwind = async (): Promise<void> => {
     for (const step of undo.splice(0).reverse()) {
       try {
@@ -101,6 +116,7 @@ export const startDaemon = async (options: StartDaemonOptions): Promise<RunningD
         const info = readDaemonFile(home.daemonJson);
         return info !== undefined && (await pingDaemon(info));
       },
+      advertisedPid: () => readDaemonFile(home.daemonJson)?.pid,
     });
     undo.push(() => {
       lock.release();
@@ -128,6 +144,16 @@ export const startDaemon = async (options: StartDaemonOptions): Promise<RunningD
     });
     undo.push(() => app.close());
     boundPort = await listen(app, options.port ?? DEFAULT_PORT);
+    // A racing starter may have taken a stale-looking lock over while we started; then it wins.
+    if (!lock.isHeld()) {
+      throw new HqError(
+        "DAEMON_STARTING",
+        "Another KDSah-HQ daemon took over while this one started",
+        {
+          fix: "Run the command again; it will use the running daemon.",
+        },
+      );
+    }
 
     writeDaemonFile(home.daemonJson, {
       version: 1,

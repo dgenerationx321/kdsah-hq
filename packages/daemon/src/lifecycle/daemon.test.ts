@@ -77,6 +77,20 @@ const rawGet = (port: number, host: string, token: string): Promise<number> =>
     req.end();
   });
 
+/** Raw GET of an exact path with no token (fetch would normalise the path). */
+const rawGetPath = (port: number, path: string): Promise<number> =>
+  new Promise((resolve, reject) => {
+    const req = request(
+      { host: "127.0.0.1", port, path, headers: { host: `127.0.0.1:${String(port)}` } },
+      (res) => {
+        res.resume();
+        resolve(res.statusCode ?? 0);
+      },
+    );
+    req.on("error", reject);
+    req.end();
+  });
+
 const deadPid = (): number => {
   const child = spawnSync(process.execPath, ["-e", ""]);
   return child.pid;
@@ -211,6 +225,25 @@ describe("daemon API guard", () => {
     expect(
       await rawGet(daemon.port, `evil.example:${String(daemon.port)}`, daemon.localToken),
     ).toBe(403);
+  });
+
+  it("cannot be bypassed with a percent-encoded path (review finding)", async () => {
+    const daemon = await start(freshHome());
+    for (const path of ["/%61pi/projects", "/api/%70rojects", "/API/projects", "//api/projects"]) {
+      const status = await rawGetPath(daemon.port, path);
+      expect(status, path).toBe(401);
+    }
+  });
+
+  it("labels an oversized body REQUEST_TOO_LARGE", async () => {
+    const daemon = await start(freshHome());
+    const response = await api(daemon, "/api/daemon/shutdown", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ pad: "x".repeat(2 * 1024 * 1024) }),
+    });
+    expect(response.status).toBe(413);
+    expect(await response.json()).toMatchObject({ code: "REQUEST_TOO_LARGE" });
   });
 
   it("answers unknown routes with a NOT_FOUND body", async () => {

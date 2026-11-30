@@ -1,6 +1,6 @@
 import type { DaemonJson } from "@kdsah-hq/shared";
 import type { HqHome } from "../home.js";
-import { readDaemonFile, removeDaemonFile } from "./daemon-file.js";
+import { readDaemonFile, removeDaemonFileIfOwned } from "./daemon-file.js";
 import { isPidAlive } from "./pid.js";
 
 export type Discovery =
@@ -29,7 +29,8 @@ export const discoverDaemon = async (home: HqHome): Promise<Discovery> => {
   const info = readDaemonFile(home.daemonJson);
   if (info === undefined) return { status: "none" };
   if (!isPidAlive(info.pid)) {
-    removeDaemonFile(home.daemonJson);
+    // Only the file that was read: a new daemon may have written a fresh one meanwhile.
+    removeDaemonFileIfOwned(home.daemonJson, info.localToken);
     return { status: "none" };
   }
   return (await pingDaemon(info)) ? { status: "running", info } : { status: "unresponsive", info };
