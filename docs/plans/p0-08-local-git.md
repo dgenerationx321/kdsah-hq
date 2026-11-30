@@ -6,8 +6,8 @@ Spec: full-project.md §1.11 (GitProvider interface, branch/PR rules, PR title `
 Goal: a `GitProvider` over a local bare repository, so the Phase 0 gate can open, list, merge and
 revert pull requests with real git and no network, on every OS.
 Branch: `feat/p0-local-git`
-Status: In review (autonomous mode)
-Stopped at / next step: implemented; PR open, review + CI, then merge. Next: P0-09 agent tokens, hooks, thin Team MCP.
+Status: Done (merged via #10 on 2026-12-01)
+Stopped at / next step: done.
 
 ## Design
 

@@ -27,6 +27,7 @@
     "@kdsah-hq/adapters-git": "workspace:*",
     "@kdsah-hq/core": "workspace:*",
     "@kdsah-hq/shared": "workspace:*",
+    "@modelcontextprotocol/sdk": "1.32.2",
     "better-sqlite3": "13.2.0",
     "drizzle-orm": "0.45.4",
     "fastify": "5.12.8",

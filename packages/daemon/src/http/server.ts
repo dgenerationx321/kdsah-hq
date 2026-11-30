@@ -1,5 +1,7 @@
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from "fastify";
 import type { Logger as Pino } from "pino";
+import { registerHookRoutes } from "../hooks/route.js";
+import { registerMcpRoutes } from "../mcp/route.js";
 import type { ProjectRegistry } from "../projects/registry.js";
 import { registerWsHub, type WsHubOptions } from "../ws/hub.js";
 import { registerAuth, type DaemonTokens } from "./auth.js";
@@ -34,6 +36,8 @@ export const buildServer = async (deps: ServerDeps): Promise<FastifyInstance> =>
   registerProjectRoutes(app, deps.registry);
   registerDaemonRoutes(app, deps.onShutdown);
   registerSetupRoutes(app);
+  registerHookRoutes(app, deps.registry);
+  registerMcpRoutes(app, deps.registry);
   await registerWsHub(app, deps.registry, deps.ws);
   return app;
 };
