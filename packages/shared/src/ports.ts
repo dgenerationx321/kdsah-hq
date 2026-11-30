@@ -203,7 +203,8 @@ export interface Logger {
 // ---------------------------------------------------------------- adapter ports
 
 export interface AgentAdapter {
-  id: AgentCli;
+  /** Real CLIs, plus "fake" for scenario tests only (ADR 0001). */
+  id: AgentCli | "fake";
   launchCommand(agent: Agent): string[];
   writeConfig(agent: Agent, workspace: string): Promise<void>;
   parseUsage(transcriptPath: string, sinceOffset: number): Usage[];
@@ -233,7 +234,8 @@ export interface SessionHost {
 }
 
 export interface GitProvider {
-  kind: GitProviderKind;
+  /** Real providers, plus "local" (a bare repo) for tests only (ADR 0001). */
+  kind: GitProviderKind | "local";
   checkAccess(): Promise<{
     canPush: boolean;
     canOpenPR: boolean;

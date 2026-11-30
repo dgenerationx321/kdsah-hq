@@ -29,22 +29,35 @@ const baseEnv = (): NodeJS.ProcessEnv => {
   return { ...env, GIT_TERMINAL_PROMPT: "0", GIT_ASKPASS: "", LC_ALL: "C" };
 };
 
+/** The git subcommand ("merge"), skipping leading "-c key=value" options. */
+const subcommand = (args: readonly string[]): string => {
+  for (let i = 0; i < args.length; i += 1) {
+    if (args[i] === "-c") i += 1;
+    else if (!(args[i] ?? "").startsWith("-")) return args[i] ?? "";
+  }
+  return "";
+};
+
 export class GitCommandError extends HqError {
   readonly exitCode: number | undefined;
   readonly stderr: string;
+  /** Some failures are reported on stdout (e.g. merge conflicts: "CONFLICT (content): ..."). */
+  readonly stdout: string;
 
   constructor(
     args: readonly string[],
     exitCode: number | undefined,
     stderr: string,
     cause: unknown,
+    stdout = "",
   ) {
     const first = redactUrlCredentials(stderr.trim().split("\n")[0] ?? "");
-    super("GIT_FAILED", `git ${args[0] ?? ""} failed${first === "" ? "" : `: ${first}`}`, {
+    super("GIT_FAILED", `git ${subcommand(args)} failed${first === "" ? "" : `: ${first}`}`, {
       cause,
     });
     this.exitCode = exitCode;
     this.stderr = redactUrlCredentials(stderr);
+    this.stdout = redactUrlCredentials(stdout);
   }
 }
 
@@ -76,7 +89,7 @@ export const runGit = (args: readonly string[], options: RunGitOptions): Promise
           return;
         }
         const exitCode = typeof error.code === "number" ? error.code : undefined;
-        reject(new GitCommandError(args, exitCode, stderr, error));
+        reject(new GitCommandError(args, exitCode, stderr, error, stdout));
       },
     );
   });

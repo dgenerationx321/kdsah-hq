@@ -6,8 +6,8 @@ a restart), §1.17 (CLI commands, wizard prerequisite checks, per-OS install com
 Goal: `npx kdsah-hq` starts or finds the daemon and opens (registers) the project in the current
 folder; `list`, `pause`, `resume`, `stop`, `doctor` and `--port` work on macOS, Linux and Windows.
 Branch: `feat/p0-cli`
-Status: In review (autonomous mode)
-Stopped at / next step: implemented; PR open, review + CI, then merge. Next: P0-08 local bare git provider.
+Status: Done (merged via #9 on 2026-12-01)
+Stopped at / next step: done.
 
 ## Design
 
