@@ -113,7 +113,8 @@ describe("reconcilePrs", () => {
   it("records a PR merged while HQ was down, even if it never saw it open", () => {
     const w = world(inProgress());
     const events = reconcilePrs(w.state(), [pr({ state: "merged", mergeSha: SHA_M })]);
-    expect(events.map((e) => e.type)).toEqual(["pr.opened", "task.status", "pr.merged"]);
+    // The PR is no longer open, so the task is not sent to checks (nothing left to merge).
+    expect(events.map((e) => e.type)).toEqual(["pr.opened", "pr.merged"]);
     w.apply(events);
   });
 
@@ -232,5 +233,64 @@ describe("planRecovery (§2.5, ADR 0006)", () => {
       stored("agent.state", { status: "paused", reason: "rate_limit", resetAt: undefined }),
     ]);
     expect(planRecovery(w.state(), new Map())).toEqual([]);
+  });
+});
+
+describe("review of PR #13", () => {
+  it("picks up a PR first seen while its task was still assigned, once the task starts", () => {
+    const w = world([stored("agent.hired"), stored("task.created"), stored("task.assigned")]);
+    const first = reconcilePrs(w.state(), [pr()]);
+    expect(first.map((e) => e.type)).toEqual(["pr.opened"]);
+    w.apply(first);
+    w.apply([
+      { type: "task.status", taskId: "M1-T01" as never, from: "assigned", to: "in_progress" },
+    ]);
+    const later = reconcilePrs(w.state(), [pr()]);
+    expect(later).toEqual([
+      { type: "task.status", taskId: "M1-T01", from: "in_progress", to: "checks" },
+    ]);
+  });
+
+  it("does not loop after failed checks: the same head is not checked again until a new push", () => {
+    const w = world(inProgress());
+    w.apply(reconcilePrs(w.state(), [pr()]));
+    const task = w.state().tasks["M1-T01"];
+    if (task === undefined) throw new Error("task");
+    w.apply(
+      eventsForChecks(task, 1, { ok: false, report: { verdict: "fail", findings: [] } }, ids),
+    );
+    expect(w.state().pullRequests["1"]?.checkedSha).toBe(SHA_A);
+    expect(reconcilePrs(w.state(), [pr()])).toEqual([]);
+    expect(reconcilePrs(w.state(), [pr({ headSha: SHA_B })]).map((e) => e.type)).toEqual([
+      "pr.opened",
+      "task.status",
+    ]);
+  });
+
+  it("resolves the open merge item when the PR is merged outside HQ", () => {
+    const w = world(inProgress());
+    w.apply(reconcilePrs(w.state(), [pr()]));
+    const task = w.state().tasks["M1-T01"];
+    if (task === undefined) throw new Error("task");
+    w.apply(eventsForChecks(task, 1, { ok: true, report: { verdict: "pass", findings: [] } }, ids));
+    const atGates = w.state().tasks["M1-T01"];
+    if (atGates === undefined) throw new Error("task");
+    w.apply(eventsForGates(atGates, [], w.state().actions, ids));
+    const events = reconcilePrs(w.state(), [pr({ state: "merged", mergeSha: SHA_M })]);
+    expect(events.map((e) => e.type)).toEqual(["pr.merged", "task.status", "action.resolved"]);
+    w.apply(events);
+    expect(Object.values(w.state().actions).every((a) => a.status === "resolved")).toBe(true);
+  });
+
+  it("restarts an agent with several active tasks once, for the task it was furthest into", () => {
+    const w = world([
+      ...inProgress(),
+      stored("task.created", { taskId: "M1-T02", title: "Second task here" }),
+      stored("task.assigned", { taskId: "M1-T02", branch: "meera/M1-T02-second" }),
+    ]);
+    const plan = planRecovery(w.state(), new Map([["meera", false]]));
+    expect(plan).toEqual([
+      expect.objectContaining({ kind: "restart", agentId: "meera", taskId: "M1-T01" }),
+    ]);
   });
 });

@@ -20,7 +20,8 @@ export const PHASE0_PROJECTIONS: {
 } = {
   tasks: { projection: tasksProjection, initial: {}, version: 1 },
   agents: { projection: agentsProjection, initial: {}, version: 1 },
-  pullRequests: { projection: pullRequestsProjection, initial: {}, version: 1 },
+  // v2: rows carry checkedSha.
+  pullRequests: { projection: pullRequestsProjection, initial: {}, version: 2 },
   actions: { projection: actionsProjection, initial: {}, version: 1 },
 };
 

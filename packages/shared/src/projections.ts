@@ -71,6 +71,8 @@ export interface PullRequestRow {
   state: PrState;
   headSha: string;
   mergeSha?: string;
+  /** The head HQ's checks last ran on; a different head still has to be checked. */
+  checkedSha?: string;
   openedAt: string;
   updatedAt: string;
 }

@@ -20,6 +20,16 @@ const ACTIVE: readonly TaskStatus[] = [
   "blocked",
 ];
 
+/** Which active task an agent resumes first: the work it was furthest into. */
+const PRIORITY: readonly TaskStatus[] = [
+  "in_progress",
+  "checks",
+  "gates",
+  "ready_to_merge",
+  "assigned",
+  "blocked",
+];
+
 /** States in which a dead session means the agent should be restarted (§2.5; provisioning = a restart cut short). */
 const RESTARTABLE = ["working", "idle", "needs_input", "provisioning"];
 
@@ -46,6 +56,8 @@ export const planRecovery = (
   lastHandoff: ReadonlyMap<string, string> = new Map(),
 ): RecoveryAction[] => {
   const actions: RecoveryAction[] = [];
+  /** Per agent, the task its resume prompt is about: the one furthest into active work. */
+  const primary = new Map<string, TaskRow>();
   for (const task of Object.values(state.tasks)) {
     if (!ACTIVE.includes(task.status) || task.assignee === undefined) continue;
     const agent = state.agents[task.assignee];
@@ -55,7 +67,15 @@ export const planRecovery = (
       }
       continue;
     }
-    if (RESTARTABLE.includes(agent.status) && alive.get(agent.id) !== true) {
+    const best = primary.get(agent.id);
+    if (best === undefined || PRIORITY.indexOf(task.status) < PRIORITY.indexOf(best.status)) {
+      primary.set(agent.id, task);
+    }
+  }
+  // At most one restart per agent: each restart rotates the token and replaces the session.
+  for (const [agentId, task] of primary) {
+    const agent = state.agents[agentId];
+    if (agent !== undefined && RESTARTABLE.includes(agent.status) && alive.get(agentId) !== true) {
       actions.push({
         kind: "restart",
         agentId: agent.id,

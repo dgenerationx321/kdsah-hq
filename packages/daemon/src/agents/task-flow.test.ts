@@ -237,3 +237,30 @@ describe("agent sessions and recovery", () => {
     expect(await createLocalBareGitProvider({ bare: s.bare }).listPullRequests()).toHaveLength(1);
   });
 });
+
+describe("review of PR #13", () => {
+  it("refuses to merge a head that was pushed after the checks, even if the provider already saw it", async () => {
+    const s = await setup();
+    const item = await toReady(s);
+    // Stop polling so HQ keeps the checked head, then push and let the provider see the new head.
+    await s.daemon.supervisor?.stop();
+    const workspace = join(s.home.agentsDir(s.projectId), "meera");
+    await commitFile(workspace, "src/unchecked.txt", "never checked\n");
+    await runGit(["push", "--quiet", "origin", BRANCH], { cwd: workspace });
+    await createLocalBareGitProvider({ bare: s.bare }).listPullRequests();
+    const runtime = s.daemon.registry.runtime(s.projectId);
+    const supervisorAgain = (await import("./supervisor.js")).createAgentSupervisor({
+      home: s.home,
+      registry: s.daemon.registry,
+      wiring: s.wiring,
+      logger: s.daemon.logger.port,
+    });
+    const error: unknown = await supervisorAgain
+      .resolveMerge(s.projectId, item.id, "approve")
+      .catch((e: unknown) => e);
+    expect((error as { code?: string }).code).toBe("CONFLICT");
+    expect((error as Error).message).toMatch(/changed after it was checked/);
+    await expect(runGit(["show", "main:src/unchecked.txt"], { cwd: s.bare })).rejects.toThrow();
+    expect(runtime.engine.state("actions")[item.id]?.status).toBe("open");
+  });
+});

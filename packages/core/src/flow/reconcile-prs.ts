@@ -1,5 +1,6 @@
 import {
   TaskIdSchema,
+  type ActionsState,
   type HqEvent,
   type PR,
   type PullRequestsState,
@@ -11,6 +12,7 @@ import {
 export interface ReconcileState {
   tasks: TasksState;
   pullRequests: PullRequestsState;
+  actions: ActionsState;
 }
 
 /** `[M1-T07] Cart page` → `M1-T07` (§1.11: HQ links a PR to its task by the title). */
@@ -24,10 +26,11 @@ export const taskIdFromTitle = (title: string): TaskId | undefined => {
  * Brings HQ's PR and task state in line with the git provider, which is the truth for PRs (§2.5).
  * Pure and idempotent: the same provider list applied twice yields no new events.
  *
- * - a new PR → `pr.opened`, and its task moves `in_progress → checks`;
- * - a new push to an open PR → `pr.opened` again, and a task past `in_progress` goes back through
- *   checks (the new code must be checked again);
- * - a PR merged on the provider → `pr.merged`, and a task in `ready_to_merge` becomes `done`.
+ * - a new PR, or a new push to an open one → `pr.opened` (with the new head);
+ * - an **open** PR whose current head has not been checked → its task goes (back) to `checks`,
+ *   whichever state it was in, so no unchecked code ever reaches the merge item;
+ * - a PR merged on the provider → `pr.merged`; a task in `ready_to_merge` becomes `done`, and an open
+ *   merge item for that PR is resolved (the merge already happened, e.g. on GitHub).
  */
 export const reconcilePrs = (state: ReconcileState, prs: readonly PR[]): HqEvent[] => {
   const events: HqEvent[] = [];
@@ -48,32 +51,27 @@ export const reconcilePrs = (state: ReconcileState, prs: readonly PR[]): HqEvent
   for (const pr of [...prs].sort((a, b) => a.number - b.number)) {
     if (pr.state === "closed") continue; // closing without merge is a Phase 2 flow
     const taskId = taskIdFromTitle(pr.title);
-    const task = taskId === undefined ? undefined : state.tasks[taskId];
-    const linked = task === undefined ? undefined : task.id;
+    const linked = taskId !== undefined && state.tasks[taskId] !== undefined ? taskId : undefined;
     const known = state.pullRequests[String(pr.number)];
+    const newHead = known === undefined || (known.state === "open" && pr.headSha !== known.headSha);
 
-    const opened: HqEvent = {
-      type: "pr.opened",
-      prNumber: pr.number,
-      ...(linked === undefined ? {} : { taskId: linked }),
-      branch: pr.branch,
-      title: pr.title,
-      headSha: pr.headSha,
-    };
+    if (newHead) {
+      events.push({
+        type: "pr.opened",
+        prNumber: pr.number,
+        ...(linked === undefined ? {} : { taskId: linked }),
+        branch: pr.branch,
+        title: pr.title,
+        headSha: pr.headSha,
+      });
+    }
 
-    if (known === undefined) {
-      events.push(opened);
-      if (linked !== undefined && status.get(linked) === "in_progress")
-        move(linked, "in_progress", "checks");
-    } else if (known.state === "open" && pr.state === "open" && pr.headSha !== known.headSha) {
-      events.push(opened);
-      if (linked !== undefined) {
-        const current = status.get(linked);
-        if (current === "checks" || current === "gates" || current === "ready_to_merge") {
-          move(linked, current, "in_progress", "new push");
-        }
-        if (status.get(linked) === "in_progress") move(linked, "in_progress", "checks");
+    if (pr.state === "open" && linked !== undefined && pr.headSha !== known?.checkedSha) {
+      const current = status.get(linked);
+      if (current === "checks" || current === "gates" || current === "ready_to_merge") {
+        if (newHead && known !== undefined) move(linked, current, "in_progress", "new push");
       }
+      if (status.get(linked) === "in_progress") move(linked, "in_progress", "checks");
     }
 
     if (pr.state === "merged" && known?.state !== "merged") {
@@ -86,6 +84,16 @@ export const reconcilePrs = (state: ReconcileState, prs: readonly PR[]): HqEvent
       });
       if (linked !== undefined && status.get(linked) === "ready_to_merge") {
         move(linked, "ready_to_merge", "done");
+      }
+      for (const action of Object.values(state.actions)) {
+        if (action.kind === "merge" && action.status === "open" && action.prNumber === pr.number) {
+          events.push({
+            type: "action.resolved",
+            actionId: action.id,
+            resolution: "approved",
+            by: "user",
+          });
+        }
       }
     }
   }

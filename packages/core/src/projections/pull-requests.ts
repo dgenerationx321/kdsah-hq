@@ -32,6 +32,15 @@ export const pullRequestsProjection: Projection<PullRequestsState> = {
           },
         };
       }
+      case "gate.passed":
+      case "gate.failed": {
+        // Remember which head the checks ran on, so an unchecked head is never merged or skipped.
+        if (e.gate !== "checks") return state;
+        const key = String(e.prNumber);
+        const row = state[key];
+        if (row === undefined) return state;
+        return { ...state, [key]: { ...row, checkedSha: row.headSha, updatedAt: e.at } };
+      }
       case "pr.merged": {
         const key = String(e.prNumber);
         const row = state[key];

@@ -8,7 +8,7 @@ import {
   FakeScriptSchema,
 } from "@kdsah-hq/adapters-agent/testing";
 import { createLocalBareGitProvider } from "@kdsah-hq/adapters-git/testing";
-import { isHqError } from "@kdsah-hq/shared";
+import { HqError, isHqError } from "@kdsah-hq/shared";
 import type { AgentWiring } from "../agents/supervisor.js";
 import { passThroughGateRunner } from "../flow/pass-through-gates.js";
 import { resolveHome } from "../home.js";
@@ -32,7 +32,8 @@ const ConfigSchema = z.strictObject({
 
 const main = async (): Promise<void> => {
   const path = process.argv[2];
-  if (path === undefined) throw new Error("Usage: main-fake.js <config.json>");
+  if (path === undefined)
+    throw new HqError("VALIDATION_FAILED", "Usage: main-fake.js <config.json>");
   const config = ConfigSchema.parse(JSON.parse(readFileSync(path, "utf8")));
   const home = resolveHome();
   const url = `http://127.0.0.1:${String(config.port)}`;
@@ -45,7 +46,9 @@ const main = async (): Promise<void> => {
         tokenFor: (agentId) => tokens.tokenFor(agentId),
         scriptFor: (agent) => {
           const script = config.scripts[agent.id];
-          if (script === undefined) throw new Error(`No fake script for agent ${agent.id}`);
+          if (script === undefined) {
+            throw new HqError("VALIDATION_FAILED", `No fake script for agent ${agent.id}`);
+          }
           return script;
         },
         provider: { kind: "local", bare: config.bare },

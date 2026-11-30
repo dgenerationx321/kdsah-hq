@@ -152,9 +152,7 @@ export const startDaemon = async (options: StartDaemonOptions): Promise<RunningD
       options.agents === undefined
         ? undefined
         : createAgentSupervisor({ home, registry, wiring: options.agents, logger: logger.port });
-    undo.push(() => {
-      supervisor?.stop();
-    });
+    undo.push(() => supervisor?.stop());
 
     const tokens = { local: randomToken(), browser: randomToken() };
     secrets.add(tokens.local);
@@ -223,6 +221,7 @@ export const startDaemon = async (options: StartDaemonOptions): Promise<RunningD
     // restarted where needed; then PRs are polled. A failing project is logged, not fatal.
     if (supervisor !== undefined) {
       for (const project of registry.list()) {
+        if (!supervisor.isWired(project.id)) continue;
         try {
           await supervisor.recover(project.id);
         } catch (error) {

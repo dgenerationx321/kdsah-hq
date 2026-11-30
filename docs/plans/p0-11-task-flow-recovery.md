@@ -109,3 +109,26 @@ None.
 
 core 13 new tests, daemon 5 integration tests with real fake-agent processes (approve, deny, merge
 conflict, token rotation, crash recovery to a merged PR); 571 unit + 7 scenario tests pass.
+
+## Independent review (PR #13) — all 9 findings fixed
+
+1. **A merge could be approved for a head nobody checked** (the agent pushed and the provider saw the
+   new head before HQ's next poll) → approve re-reads the provider and refuses if its head differs from
+   the head HQ checked.
+2. A PR merged/closed outside HQ could still send its task through checks and create a merge item that
+   could never succeed → tasks move to checks only for an **open** PR, and checks/gates run only while
+   the PR is open.
+3. A merge done outside HQ left its merge item open forever → recording `pr.merged` also resolves the
+   open merge item for that PR.
+4. Approve was not atomic → approve and deny run in the project's work queue; the item is resolved even
+   if recording the rest after a successful merge fails.
+5. An agent with several active tasks was restarted once per task (token rotated, sessions killed) →
+   one restart per agent, for the task it was furthest into.
+6. A PR first seen while its task was still `assigned` never went to checks → PR rows now record the
+   head their checks ran on (`checkedSha`, pullRequests projection v2); any open PR whose head is
+   unchecked sends its task to checks, and a failed check does not loop on the same head.
+7. Recovery warned for every unwired project on each start → only wired projects are recovered.
+8. `stop()` did not wait for running work → it waits for the project queues before databases close.
+9. Plain `Error`s in the test entry → `HqError`.
+
+Results: core 181 tests, daemon 151, 576 unit + 7 scenario in total.
