@@ -20,17 +20,39 @@ export const registerMcpRoutes = (app: FastifyInstance, registry: ProjectRegistr
     const server = buildTeamMcpServer(caller);
     // No sessionIdGenerator: stateless mode.
     const transport = new StreamableHTTPServerTransport({ enableJsonResponse: true });
+    // Until hijack, Fastify can still answer an error; after it, we must answer ourselves.
+    await server.connect(transport);
     reply.hijack();
     reply.raw.on("close", () => {
       void transport.close();
       void server.close();
     });
-    await server.connect(transport);
-    await transport.handleRequest(request.raw, reply.raw, request.body);
+    try {
+      await transport.handleRequest(request.raw, reply.raw, request.body);
+    } catch (error) {
+      request.log.error({ err: error }, "Team MCP request failed");
+      if (!reply.raw.headersSent) {
+        reply.raw.writeHead(500, { "content-type": "application/json" });
+        reply.raw.end(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: null,
+            error: { code: -32603, message: "Internal error" },
+          }),
+        );
+      } else {
+        reply.raw.destroy();
+      }
+    }
   });
 
-  const notAllowed = () => {
-    throw new HqError("NOT_FOUND", "The Team MCP server is stateless; use POST /mcp");
+  // Stateless server: no SSE stream to open and no session to delete (Streamable HTTP expects 405).
+  const notAllowed = (
+    _request: unknown,
+    reply: { header(name: string, value: string): unknown },
+  ) => {
+    reply.header("allow", "POST");
+    throw new HqError("METHOD_NOT_ALLOWED", "The Team MCP server is stateless; use POST /mcp");
   };
   app.get("/mcp", { config: { auth: "agent" } }, notAllowed);
   app.delete("/mcp", { config: { auth: "agent" } }, notAllowed);

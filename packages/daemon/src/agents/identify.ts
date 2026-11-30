@@ -21,7 +21,13 @@ export const identifyAgent = (
   if (token === undefined || token.length < 20) return undefined;
   const tokenHash = sha256Hex(token);
   for (const project of registry.list()) {
-    const runtime = registry.runtime(project.id);
+    // One project that cannot be opened must not break every other project's agents.
+    let runtime: ProjectRuntime;
+    try {
+      runtime = registry.runtime(project.id);
+    } catch {
+      continue;
+    }
     const agent = Object.values(runtime.engine.state("agents")).find(
       (a) => a.tokenHash === tokenHash,
     );

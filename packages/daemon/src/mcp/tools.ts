@@ -100,10 +100,11 @@ export const buildTeamMcpServer = (caller: AgentCaller): McpServer => {
       inputSchema: writeHandoff.shape,
     },
     guarded("write_handoff", (args: z.infer<typeof writeHandoff>) => {
-      const task = runtime.engine.state("tasks")[args.taskId];
-      if (task?.assignee !== agent.id) {
-        throw new HqError("FORBIDDEN", `Task ${args.taskId} is not assigned to you`, {
-          fix: "Call get_my_task to see your task.",
+      // Only the task the agent is working on now; not a finished one, and not before it started.
+      const task = currentTask(caller);
+      if (task?.id !== args.taskId || task.status === "assigned") {
+        throw new HqError("FORBIDDEN", `Task ${args.taskId} is not the task you are working on`, {
+          fix: "Call get_my_task to see your current task.",
         });
       }
       runtime.store.append(

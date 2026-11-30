@@ -1,5 +1,6 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   parseEvent,
@@ -243,10 +244,12 @@ describe("Team MCP server", () => {
       await mcpClient(daemon, tokens.ravi)
     ).callTool({ name: "write_handoff", arguments: args });
     expect(foreign.isError).toBe(true);
-    expect(text(foreign)).toMatch(/not assigned to you/);
-    const own = await (
-      await mcpClient(daemon, tokens.meera)
-    ).callTool({ name: "write_handoff", arguments: args });
+    expect(text(foreign)).toMatch(/not the task you are working on/);
+    const meera = await mcpClient(daemon, tokens.meera);
+    const tooEarly = await meera.callTool({ name: "write_handoff", arguments: args });
+    expect(tooEarly.isError).toBe(true);
+    await meera.callTool({ name: "get_my_task", arguments: {} });
+    const own = await meera.callTool({ name: "write_handoff", arguments: args });
     expect(own.isError).not.toBe(true);
     const handoffs = [...runtime.store.since(0)].filter((e) => e.type === "handoff.written");
     expect(handoffs).toEqual([
@@ -273,5 +276,113 @@ describe("Team MCP server", () => {
       target: "Adding the greeting",
       taskId: "M1-T01",
     });
+  });
+});
+
+describe("review of PR #11", () => {
+  it("routine hooks do not undo a pause, but SessionEnd still marks the agent offline", async () => {
+    const { daemon, runtime, tokens } = await setup();
+    runtime.store.append(
+      ev("agent.state", {
+        agentId: "meera",
+        status: "paused",
+        reason: "budget",
+        resetAt: undefined,
+      }),
+      { actor: "hq" },
+    );
+    for (const event of ["SessionStart", "UserPromptSubmit", "Stop"]) {
+      await hook(daemon, "meera", event, tokens.meera, { session_id: "s-9" });
+    }
+    expect(runtime.engine.state("agents").meera).toMatchObject({
+      status: "paused",
+      reason: "budget",
+    });
+    await hook(daemon, "meera", "SessionEnd", tokens.meera);
+    expect(runtime.engine.state("agents").meera?.status).toBe("offline");
+  });
+
+  it("refuses a payload whose hook_event_name does not match the URL", async () => {
+    const { daemon, tokens } = await setup();
+    const response = await hook(daemon, "meera", "SessionStart", tokens.meera, {
+      hook_event_name: "SessionEnd",
+    });
+    expect(response.status).toBe(400);
+  });
+
+  it("redacts secrets passed as separate flags, glued flags and URL credentials", () => {
+    expect(toolTarget({ command: "gh auth login --with-token ghp_short1" }, undefined)).toBe(
+      "gh auth login --with-token [REDACTED]",
+    );
+    expect(toolTarget({ command: "psql postgres://app:S3cret@db/x" }, undefined)).toBe(
+      "psql postgres://[REDACTED]@db/x",
+    );
+    expect(toolTarget({ command: "mysql -u root -pHunter2 shop" }, undefined)).toBe(
+      "mysql -u root -p[REDACTED] shop",
+    );
+    expect(toolTarget({ command: "mkdir -p src/app" }, undefined)).toBe("mkdir -p src/app");
+  });
+
+  it("never stores a full path outside the workspace", () => {
+    expect(toolTarget({ file_path: "/etc/kumar/secrets/prod.env" }, "/work/agents/meera")).toBe(
+      "kumar/secrets/prod.env",
+    );
+    expect(toolTarget({ file_path: "/work/agents/meera" }, "/work/agents/meera")).toBe(
+      "work/agents/meera",
+    );
+    if (process.platform === "win32") {
+      const otherDrive = String.raw`D:\Users\kumar\secrets\prod.env`;
+      expect(toolTarget({ file_path: otherDrive }, String.raw`C:\work\meera`)).toBe(
+        "kumar/secrets/prod.env",
+      );
+    }
+  });
+
+  it("refuses a handoff for a finished task", async () => {
+    const { daemon, runtime, tokens } = await setup();
+    const meera = await mcpClient(daemon, tokens.meera);
+    await meera.callTool({ name: "get_my_task", arguments: {} });
+    runtime.store.appendMany(
+      [
+        ev("task.status", { from: "in_progress", to: "checks" }),
+        ev("task.status", { from: "checks", to: "gates" }),
+        ev("task.status", { from: "gates", to: "ready_to_merge" }),
+        ev("task.status", { from: "ready_to_merge", to: "done" }),
+      ],
+      { actor: "hq" },
+    );
+    const result = await meera.callTool({
+      name: "write_handoff",
+      arguments: { taskId: "M1-T01", summary: "Late rewrite of it", howToTest: ["x"] },
+    });
+    expect(result.isError).toBe(true);
+  });
+
+  it("answers GET /mcp with 405 and Allow: POST", async () => {
+    const { daemon, tokens } = await setup();
+    const response = await fetch(`${daemon.url}/mcp`, {
+      headers: { authorization: `Bearer ${tokens.meera}` },
+    });
+    expect(response.status).toBe(405);
+    expect(response.headers.get("allow")).toBe("POST");
+  });
+
+  it("keeps serving agents when another project cannot be opened", async () => {
+    const { daemon, tokens } = await setup();
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const brokenId = "broken-abcdef";
+    daemon.globalDb.sqlite
+      .prepare(
+        "INSERT INTO projects (id, name, repo_root, created_at) VALUES (?, 'Broken', '/nowhere/broken', '0')",
+      )
+      .run(brokenId);
+    expect(daemon.registry.list().map((p) => p.id)).toContain(brokenId);
+    // A file where the project folder should be: opening this project fails.
+    const home = path.dirname(daemon.globalDb.sqlite.name);
+    fs.mkdirSync(join(home, "projects"), { recursive: true });
+    fs.writeFileSync(join(home, "projects", brokenId), "not a folder");
+    expect((await hook(daemon, "meera", "Stop", "y".repeat(43))).status).toBe(401);
+    expect((await hook(daemon, "meera", "Stop", tokens.meera)).status).toBe(200);
   });
 });

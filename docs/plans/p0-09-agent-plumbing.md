@@ -34,7 +34,7 @@ URL's `:agentId` is never trusted on its own: it must equal the token's agent, e
 
 **Team MCP** — `POST /mcp` (route `auth: agent`), MCP TypeScript SDK, Streamable HTTP in **stateless**
 mode: each request gets a server whose tools are bound to the calling agent, so no session can be
-reused by another agent. `GET`/`DELETE /mcp` → 405.
+reused by another agent. `GET`/`DELETE /mcp` → 405 with `Allow: POST`.
 
 - `mcp/acl.ts`: one `tool → roles` table (§2.4). Workers = `frontend-dev, backend-dev, qa,
 security-engineer, reviewer`. A call from a role not in the row returns a tool error with the reason.
@@ -82,3 +82,25 @@ security-engineer, reviewer`. A call from a role not in the row returns a tool e
 ## Results
 
 13 new tests (hooks 4, targets 1, tokens 1, MCP 7); 522 in total.
+
+## Independent review (PR #11) — all 9 findings fixed
+
+1. Session hooks could undo a budget/rate-limit pause (Stop → idle wiped the reason) → SessionStart,
+   UserPromptSubmit and Stop only move agents in provisioning/signing_in/idle/working/offline;
+   SessionEnd still marks any live agent offline (its session is gone).
+2. On Windows a file on another drive was stored with its full host path → only workspace-relative
+   paths are kept; anything else is cut to its last segments.
+3. `--token abc`, `--with-token`, `-pSecret` and `scheme://user:pass@` were not redacted → patterns
+   and tests added (and `mkdir -p` stays intact).
+4. One project that could not be opened broke identity for every agent → skipped per project.
+5. A failure after `reply.hijack()` left the MCP request hanging → connect before hijack; a failing
+   request gets a JSON-RPC 500.
+6. `write_handoff` accepted finished or not-yet-started tasks → only the caller's current, started task.
+7. `GET`/`DELETE /mcp` answered 404 → 405 with `Allow: POST` (new `METHOD_NOT_ALLOWED` code).
+8. `hook_event_name` was not checked against the URL → mismatch is a 400.
+9. Plan/code drift → the hook schema now lives in `hooks/schemas.ts` as planned.
+
+Also: the core purity lint test gets a 60 s timeout (its first ESLint run starts the TS project
+service, which took 6.7 s on the Windows runner).
+
+Results: 20 agent-plumbing tests, 529 in total.

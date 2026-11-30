@@ -1,5 +1,4 @@
 import type { FastifyInstance } from "fastify";
-import { z } from "zod";
 import {
   HOOK_NAMES,
   HqError,
@@ -11,31 +10,32 @@ import {
 import { currentTask, identifyAgent, type AgentCaller } from "../agents/identify.js";
 import { bearerToken } from "../http/auth.js";
 import type { ProjectRegistry } from "../projects/registry.js";
+import { HookPayloadSchema, type HookPayload } from "./schemas.js";
 import { toolTarget } from "./target.js";
-
-/**
- * Hook payloads in Claude Code's shape. Unknown fields are ignored on purpose: CLIs add fields between
- * versions, and the fields HQ uses are checked here (pinned per CLI version by contract tests in P1).
- */
-const HookPayloadSchema = z.object({
-  session_id: z.string().min(1).max(200).optional(),
-  transcript_path: z.string().max(4096).optional(),
-  cwd: z.string().max(4096).optional(),
-  hook_event_name: z.string().max(100).optional(),
-  tool_name: z.string().min(1).max(100).optional(),
-  tool_input: z.unknown().optional(),
-  message: z.string().max(10_000).optional(),
-});
-type HookPayload = z.infer<typeof HookPayloadSchema>;
 
 const isHookName = (value: string): value is HookName =>
   (HOOK_NAMES as readonly string[]).includes(value);
+
+/**
+ * States a session hook may move an agent out of. paused / needs_input / stuck carry a reason set by
+ * HQ (budget, rate limit, watchdog…) that a routine hook must not silently undo.
+ */
+const HOOK_MOVABLE: readonly AgentStatus[] = [
+  "provisioning",
+  "signing_in",
+  "idle",
+  "working",
+  "offline",
+];
 
 const stateEvent = (
   caller: AgentCaller,
   status: AgentStatus,
   sessionId: string | undefined,
+  options: { fromAnyState?: boolean } = {},
 ): HqEvent | undefined => {
+  if (options.fromAnyState !== true && !HOOK_MOVABLE.includes(caller.agent.status))
+    return undefined;
   const unchanged =
     caller.agent.status === status &&
     (sessionId === undefined || caller.agent.sessionId === sessionId);
@@ -78,7 +78,8 @@ const eventsFor = (hook: HookName, caller: AgentCaller, payload: HookPayload): H
       return event === undefined ? [] : [event];
     }
     case "SessionEnd": {
-      const event = stateEvent(caller, "offline", undefined);
+      // The session is really gone, whatever state the agent was in.
+      const event = stateEvent(caller, "offline", undefined, { fromAnyState: true });
       return event === undefined ? [] : [event];
     }
     case "PreToolUse":
@@ -102,6 +103,17 @@ export const registerHookRoutes = (app: FastifyInstance, registry: ProjectRegist
       const hook = request.params.event;
       if (!isHookName(hook)) throw new HqError("NOT_FOUND", `Unknown hook: ${hook}`);
       const parsed = HookPayloadSchema.safeParse(request.body ?? {});
+      if (
+        parsed.success &&
+        parsed.data.hook_event_name !== undefined &&
+        parsed.data.hook_event_name !== hook
+      ) {
+        throw new HqError(
+          "VALIDATION_FAILED",
+          `The payload is for ${parsed.data.hook_event_name}, but was sent to ${hook}`,
+          { fix: "Check the hook commands in the agent's settings." },
+        );
+      }
       if (!parsed.success)
         throw hqErrorFromZod("VALIDATION_FAILED", `${hook} payload is not valid`, parsed.error);
       const events = eventsFor(hook, caller, parsed.data);

@@ -4,8 +4,14 @@ const MAX = 120;
 
 /** `key=value` style secrets, auth headers and long token-like strings in a command line. */
 const SECRET_PATTERNS: readonly RegExp[] = [
+  // Credentials inside URLs: https://user:pass@host → https://[REDACTED]@host
+  /(:\/\/)[^/\s:@]+:[^@\s]+(?=@)/gi,
   // Auth headers first, so the generic rule below cannot hide only the word "Bearer".
   /(authorization:\s*(?:bearer|basic|token)\s+)\S+/gi,
+  // Space-separated secret flags: --token abc, --with-token abc, --password hunter2
+  /(--?[\w-]*(?:token|key|secret|password|passwd|pass)\s+)(?!\[REDACTED\])(?!-)\S+/gi,
+  // Glued password flags such as mysql -pSecret (but not "-p" followed by a space)
+  /(\s-p)(?!\s)\S+/g,
   // Names ending in token/key/secret/password (api_key=, GITHUB_TOKEN=, --api-key=), or exactly "auth".
   /(\b\w*(?:token|key|secret|password|passwd|pwd)\s*[=:]\s*|\bauth\s*[=:]\s*)(?!\[REDACTED\])\S+/gi,
   /\b[A-Za-z0-9_\-+/]{32,}={0,2}\b/g,
@@ -38,9 +44,12 @@ export const toolTarget = (toolInput: unknown, cwd: string | undefined): string 
   const input = toolInput as Record<string, unknown>;
   const path = pathFrom(input);
   if (path !== undefined) {
+    // Inside the workspace: the relative path. Anywhere else (including another Windows drive, where
+    // relative() returns an absolute path): only the last segments, never the host's full path.
+    const inside = cwd !== undefined && isAbsolute(path) ? relative(cwd, path) : undefined;
     const shown =
-      cwd !== undefined && isAbsolute(path) && !relative(cwd, path).startsWith("..")
-        ? relative(cwd, path).replaceAll("\\", "/")
+      inside !== undefined && inside !== "" && !inside.startsWith("..") && !isAbsolute(inside)
+        ? inside.replaceAll("\\", "/")
         : path.replaceAll("\\", "/").split("/").slice(-3).join("/");
     return shown.slice(0, MAX) || undefined;
   }

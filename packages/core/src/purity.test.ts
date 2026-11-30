@@ -13,7 +13,8 @@ const ruleIdsFor = async (name: string): Promise<string[]> => {
   return result.messages.map((m) => m.ruleId ?? `fatal: ${m.message}`);
 };
 
-describe("core purity lint rules", () => {
+// The first lint starts the TypeScript project service, which takes several seconds on CI runners.
+describe("core purity lint rules", { timeout: 60_000 }, () => {
   it("rejects node:fs imports in core", async () => {
     expect(await ruleIdsFor("impure-fs.ts")).toContain("no-restricted-imports");
   });
