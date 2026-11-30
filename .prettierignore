@@ -1,0 +1,7 @@
+pnpm-lock.yaml
+CLAUDE.md
+docs/full-project.md
+dist/
+coverage/
+reference/
+.changeset/*.md

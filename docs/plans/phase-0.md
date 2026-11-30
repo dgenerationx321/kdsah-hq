@@ -29,38 +29,38 @@ with one scenario test:
 The six checklist items alone cannot reach the gate. A merged PR after a restart also needs a thin slice of
 work that the roadmap places in Phase 1 and 2: agent tokens, a hook receiver, a few Team MCP tools, a PR
 poller, a merge action and startup recovery. This plan builds **thin, spec-shaped slices** of those, behind
-the HLD seams, so Phase 1 and 2 extend them instead of replacing them. What is *not* built in Phase 0:
+the HLD seams, so Phase 1 and 2 extend them instead of replacing them. What is _not_ built in Phase 0:
 
-| Not in Phase 0                                    | Phase 0 stand-in                                                                  |
-| ------------------------------------------------- | --------------------------------------------------------------------------------- |
-| Scheduler (§2.5)                                  | The scenario seeds `agent.hired`, `task.created`, `task.assigned` events          |
-| Lead planning tools, team proposal                | Seeded events (above)                                                             |
-| `PreToolUse` enforcement (file scope, locks, …)   | Hook route exists, validates payload, records the event, always answers "allow"   |
-| Full ACL and all MCP tools                        | ACL table with only the Phase 0 tools; test asserts every registered tool has a row |
-| Checks runner and gate agents                     | Pass-through `GateRunner`: no checks configured, no gates required (OQ-2)          |
-| Real sandboxes (sbx, Lite) and tmux / node-pty    | Plain clone workspace + `ChildProcessSessionHost` (fake agents only)               |
-| GitHub / GitLab providers                         | `LocalBareGitProvider` test double (OQ-3)                                          |
-| Watchdog, rate limits, cost                       | Not built                                                                         |
-| UI                                                | None; the CLI and tests use the API                                               |
+| Not in Phase 0                                  | Phase 0 stand-in                                                                    |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------- |
+| Scheduler (§2.5)                                | The scenario seeds `agent.hired`, `task.created`, `task.assigned` events            |
+| Lead planning tools, team proposal              | Seeded events (above)                                                               |
+| `PreToolUse` enforcement (file scope, locks, …) | Hook route exists, validates payload, records the event, always answers "allow"     |
+| Full ACL and all MCP tools                      | ACL table with only the Phase 0 tools; test asserts every registered tool has a row |
+| Checks runner and gate agents                   | Pass-through `GateRunner`: no checks configured, no gates required (OQ-2)           |
+| Real sandboxes (sbx, Lite) and tmux / node-pty  | Plain clone workspace + `ChildProcessSessionHost` (fake agents only)                |
+| GitHub / GitLab providers                       | `LocalBareGitProvider` test double (OQ-3)                                           |
+| Watchdog, rate limits, cost                     | Not built                                                                           |
+| UI                                              | None; the CLI and tests use the API                                                 |
 
 This is OQ-1; the plan assumes the default (build thin slices).
 
 ## 3. Task list (one PR each, in order)
 
-| #     | Branch                      | Title                                              | Depends on |
-| ----- | --------------------------- | -------------------------------------------------- | ---------- |
-| P0-01 | `feat/p0-monorepo`          | Monorepo, TypeScript strict, Vitest, lint, CI      | —          |
-| P0-02 | `feat/p0-shared-schemas`    | `shared`: errors, events, config, role, interfaces | 01         |
-| P0-03 | `feat/p0-event-store`       | `core` event store + SQLite storage adapter        | 02         |
-| P0-04 | `feat/p0-projections`       | Projections, state machines, snapshot + replay     | 03         |
-| P0-05 | `feat/p0-daemon-lifecycle`  | Daemon lifecycle, `daemon.json`, logging, global.db | 03        |
-| P0-06 | `feat/p0-daemon-api`        | Project registry, HTTP + WS API, tokens            | 04, 05     |
-| P0-07 | `feat/p0-cli`               | CLI commands and OS setup checks                   | 06         |
-| P0-08 | `feat/p0-local-git`         | Git runner + `LocalBareGitProvider` test double    | 02         |
-| P0-09 | `feat/p0-agent-plumbing`    | Agent tokens, hook receiver, thin Team MCP         | 06         |
-| P0-10 | `feat/p0-fake-agent`        | Fake-agent adapter, script runner, session host    | 08, 09     |
-| P0-11 | `feat/p0-task-flow-recovery`| PR reconcile, merge action, startup recovery       | 04, 08, 10 |
-| P0-12 | `feat/p0-gate-scenario`     | Gate scenario tests, docs, phase close             | 07, 11     |
+| #     | Branch                       | Title                                               | Depends on |
+| ----- | ---------------------------- | --------------------------------------------------- | ---------- |
+| P0-01 | `feat/p0-monorepo`           | Monorepo, TypeScript strict, Vitest, lint, CI       | —          |
+| P0-02 | `feat/p0-shared-schemas`     | `shared`: errors, events, config, role, interfaces  | 01         |
+| P0-03 | `feat/p0-event-store`        | `core` event store + SQLite storage adapter         | 02         |
+| P0-04 | `feat/p0-projections`        | Projections, state machines, snapshot + replay      | 03         |
+| P0-05 | `feat/p0-daemon-lifecycle`   | Daemon lifecycle, `daemon.json`, logging, global.db | 03         |
+| P0-06 | `feat/p0-daemon-api`         | Project registry, HTTP + WS API, tokens             | 04, 05     |
+| P0-07 | `feat/p0-cli`                | CLI commands and OS setup checks                    | 06         |
+| P0-08 | `feat/p0-local-git`          | Git runner + `LocalBareGitProvider` test double     | 02         |
+| P0-09 | `feat/p0-agent-plumbing`     | Agent tokens, hook receiver, thin Team MCP          | 06         |
+| P0-10 | `feat/p0-fake-agent`         | Fake-agent adapter, script runner, session host     | 08, 09     |
+| P0-11 | `feat/p0-task-flow-recovery` | PR reconcile, merge action, startup recovery        | 04, 08, 10 |
+| P0-12 | `feat/p0-gate-scenario`      | Gate scenario tests, docs, phase close              | 07, 11     |
 
 P0-08 can run in parallel with P0-03…P0-07. Each task still gets its own `docs/plans/p0-NN-<slug>.md`
 (template §3.2) at its start, which refines files and tests and waits for your OK.
@@ -73,6 +73,7 @@ matrix OSes (plus `pnpm test:scenario` from P0-10 on), Definition of Done §3.4 
 ### P0-01 Monorepo, TypeScript strict, Vitest, lint, CI
 
 **Files**
+
 - `package.json` (root, private, `packageManager` pinned, `engines.node >=22`), `pnpm-workspace.yaml`,
   `.npmrc`, `.nvmrc`, `.gitignore` (incl. `reference/`), `.editorconfig`
 - `tsconfig.base.json` (strict, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, ESM `NodeNext`),
@@ -104,6 +105,7 @@ at install.
 ### P0-02 `shared`: errors, events, config, role files, interfaces
 
 **Files** (`packages/shared/src/`)
+
 - `errors.ts` — `HqError { code, message, fix? }`, `HqErrorCode` string union, `isHqError()`
 - `ids.ts` — branded types and zod: `ProjectId` (`<slug>-<6 hex>`), `AgentId`, `TaskId` (`/^M\d+-T\d+$/`),
   `MilestoneId`, `Actor` (`user | hq | <agent-id>`), `RelPath` (§2.4)
@@ -133,6 +135,7 @@ parses; role example from §1.10 parses; `migrate()` rejects unknown future vers
 ### P0-03 `core` event store + SQLite storage adapter
 
 **Files**
+
 - `packages/core/src/events/event-store.ts` — `createEventStore(storage: EventStorage, clock: Clock): EventStore`.
   Validates each event with zod before append; `append` is sync, one transaction; `appendMany` atomic;
   `since(id, filter)`; `subscribe` fires after commit, in id order
@@ -147,6 +150,7 @@ parses; role example from §1.10 parses; `migrate()` rejects unknown future vers
 **Interfaces:** `EventStore` exactly as §2.2.
 
 **Tests**
+
 - core (memory storage): append/since ordering, `appendMany` atomic (one invalid event → none written),
   filter by type/task, subscribe/unsubscribe, subscriber error does not break append
 - daemon (real SQLite in a temp dir): same contract suite run against the SQLite adapter (shared test
@@ -164,6 +168,7 @@ dev only).
 ### P0-04 Projections, state machines, snapshot + replay
 
 **Files** (`packages/core/src/projections/`)
+
 - `tasks.ts`, `agents.ts`, `pull-requests.ts` — pure `Projection<S>`; enforce §2.1 transitions: an illegal
   transition throws `HqError('ILLEGAL_TRANSITION')` at append time (core checks the projection before the
   event is committed)
@@ -185,6 +190,7 @@ the configured interval; corrupt/unknown snapshot version → full replay, logge
 ### P0-05 Daemon lifecycle, `daemon.json`, logging, global.db
 
 **Files** (`packages/daemon/src/`)
+
 - `lifecycle/start.ts` — bind `127.0.0.1:<port>` (default 7420, `--port`), write `~/.kdsah-hq/daemon.json`
   (mode 600 where supported) after listen succeeds, remove it on clean shutdown
 - `lifecycle/discover.ts` — read `daemon.json`; stale if pid dead or the authenticated ping
@@ -210,6 +216,7 @@ header never reach the log output; global.db migrations idempotent.
 ### P0-06 Project registry, HTTP + WS API, tokens
 
 **Files** (`packages/daemon/src/`)
+
 - `http/server.ts` — Fastify; auth hook: browser routes need the per-start **browser token**, CLI uses the
   **local token** from `daemon.json`; both rotate every start; constant-time compare
 - `http/routes/projects.ts` — `GET /api/projects`, `POST /api/projects` (register folder: read `origin`,
@@ -239,6 +246,7 @@ two folders with the same name → different ids; duplicate remote → 409 with 
 ### P0-07 CLI commands and OS setup checks
 
 **Files**
+
 - `packages/cli/src/bin.ts` — `kdsah-hq` bin (`node:util parseArgs`, no CLI framework)
 - `packages/cli/src/commands/{open,list,pause,resume,stop,doctor}.ts` — `open` (default): discover or start
   the daemon (detached), register/open the cwd project, handle the 409 prompt (`node:readline`), print the
@@ -261,6 +269,7 @@ on bare Linux it reports `gh`/tmux missing with fixes and exits non-zero.
 ### P0-08 Git runner + `LocalBareGitProvider` test double
 
 **Files** (`packages/adapters-git/src/`)
+
 - `git/run.ts` — `execFile('git', args)` wrapper, no shell, typed errors (`HqError('GIT_FAILED')`), env
   scrubbed (no credential helpers inherited in tests)
 - `local/local-bare-provider.ts` — implements `GitProvider` over a local bare repo (OQ-3):
@@ -282,6 +291,7 @@ works with paths containing spaces (Windows).
 ### P0-09 Agent tokens, hook receiver, thin Team MCP
 
 **Files** (`packages/daemon/src/`)
+
 - `agents/tokens.ts` — mint 32-byte random token, store SHA-256 hash in the `agents` projection
   (`token_hash`), `resolveAgent(token)` → agent or null; rotates on agent (re)start; stopped agent or other
   project → reject
@@ -309,6 +319,7 @@ tokens never appear in logs or event payloads.
 ### P0-10 Fake-agent adapter, script runner, session host
 
 See §4 for the design. **Files**
+
 - `packages/adapters-agent/src/fake/adapter.ts` — `AgentAdapter` with `id: 'fake'` (OQ-3)
 - `packages/adapters-agent/src/fake/script-schema.ts` — zod schema for fake scripts
 - `packages/adapters-agent/src/fake/runner.ts` + `bin.ts` — the fake agent process
@@ -331,6 +342,7 @@ happy path in-process (no restart) reaches `ready_to_merge`.
 Pure decisions in `core`, execution in `daemon` (§2.5: pure functions return actions).
 
 **Files**
+
 - `packages/core/src/flow/reconcile-prs.ts` — `reconcilePrs(projections, providerPrs) → HqEvent[]`: links PR
   to task by `[M1-T01]` in the title, emits `pr.opened` / `pr.merged` only if not already recorded
   (idempotent), moves task `in_progress → checks`
@@ -363,12 +375,12 @@ added (via the ADRs), this plan marked Done, CLAUDE.md "Current phase" left for 
 **Scenarios** (daemon runs as a **real child process** started through the CLI entry, temp home, random
 port; fake agent is a separate detached process):
 
-| Scenario | Restart point | What must happen |
-| -------- | ------------- | ---------------- |
-| S1 happy path | none | task `done`, PR `merged`, commit on bare `main`, invariants 1–4 |
-| S2 daemon killed, agent survives | after branch push, before PR | agent's hooks during the gap are dropped, MCP calls retry; daemon restarts, recovery sees agent alive, PR poller finds the PR → invariants 1–4 |
-| S3 daemon + agent killed | after PR opened, before handoff | recovery finds agent not alive, rotates its token, restarts it with the resume prompt; script resumes idempotently (sees pushed branch + open PR), writes handoff → merge → invariants 1–4 |
-| S4 daemon killed after provider merge | between `merge()` and `pr.merged` | reconcile on start emits exactly one `pr.merged`; task `done` |
+| Scenario                              | Restart point                     | What must happen                                                                                                                                                                           |
+| ------------------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| S1 happy path                         | none                              | task `done`, PR `merged`, commit on bare `main`, invariants 1–4                                                                                                                            |
+| S2 daemon killed, agent survives      | after branch push, before PR      | agent's hooks during the gap are dropped, MCP calls retry; daemon restarts, recovery sees agent alive, PR poller finds the PR → invariants 1–4                                             |
+| S3 daemon + agent killed              | after PR opened, before handoff   | recovery finds agent not alive, rotates its token, restarts it with the resume prompt; script resumes idempotently (sees pushed branch + open PR), writes handoff → merge → invariants 1–4 |
+| S4 daemon killed after provider merge | between `merge()` and `pr.merged` | reconcile on start emits exactly one `pr.merged`; task `done`                                                                                                                              |
 
 Kill = hard kill (`SIGKILL` / `TerminateProcess`), not graceful shutdown. All four run on every CI OS.
 
@@ -383,6 +395,7 @@ Kill = hard kill (`SIGKILL` / `TerminateProcess`), not graceful shutdown. All fo
 provider), driven by a script instead of a model. It never touches the network beyond 127.0.0.1.
 
 **Adapter** (`AgentAdapter`, `id: 'fake'`)
+
 - `launchCommand(agent)` → `[process.execPath, <fake bin>, '--workspace', <dir>]`
 - `writeConfig(agent, workspace)` → writes `.fake-agent/config.json` (MCP URL + this agent's token, hook
   base URL `http://127.0.0.1:<port>/hooks/<agentId>/`), `.fake-agent/script.yaml` (copied from the
@@ -396,21 +409,21 @@ provider), driven by a script instead of a model. It never touches the network b
 
 ```yaml
 version: 1
-agent: { name: Meera }            # used for commit author "Meera (KDSah-HQ)"
+agent: { name: Meera } # used for commit author "Meera (KDSah-HQ)"
 steps:
   - hook: SessionStart
-  - mcp: get_my_task               # result stored as ${task}
+  - mcp: get_my_task # result stored as ${task}
     save: task
   - hook: UserPromptSubmit
   - mcp: set_my_status
     args: { text: "Adding greeting" }
-  - git: branch                    # <agent>/<task-id>-<slug> from ${task}
+  - git: branch # <agent>/<task-id>-<slug> from ${task}
   - write: { path: "src/hello.txt", content: "hello\n" }
-    hook: PostToolUse              # emits PreToolUse before, PostToolUse after (tool_name: Write)
-  - git: commit                    # trailer "HQ-Task: ${task.id}"
+    hook: PostToolUse # emits PreToolUse before, PostToolUse after (tool_name: Write)
+  - git: commit # trailer "HQ-Task: ${task.id}"
   - git: push
-  - pause_point: pushed            # test harness can kill daemon/agent here
-  - open_pr: { title: "[${task.id}] ${task.title}" }   # via provider, like `gh pr create`
+  - pause_point: pushed # test harness can kill daemon/agent here
+  - open_pr: { title: "[${task.id}] ${task.title}" } # via provider, like `gh pr create`
   - mcp: write_handoff
     args: { taskId: "${task.id}", summary: "Adds hello.txt", howToTest: ["cat src/hello.txt"] }
   - usage: { model: fake-small, input: 1200, output: 300 }
@@ -424,6 +437,7 @@ Step types: `hook`, `mcp` (with optional `save` and `expect: { error: <code> }` 
 `exit` (`code`, to simulate crashes), `stall` (no output, for future watchdog tests).
 
 **Runner behaviour**
+
 - **Idempotent steps.** Every step checks its effect first (branch exists locally/remotely, file content
   equal, commit with the trailer already on the branch, PR for the branch already open). On restart the
   runner replays from step 1 and skips completed effects. It keeps no hidden progress file, so resume
@@ -457,17 +471,17 @@ terminates. It is exported from the adapters-agent testing subpath and never use
 
 ## 6. Open questions (also in docs/open-questions.md)
 
-| #    | Question | Suggested default |
-| ---- | -------- | ----------------- |
-| OQ-1 | The gate needs thin slices of Phase 1/2 work (tokens, hooks, 4 MCP tools, PR poller, merge action, recovery). Build them in Phase 0? | Yes, thin and behind the HLD seams, as in §2 |
-| OQ-2 | Checks and gates are Phase 2. How does a Phase 0 task get from `checks` to `ready_to_merge`? | Pass-through `GateRunner`: no checks configured, no gates required → straight to the merge action |
-| OQ-3 | `AgentAdapter.id` is `'claude-code' \| 'codex'` and `GitProvider.kind` is `'github' \| 'gitlab'`. The fake agent and local bare provider need values. | ADR 0001: add `'fake'` and `'local'` as test-only values, exported only from `testing` subpaths |
-| OQ-4 | "Snapshot + replay" needs a place to store snapshots; §1.5 has no `snapshots` table and `project.db` has no `schema_version`. | ADR 0002: add `snapshots(projection PK, last_event_id, version, state JSON, at)` and `schema_version` to `project.db` |
-| OQ-5 | `core` must be pure, but the checklist puts the SQLite event store in `core`. Where does SQLite code live? | Store logic in `core` over an `EventStorage` port; SQLite + Drizzle adapter in `packages/daemon/src/storage/` (no new package) |
-| OQ-6 | §2.2 defines payloads for only 3 of 30 event types. | P0-02 task plan proposes all payload shapes for your approval before code |
-| OQ-7 | §1.5 has no `project.paused` / `project.resumed` events, but "every state change is an event". | Add both events (in ADR 0002) and also set `projects.status` in global.db |
-| OQ-8 | What is the "bare Linux" CI job? | `node:22-bookworm-slim` container: no gh, glab, tmux or Docker; proves core tests pass and `doctor` reports missing tools |
-| OQ-9 | Formula for "suggested max agents from RAM and CPU" (§1.17) is not given. | `max(1, min(cpus - 1, floor((totalRamGB - 4) / 2)))`, shown as a suggestion the user can change |
+| #    | Question                                                                                                                                              | Suggested default                                                                                                              |
+| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| OQ-1 | The gate needs thin slices of Phase 1/2 work (tokens, hooks, 4 MCP tools, PR poller, merge action, recovery). Build them in Phase 0?                  | Yes, thin and behind the HLD seams, as in §2                                                                                   |
+| OQ-2 | Checks and gates are Phase 2. How does a Phase 0 task get from `checks` to `ready_to_merge`?                                                          | Pass-through `GateRunner`: no checks configured, no gates required → straight to the merge action                              |
+| OQ-3 | `AgentAdapter.id` is `'claude-code' \| 'codex'` and `GitProvider.kind` is `'github' \| 'gitlab'`. The fake agent and local bare provider need values. | ADR 0001: add `'fake'` and `'local'` as test-only values, exported only from `testing` subpaths                                |
+| OQ-4 | "Snapshot + replay" needs a place to store snapshots; §1.5 has no `snapshots` table and `project.db` has no `schema_version`.                         | ADR 0002: add `snapshots(projection PK, last_event_id, version, state JSON, at)` and `schema_version` to `project.db`          |
+| OQ-5 | `core` must be pure, but the checklist puts the SQLite event store in `core`. Where does SQLite code live?                                            | Store logic in `core` over an `EventStorage` port; SQLite + Drizzle adapter in `packages/daemon/src/storage/` (no new package) |
+| OQ-6 | §2.2 defines payloads for only 3 of 30 event types.                                                                                                   | P0-02 task plan proposes all payload shapes for your approval before code                                                      |
+| OQ-7 | §1.5 has no `project.paused` / `project.resumed` events, but "every state change is an event".                                                        | Add both events (in ADR 0002) and also set `projects.status` in global.db                                                      |
+| OQ-8 | What is the "bare Linux" CI job?                                                                                                                      | `node:22-bookworm-slim` container: no gh, glab, tmux or Docker; proves core tests pass and `doctor` reports missing tools      |
+| OQ-9 | Formula for "suggested max agents from RAM and CPU" (§1.17) is not given.                                                                             | `max(1, min(cpus - 1, floor((totalRamGB - 4) / 2)))`, shown as a suggestion the user can change                                |
 
 ## 7. Risks
 
