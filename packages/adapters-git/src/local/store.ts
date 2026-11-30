@@ -210,7 +210,16 @@ export const createPrStore = (
       heartbeat.unref();
       try {
         const { store, result } = await fn(read());
-        if (store !== undefined) write(store);
+        if (store !== undefined) {
+          // Our lock may have been taken over if this process stalled past the stale threshold;
+          // writing then could overwrite another process's change.
+          if (tokenIn(lock) !== token) {
+            throw new HqError("CONFLICT", "Lost the local PR store's lock before writing", {
+              fix: "Try again; another process took over the lock while this one was stalled.",
+            });
+          }
+          write(store);
+        }
         return result;
       } finally {
         clearInterval(heartbeat);

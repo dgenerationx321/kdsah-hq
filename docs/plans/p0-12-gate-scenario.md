@@ -85,3 +85,9 @@ invariant is never a replay compared with itself.
    holder's lock is always taken over (`store.test.ts`).
 9. A startup recovery that fails is no longer skipped until the next daemon start: the project stays
    pending and every poll retries recovery until it succeeds (`task-flow.test.ts`, mutation-checked).
+10. Second independent review (fix delta, nothing blocking), all findings fixed: recovery retries back
+    off exponentially (poll interval doubling, max 1 min); the PR store refuses to write if its lock was
+    taken over while it stalled; secret-name check matches `AUTH` only as a whole segment (so
+    `GIT_AUTHOR_*` is allowed) and adds access keys, PATs, sessions and connection strings; the gate's
+    snapshot check requires a snapshot written by the daemon (after the seed) and at most
+    `SNAPSHOT_EVERY` events old; the live-lock store test uses wider timing margins.

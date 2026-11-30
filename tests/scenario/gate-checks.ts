@@ -16,6 +16,8 @@ import { EVENT_FIXTURES } from "@kdsah-hq/shared/testing";
 export const SNAPSHOT_EVERY = 3;
 const REGISTRATIONS = withSnapshotEvery(SNAPSHOT_EVERY);
 const PROJECTIONS = ["tasks", "agents", "pullRequests", "actions"] as const;
+/** Events appended by `seedAgentAndTask`. */
+const SEED_EVENTS = 3;
 
 const ev = (type: keyof typeof EVENT_FIXTURES, overrides: Record<string, unknown> = {}): HqEvent =>
   parseEvent({ ...EVENT_FIXTURES[type], ...overrides });
@@ -61,9 +63,13 @@ export const assertDbResumedCorrectly = (dbPath: string): void => {
     expect(count("pr.merged")).toBe(1);
     expect(count("task.assigned")).toBe(1);
 
+    const lastId = events.at(-1)?.id ?? 0;
     for (const name of PROJECTIONS) {
-      // Without a snapshot the comparison below would be a replay compared with itself.
-      expect(db.storage.getSnapshot(name)?.lastEventId ?? 0, `${name} snapshot`).toBeGreaterThan(0);
+      // Without a snapshot the comparison below would be a replay compared with itself. The seed's
+      // own snapshot (after its first events) does not count: the daemon must have written later ones.
+      const snapshotAt = db.storage.getSnapshot(name)?.lastEventId ?? 0;
+      expect(snapshotAt, `${name} snapshot`).toBeGreaterThan(SEED_EVENTS);
+      expect(lastId - snapshotAt, `${name} snapshot age`).toBeLessThan(SNAPSHOT_EVERY);
     }
     const engine = createProjectionEngine({ storage: db.storage, registrations: REGISTRATIONS });
     engine.rebuild();

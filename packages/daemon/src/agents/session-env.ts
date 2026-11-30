@@ -26,7 +26,8 @@ const RESERVED = new Set([
 ]);
 
 /** Names that look like they carry a secret; secrets never reach an agent's environment (CLAUDE.md). */
-const SECRET_LIKE = /(TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|API_?KEY|PRIVATE_?KEY|AUTH)/i;
+const SECRET_LIKE =
+  /(TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|API_?KEY|ACCESS_?KEY|PRIVATE_?KEY|SESSION|COOKIE|(^|_)O?AUTH(_|$)|(^|_)PAT($|_)|(^|_)DSN$|DATABASE_URL|CONNECTION_STRING)/i;
 
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 

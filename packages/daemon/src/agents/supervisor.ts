@@ -85,8 +85,27 @@ export const createAgentSupervisor = (deps: {
   const queues = new Map<string, Promise<unknown>>();
   let poller: NodeJS.Timeout | undefined;
   let stopping = false;
-  /** Projects whose recovery failed; polls retry recovery for them. */
-  const pendingRecovery = new Set<string>();
+  /**
+   * Projects whose recovery failed, with the attempt count and when the next retry is due. Retries back
+   * off exponentially (poll interval doubling, at most a minute), so a lasting fault neither floods the
+   * log nor appends a restart event on every poll.
+   */
+  const pendingRecovery = new Map<string, { attempts: number; nextAt: number }>();
+  const pollMs = wiring.pollMs ?? 2_000;
+  const recoveryFailed = (projectId: string): void => {
+    const attempts = (pendingRecovery.get(projectId)?.attempts ?? 0) + 1;
+    const delay = Math.min(pollMs * 2 ** (attempts - 1), 60_000);
+    pendingRecovery.set(projectId, { attempts, nextAt: Date.now() + delay });
+  };
+  const runRecovery = async (projectId: string): Promise<void> => {
+    try {
+      await recoverNow(projectId);
+    } catch (error) {
+      recoveryFailed(projectId);
+      throw error;
+    }
+    pendingRecovery.delete(projectId);
+  };
 
   const key = (projectId: string, agentId: string): string => `${projectId}/${agentId}`;
 
@@ -324,12 +343,7 @@ export const createAgentSupervisor = (deps: {
     startAgent: (projectId, agentId, prompt) =>
       queued(projectId, () => startAgentNow(projectId, agentId, prompt)),
     reconcile: (projectId) => queued(projectId, () => reconcileNow(projectId)),
-    recover: (projectId) =>
-      queued(projectId, async () => {
-        pendingRecovery.add(projectId);
-        await recoverNow(projectId);
-        pendingRecovery.delete(projectId);
-      }),
+    recover: (projectId) => queued(projectId, () => runRecovery(projectId)),
     resolveMerge: (projectId, actionId, decision) =>
       queued(projectId, () => resolveMergeNow(projectId, actionId, decision)),
     startPolling() {
@@ -337,9 +351,10 @@ export const createAgentSupervisor = (deps: {
         for (const projectId of wiredProjects()) {
           const recovering = pendingRecovery.has(projectId);
           void queued(projectId, async () => {
-            if (!pendingRecovery.has(projectId)) return reconcileNow(projectId);
-            await recoverNow(projectId);
-            pendingRecovery.delete(projectId);
+            const pending = pendingRecovery.get(projectId);
+            if (pending === undefined) return reconcileNow(projectId);
+            if (Date.now() < pending.nextAt) return; // backing off
+            await runRecovery(projectId);
             logger.info({ projectId }, "recovery completed on retry");
           }).catch((error: unknown) => {
             if (!stopping) {
@@ -348,7 +363,7 @@ export const createAgentSupervisor = (deps: {
             }
           });
         }
-      }, wiring.pollMs ?? 2_000);
+      }, pollMs);
       poller.unref();
     },
     async stop() {

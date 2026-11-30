@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -29,11 +29,11 @@ describe("PR store lock", () => {
 
   it("a live holder's lock is never taken over while it works past the stale threshold", async () => {
     const bare = bareDir();
-    const store = createPrStore(bare, { staleMs: 300 });
+    const store = createPrStore(bare, { staleMs: 1_000 });
     const order: string[] = [];
     const slow = store.update(async () => {
       order.push("slow:start");
-      await new Promise((resolve) => setTimeout(resolve, 900)); // three stale thresholds
+      await new Promise((resolve) => setTimeout(resolve, 2_500)); // well past the stale threshold
       order.push("slow:end");
       return { result: undefined };
     });
@@ -44,5 +44,19 @@ describe("PR store lock", () => {
     });
     await Promise.all([slow, fast]);
     expect(order).toEqual(["slow:start", "slow:end", "fast"]);
+  });
+
+  it("refuses to write after its lock was taken over while it was stalled", async () => {
+    const bare = bareDir();
+    const store = createPrStore(bare);
+    const lock = join(bare, "kdsah-prs.lock");
+    await expect(
+      store.update(() => {
+        writeFileSync(lock, "a-process-that-took-over"); // what a takeover leaves behind
+        return Promise.resolve({ store: { version: 1, next: 1, prs: [] }, result: undefined });
+      }),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(existsSync(join(bare, "kdsah-prs.json"))).toBe(false);
+    expect(existsSync(lock)).toBe(true); // the other process's lock is left alone
   });
 });
