@@ -1,0 +1,9 @@
+# .kdsah-hq/network.yaml
+preset: balanced # strict | balanced | open
+project:
+  - docs.mycompany.com
+  - staging.shopkart.in
+roles:
+  security-engineer: [osv.dev, nvd.nist.gov]
+agents:
+  ravi: [api.razorpay.com]

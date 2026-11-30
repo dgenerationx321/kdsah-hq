@@ -1,0 +1,45 @@
+import { z } from "zod";
+import { ProjectIdSchema } from "../ids.js";
+import { GitProviderKindSchema } from "../states.js";
+import { parseConfig, validateConfig } from "./parse.js";
+
+export const PROJECT_JSON_VERSION = 1;
+export const PROJECT_JSON_PATH = ".kdsah-hq/project.json";
+
+/** `<repo>/.kdsah-hq/project.json`, committed (§2.6). */
+export const ProjectJsonSchema = z.strictObject({
+  version: z.literal(PROJECT_JSON_VERSION),
+  id: ProjectIdSchema,
+  name: z.string().min(1).max(80),
+  provider: z.strictObject({
+    kind: GitProviderKindSchema,
+    repo: z.string().regex(/^[^/\s]+(\/[^/\s]+)+$/, { error: "must look like owner/repo" }),
+    /** Self-hosted GitLab (§1.11). */
+    baseUrl: z.url().optional(),
+  }),
+  defaultBranch: z.string().min(1),
+  checks: z
+    .strictObject({
+      lint: z.string().min(1).optional(),
+      typecheck: z.string().min(1).optional(),
+      test: z.string().min(1).optional(),
+      build: z.string().min(1).optional(),
+    })
+    .default({}),
+  mode: z.enum(["copilot", "autopilot"]).default("copilot"),
+  limits: z
+    .strictObject({
+      maxParallel: z.number().int().min(1).default(3),
+      dailyBudgetUsd: z.number().positive().optional(),
+      maxGateRounds: z.number().int().min(1).default(3),
+    })
+    .default({ maxParallel: 3, maxGateRounds: 3 }),
+});
+export type ProjectJson = z.infer<typeof ProjectJsonSchema>;
+
+/** Validates parsed `project.json` data, migrating older versions when they exist. */
+export const migrateProjectJson = (input: unknown): ProjectJson =>
+  validateConfig(ProjectJsonSchema, input, PROJECT_JSON_PATH, PROJECT_JSON_VERSION);
+
+export const parseProjectJson = (text: string): ProjectJson =>
+  parseConfig(ProjectJsonSchema, text, "json", PROJECT_JSON_PATH, PROJECT_JSON_VERSION);

@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "id": "shopkart-7f3a2c",
+  "name": "ShopKart",
+  "provider": { "kind": "github", "repo": "kumar/shopkart" },
+  "defaultBranch": "main",
+  "checks": {
+    "lint": "pnpm lint",
+    "typecheck": "pnpm typecheck",
+    "test": "pnpm test",
+    "build": "pnpm build"
+  },
+  "mode": "copilot",
+  "limits": { "maxParallel": 3, "dailyBudgetUsd": 10, "maxGateRounds": 3 }
+}

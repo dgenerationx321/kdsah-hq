@@ -1,0 +1,30 @@
+# full-project.md §1.10 example. The spec's placeholders <owner>/<repo>, <name> and <commit-sha>
+# are replaced with concrete values so the file can be validated.
+id: security-engineer
+label: Security Engineer
+type: gate # always-on | gate | on-demand
+mission: Find security issues in every PR; block on critical or high.
+model_tier: large
+inputs: [pr_diff, handoff, spec, knowledge/architecture.md]
+outputs: [gate_report]
+permissions:
+  read: ["**"]
+  write: []
+tools:
+  - semgrep --config auto
+  - gitleaks detect
+  - npm audit --audit-level=high
+skills:
+  - {
+      source: example-org/security-skills,
+      skill: owasp-review,
+      ref: 0123456789abcdef0123456789abcdef01234567,
+    }
+checklist:
+  - Authn/authz on every new endpoint
+  - Input validation (SQL injection, XSS)
+  - No secrets in code
+  - Vulnerable new dependencies
+watchdog: { idle_minutes: 20 }
+gate: { can_block: true, block_on: [critical, high] }
+escalation: { max_rounds: 2, then: lead }
