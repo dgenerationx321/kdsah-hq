@@ -1,19 +1,30 @@
-import { readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import {
+  linkSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { HqError, hqErrorFromZod } from "@kdsah-hq/shared";
 
+/** Same rule as the provider's branch check, so a hand-edited store cannot inject git options. */
+export const BRANCH_PATTERN = /^(?!-)(?!.*\.\.)[A-Za-z0-9._/-]+$/;
+
+const Sha = z.string().regex(/^[0-9a-f]{40}$/);
+
 const StoredPrSchema = z.strictObject({
   number: z.number().int().positive(),
-  branch: z.string().min(1),
+  branch: z.string().regex(BRANCH_PATTERN),
   title: z.string().min(1),
   body: z.string(),
   state: z.enum(["open", "merged", "closed"]),
-  headSha: z.string().regex(/^[0-9a-f]{40}$/),
-  mergeSha: z
-    .string()
-    .regex(/^[0-9a-f]{40}$/)
-    .optional(),
+  headSha: Sha,
+  mergeSha: Sha.optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
@@ -27,11 +38,26 @@ const StoreSchema = z.strictObject({
 export type PrStore = z.infer<typeof StoreSchema>;
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+const errno = (error: unknown): string | undefined => (error as NodeJS.ErrnoException).code;
+
+/** A lock untouched for this long belongs to a crashed process (live holders refresh it). */
+const STALE_MS = 30_000;
+const HEARTBEAT_MS = 5_000;
+
+const storeError = (message: string, cause: unknown): HqError =>
+  new HqError("STORAGE_FAILED", message, {
+    cause,
+    fix: "Check the bare repository folder's permissions.",
+  });
 
 /**
  * Pull requests of a local bare repo, kept next to it in `kdsah-prs.json`. Different processes use
- * it (the fake agent opens PRs, the daemon lists and merges them), so every change holds a lock file
- * and every write is atomic (temp file + rename).
+ * it (the fake agent opens PRs, the daemon lists and merges them), so every change holds a lock:
+ * - the lock file carries a random token; only its owner removes it;
+ * - the owner refreshes it while working, so a long merge is never mistaken for a crash;
+ * - a stale lock is taken over by renaming it aside and checking it is the one that was inspected,
+ *   so two waiters cannot both remove locks and both write;
+ * - only a missing store file reads as empty; any other read failure is an error, never a reset.
  */
 export const createPrStore = (bare: string) => {
   const file = join(bare, "kdsah-prs.json");
@@ -41,8 +67,9 @@ export const createPrStore = (bare: string) => {
     let text: string;
     try {
       text = readFileSync(file, "utf8");
-    } catch {
-      return { version: 1, next: 1, prs: [] };
+    } catch (error) {
+      if (errno(error) === "ENOENT") return { version: 1, next: 1, prs: [] };
+      throw storeError(`Could not read ${file}`, error);
     }
     let value: unknown;
     try {
@@ -57,28 +84,88 @@ export const createPrStore = (bare: string) => {
   };
 
   const write = (store: PrStore): void => {
+    const parsed = StoreSchema.safeParse(store);
+    if (!parsed.success)
+      throw hqErrorFromZod("INTERNAL", "Refusing to write an invalid PR store", parsed.error);
     const temp = `${file}.${String(process.pid)}.tmp`;
-    writeFileSync(temp, `${JSON.stringify(StoreSchema.parse(store), null, 2)}\n`);
-    renameSync(temp, file);
+    try {
+      writeFileSync(temp, `${JSON.stringify(parsed.data, null, 2)}\n`);
+      renameSync(temp, file);
+    } catch (error) {
+      rmSync(temp, { force: true });
+      throw storeError(`Could not write ${file}`, error);
+    }
   };
 
-  const acquire = async (): Promise<void> => {
-    const deadline = Date.now() + 10_000;
+  const tokenIn = (path: string): string | undefined => {
+    try {
+      return readFileSync(path, "utf8");
+    } catch {
+      return undefined;
+    }
+  };
+
+  /** Atomically creates the lock with our token already inside (temp file + hard link). */
+  const tryCreate = (token: string): boolean => {
+    const temp = `${lock}.${token}.tmp`;
+    writeFileSync(temp, token);
+    try {
+      linkSync(temp, lock);
+      return true;
+    } catch (error) {
+      if (errno(error) === "EEXIST") return false;
+      if (!["EPERM", "ENOTSUP", "EXDEV", "ENOSYS"].includes(errno(error) ?? "")) throw error;
+      try {
+        writeFileSync(lock, token, { flag: "wx" });
+        return true;
+      } catch (fallback) {
+        if (errno(fallback) === "EEXIST") return false;
+        throw fallback;
+      }
+    } finally {
+      rmSync(temp, { force: true });
+    }
+  };
+
+  /** Removes a stale lock only if it is still the one that was inspected (`staleToken`). */
+  const takeOverStale = (staleToken: string | undefined, token: string): void => {
+    const aside = `${lock}.${token}.stale`;
+    try {
+      renameSync(lock, aside);
+    } catch {
+      return; // already gone
+    }
+    if (tokenIn(aside) !== staleToken) {
+      try {
+        linkSync(aside, lock); // we moved a live lock: put it back
+      } catch {
+        // someone created a new lock meanwhile; theirs stands
+      }
+    }
+    rmSync(aside, { force: true });
+  };
+
+  const acquire = async (token: string): Promise<void> => {
+    const deadline = Date.now() + 15_000;
     for (;;) {
       try {
-        writeFileSync(lock, String(process.pid), { flag: "wx" });
-        return;
+        if (tryCreate(token)) return;
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+        throw storeError(`Could not create ${lock}`, error);
       }
+      const holder = tokenIn(lock);
+      let age: number;
       try {
-        // A lock older than 30 s was left by a crashed process.
-        if (Date.now() - statSync(lock).mtimeMs > 30_000) rmSync(lock, { force: true });
+        age = Date.now() - statSync(lock).mtimeMs;
       } catch {
-        // removed meanwhile
+        continue; // released meanwhile: try again at once
+      }
+      if (age > STALE_MS) {
+        takeOverStale(holder, token);
+        continue;
       }
       if (Date.now() > deadline) {
-        throw new HqError("CONFLICT", "The local PR store stayed locked for 10 seconds", {
+        throw new HqError("CONFLICT", "The local PR store stayed locked for 15 seconds", {
           fix: `Delete ${lock} if no KDSah-HQ process is using it.`,
         });
       }
@@ -86,17 +173,32 @@ export const createPrStore = (bare: string) => {
     }
   };
 
+  const release = (token: string): void => {
+    if (tokenIn(lock) === token) rmSync(lock, { force: true });
+  };
+
   return {
     read,
     /** Runs `fn` with exclusive access; its result is written if it returns a new store. */
     async update<T>(fn: (store: PrStore) => Promise<{ store?: PrStore; result: T }>): Promise<T> {
-      await acquire();
+      const token = randomBytes(16).toString("hex");
+      await acquire(token);
+      const heartbeat = setInterval(() => {
+        try {
+          const now = new Date();
+          if (tokenIn(lock) === token) utimesSync(lock, now, now);
+        } catch {
+          // the next beat tries again
+        }
+      }, HEARTBEAT_MS);
+      heartbeat.unref();
       try {
         const { store, result } = await fn(read());
         if (store !== undefined) write(store);
         return result;
       } finally {
-        rmSync(lock, { force: true });
+        clearInterval(heartbeat);
+        release(token);
       }
     },
   };

@@ -60,9 +60,30 @@ Real git in temp folders (paths with spaces):
 
 ## Dependencies
 
-None.
+| Package                     | Version | Licence | Why                                                                  |
+| --------------------------- | ------- | ------- | -------------------------------------------------------------------- |
+| zod (added to adapters-git) | 4.6.7   | MIT     | Validates the PR store file on every read (already pinned in shared) |
 
-## Results
+## Independent review (PR #10) — all 9 findings fixed
 
-17 adapters-git tests (provider 10 incl. a two-instance lock race, git helpers 8 minus overlap), 503
-total. ADR 0001 written; §1.6/§1.11 note the test-only members.
+1. Any read failure of `kdsah-prs.json` (EACCES, EISDIR, Windows EBUSY during a rename) was treated as
+   "missing", so the next write could wipe every PR → only `ENOENT` reads as empty; anything else is
+   `STORAGE_FAILED`.
+2. Stale-lock cleanup could delete a lock another process had just taken → the lock carries a random
+   token, only its owner removes it, a stale lock is taken over by rename-aside-and-verify, and the
+   holder refreshes it every 5 s so a long merge is never mistaken for a crash.
+3. Every merge failure was reported as a conflict → only git's `CONFLICT` / "Automatic merge failed"
+   (which git prints on **stdout** — `GitCommandError` now keeps stdout) becomes `CONFLICT`.
+4. A second revert pushed a branch and failed with a raw error → a free branch name (`revert-<n>`,
+   `revert-<n>-2`, …) is chosen before anything is pushed; a revert with nothing left to undo is a
+   plain `CONFLICT`.
+5. `merge` merged the branch tip, not the checked head → it merges exactly `headSha` and refuses if the
+   branch moved since the PR was last listed.
+6. Branch names read from the store were not re-validated → the store schema uses the same pattern.
+7. The merge-commit test could never fail → it now checks for exactly two parents.
+8. Plan said "Dependencies: None" although zod was added → listed above.
+9. Raw zod/fs errors escaped the store → wrapped in `HqError`.
+
+Also: errors now name the real git subcommand (`git merge failed`, not `git -c failed`).
+
+Results: 23 adapters-git tests (provider 15), all four CI jobs green before the fixes.

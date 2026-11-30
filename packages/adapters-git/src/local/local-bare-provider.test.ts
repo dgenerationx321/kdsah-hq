@@ -1,4 +1,12 @@
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -110,11 +118,14 @@ describe("LocalBareGitProvider", () => {
     });
     await provider.merge(1);
     expect(await remoteFile("src/hello.txt")).toBe("hello\n");
-    const log = (
-      await runGit(["log", "-1", "--format=%P %s", "main"], { cwd: bare })
+    const parents = (
+      await runGit(["log", "-1", "--format=%P", "main"], { cwd: bare })
     ).stdout.trim();
-    expect(log.split(" ").slice(0, 2)).toHaveLength(2);
-    expect(log).toContain("Merge pull request #1 from meera/M1-T01-hello");
+    expect(parents.split(" ")).toHaveLength(2);
+    const subject = (
+      await runGit(["log", "-1", "--format=%s", "main"], { cwd: bare })
+    ).stdout.trim();
+    expect(subject).toBe("Merge pull request #1 from meera/M1-T01-hello");
     const [pr] = await provider.listPullRequests();
     expect(pr?.state).toBe("merged");
     expect(await code(provider.merge(1))).toBe("PR_NOT_OPEN");
@@ -186,5 +197,100 @@ describe("LocalBareGitProvider", () => {
     const { provider, bare } = await setup();
     writeFileSync(join(bare, "kdsah-prs.json"), "{ nope");
     expect(await code(provider.listPullRequests())).toBe("CONFIG_INVALID");
+  });
+
+  // Review of PR #10.
+  it("refuses to merge commits pushed after the PR was last checked", async () => {
+    const { provider, pushBranch, clone, git, bare } = await setup();
+    await pushBranch("meera/M1-T01-hello");
+    await provider.createPullRequest({
+      branch: "meera/M1-T01-hello",
+      title: "[M1-T01] Hello",
+      body: "",
+    });
+    await commitFile(clone, "src/unchecked.txt", "not reviewed\n");
+    await git(["push", "--quiet"]);
+    const error: unknown = await provider.merge(1).catch((e: unknown) => e);
+    expect((error as HqError).code).toBe("CONFLICT");
+    expect((error as HqError).message).toMatch(/changed since it was checked \(new push\)/);
+    await expect(runGit(["show", "main:src/unchecked.txt"], { cwd: bare })).rejects.toThrow();
+    await provider.listPullRequests();
+    await provider.merge(1);
+  });
+
+  it("opens a second revert on a fresh branch while the first revert PR is still open", async () => {
+    const { provider, pushBranch } = await setup();
+    await pushBranch("meera/M1-T01-hello");
+    await provider.createPullRequest({
+      branch: "meera/M1-T01-hello",
+      title: "[M1-T01] Hello",
+      body: "",
+    });
+    await provider.merge(1);
+    expect((await provider.revert(1)).branch).toBe("revert-1");
+    expect((await provider.revert(1)).branch).toBe("revert-1-2");
+  });
+
+  it("explains a revert that has nothing left to undo, without a raw git error", async () => {
+    const { provider, pushBranch } = await setup();
+    await pushBranch("meera/M1-T01-hello");
+    await provider.createPullRequest({
+      branch: "meera/M1-T01-hello",
+      title: "[M1-T01] Hello",
+      body: "",
+    });
+    await provider.merge(1);
+    await provider.merge((await provider.revert(1)).number);
+    const error: unknown = await provider.revert(1).catch((e: unknown) => e);
+    expect((error as HqError).code).toBe("CONFLICT");
+    expect((error as HqError).message).toMatch(/cannot be reverted cleanly/);
+  });
+
+  it("never treats an unreadable store as empty", async () => {
+    const { provider, bare } = await setup();
+    mkdirSync(join(bare, "kdsah-prs.json"));
+    expect(await code(provider.listPullRequests())).toBe("STORAGE_FAILED");
+  });
+
+  it("waits for a live lock and takes over a stale one", async () => {
+    const { provider, bare } = await setup();
+    const lock = join(bare, "kdsah-prs.lock");
+    writeFileSync(lock, "someone-else");
+    const started = Date.now();
+    const waiting = provider.listPullRequests();
+    setTimeout(() => {
+      rmSync(lock, { force: true });
+    }, 200);
+    await waiting;
+    expect(Date.now() - started).toBeGreaterThanOrEqual(150);
+
+    writeFileSync(lock, "crashed-process");
+    const old = new Date(Date.now() - 60_000);
+    utimesSync(lock, old, old);
+    await provider.listPullRequests();
+  });
+
+  it("rejects a hand-edited store whose branch could be read as a git option", async () => {
+    const { provider, bare } = await setup();
+    writeFileSync(
+      join(bare, "kdsah-prs.json"),
+      JSON.stringify({
+        version: 1,
+        next: 2,
+        prs: [
+          {
+            number: 1,
+            branch: "--upload-pack=x",
+            title: "x",
+            body: "",
+            state: "open",
+            headSha: "a".repeat(40),
+            createdAt: "t",
+            updatedAt: "t",
+          },
+        ],
+      }),
+    );
+    expect(await code(provider.merge(1))).toBe("CONFIG_INVALID");
   });
 });

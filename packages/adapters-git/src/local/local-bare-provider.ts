@@ -2,15 +2,15 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HqError, type Clock, type GitProvider, type PR } from "@kdsah-hq/shared";
-import { runGit } from "../git/run.js";
-import { createPrStore, type PrStore, type StoredPr } from "./store.js";
+import { GitCommandError, runGit } from "../git/run.js";
+import { BRANCH_PATTERN, createPrStore, type PrStore, type StoredPr } from "./store.js";
 
 /** Identity for merge and revert commits; passed with -c, never written to any git config. */
 const HQ_IDENTITY = ["-c", "user.name=KDSah-HQ", "-c", "user.email=hq@kdsah-hq.local"];
 
 /** Branch names are passed to git as arguments; one starting with "-" could be read as an option. */
 const assertBranch = (branch: string): void => {
-  if (!/^(?!-)[A-Za-z0-9._/-]+$/.test(branch) || branch.includes("..")) {
+  if (!BRANCH_PATTERN.test(branch)) {
     throw new HqError("VALIDATION_FAILED", `"${branch}" is not a valid branch name`);
   }
 };
@@ -160,6 +160,16 @@ export const createLocalBareGitProvider = (options: LocalBareGitProviderOptions)
         if (pr.state !== "open") {
           throw new HqError("PR_NOT_OPEN", `Pull request #${String(n)} is ${pr.state}, not open`);
         }
+        assertBranch(pr.branch);
+        // Merge exactly the commit that was checked; a push since then must be checked again.
+        const head = await remoteHead(pr.branch);
+        if (head !== pr.headSha) {
+          throw new HqError(
+            "CONFLICT",
+            `Pull request #${String(n)} changed since it was checked (${head === undefined ? "branch deleted" : "new push"})`,
+            { fix: "List pull requests again so the new state is picked up; checks run again." },
+          );
+        }
         const target = await defaultBranch();
         const mergeSha = await inClone(async (dir) => {
           await runGit(["checkout", "--quiet", target], { cwd: dir });
@@ -172,16 +182,21 @@ export const createLocalBareGitProvider = (options: LocalBareGitProviderOptions)
                 "--no-edit",
                 "-m",
                 `Merge pull request #${String(n)} from ${pr.branch}`,
-                `origin/${pr.branch}`,
+                pr.headSha,
               ],
               { cwd: dir },
             );
-          } catch (cause) {
+          } catch (error) {
+            const conflict =
+              error instanceof GitCommandError &&
+              /CONFLICT|Automatic merge failed/.test(`${error.stdout}
+${error.stderr}`);
+            if (!conflict) throw error;
             throw new HqError(
               "CONFLICT",
               `Pull request #${String(n)} cannot be merged automatically`,
               {
-                cause,
+                cause: error,
                 fix: `Rebase ${pr.branch} on ${target} and push again.`,
               },
             );
@@ -206,10 +221,27 @@ export const createLocalBareGitProvider = (options: LocalBareGitProviderOptions)
         }
         const mergeSha = pr.mergeSha;
         const target = await defaultBranch();
-        const branch = `revert-${String(n)}`;
+        // A free branch name, checked before anything is pushed (a PR can be reverted again later).
+        let branch = `revert-${String(n)}`;
+        for (
+          let k = 2;
+          (await remoteHead(branch)) !== undefined || current.prs.some((p) => p.branch === branch);
+          k += 1
+        ) {
+          branch = `revert-${String(n)}-${String(k)}`;
+        }
         await inClone(async (dir) => {
           await runGit(["checkout", "--quiet", "-b", branch, `origin/${target}`], { cwd: dir });
-          await runGit([...HQ_IDENTITY, "revert", "--no-edit", "-m", "1", mergeSha], { cwd: dir });
+          try {
+            await runGit([...HQ_IDENTITY, "revert", "--no-edit", "-m", "1", mergeSha], {
+              cwd: dir,
+            });
+          } catch (cause) {
+            throw new HqError("CONFLICT", `Pull request #${String(n)} cannot be reverted cleanly`, {
+              cause,
+              fix: "It may already be reverted on the default branch, or later changes touch the same lines.",
+            });
+          }
           await runGit(["push", "--quiet", "origin", branch], { cwd: dir });
         });
         return createIn(current, {
