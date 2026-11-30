@@ -90,3 +90,27 @@ None new (`adapters-agent` adds workspace deps on `shared`, `adapters-git` and t
 16 new tests (adapters-agent 11, daemon integration 5: full task to an open PR, idempotent rerun, daemon
 outage with dropped hooks and retried MCP, pause point, detached process across a new host instance);
 544 in total.
+
+## Independent review (PR #12) — all 10 findings fixed
+
+1. **Agents inherited the daemon's whole environment** (any secret in it) → the session host passes an
+   allowlist (PATH, home/temp folders, Windows system paths, locale) plus what the caller gives; a test
+   checks a secret in the daemon's env never reaches the agent process.
+2. A resumed agent could open a second PR after a merge → any PR for the branch (open/merged/closed)
+   means `open_pr` is done, and merged work is never pushed again.
+3. A failed spawn emitted an unhandled `error` event that could crash the daemon → `start` resolves on
+   `spawn` and rejects on `error` with an `HqError`.
+4. `parseUsage` threw on a partial last line → only complete lines are read; bad lines are skipped.
+5. The commit step failed after a merge (it looked only at `origin/main..HEAD`) → it looks for the
+   `HQ-Task:` trailer in the branch's history, merged or not.
+6. `start` could run two sessions in one workspace, and a pid reused after a reboot looked alive → a
+   running agent is refused (`CONFLICT`), and the pid file records the start time; a pid from before
+   the last boot is never treated as alive.
+7. MCP retried every error for 60 s → only "HQ unreachable" errors are retried; 4xx, protocol errors
+   and refused tools fail at once (a bad token fails in under a second; test included).
+8. A missing `dist` gave MODULE_NOT_FOUND → `HqError` with "Run: pnpm build".
+9. Output decoding broke multibyte characters split across polls and stopped after a log was recreated
+   → `StringDecoder` and an offset reset.
+10. Plain `Error`s → `HqError` (including the runner's `ScriptError`).
+
+Results: 25 fake-agent tests (adapters-agent 18, daemon integration 7), 553 in total.

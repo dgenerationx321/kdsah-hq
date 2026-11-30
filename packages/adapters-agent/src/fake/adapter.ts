@@ -1,7 +1,13 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
-import type { Agent, AgentAdapter, HookEvent, Usage } from "@kdsah-hq/shared";
+import {
+  HqError,
+  type Agent,
+  type AgentAdapter,
+  type HookEvent,
+  type Usage,
+} from "@kdsah-hq/shared";
 import {
   FAKE_DIR,
   FakeScriptSchema,
@@ -20,8 +26,16 @@ export interface FakeAgentAdapterOptions {
 }
 
 /** The compiled fake agent entry point (`dist/fake/bin.js`). */
-export const fakeAgentBin = (): string =>
-  createRequire(import.meta.url).resolve("@kdsah-hq/adapters-agent/fake-bin");
+export const fakeAgentBin = (): string => {
+  try {
+    return createRequire(import.meta.url).resolve("@kdsah-hq/adapters-agent/fake-bin");
+  } catch (cause) {
+    throw new HqError("INTERNAL", "The fake agent has not been built yet", {
+      cause,
+      fix: "Run: pnpm build",
+    });
+  }
+};
 
 const AUTH_MARKER = "FAKE_AUTH_ERROR";
 const RATE_LIMIT_MARKER = /FAKE_RATE_LIMIT(?: reset=(\S+))?/;
@@ -75,10 +89,17 @@ export const createFakeAgentAdapter = (options: FakeAgentAdapterOptions): AgentA
   parseUsage: (transcriptPath, sinceOffset) => {
     if (!existsSync(transcriptPath)) return [];
     const text = readFileSync(transcriptPath).subarray(sinceOffset).toString("utf8");
+    // Only complete lines: the agent may be appending right now, so the last line can be partial.
+    const complete = text.slice(0, text.lastIndexOf("\n") + 1);
     const usage: Usage[] = [];
-    for (const line of text.split("\n")) {
+    for (const line of complete.split("\n")) {
       if (line.trim() === "") continue;
-      const value = JSON.parse(line) as Record<string, unknown>;
+      let value: Record<string, unknown>;
+      try {
+        value = JSON.parse(line) as Record<string, unknown>;
+      } catch {
+        continue; // not a JSON line, or an offset in the middle of one
+      }
       if (value.type !== "usage" || typeof value.model !== "string") continue;
       usage.push({
         model: value.model,

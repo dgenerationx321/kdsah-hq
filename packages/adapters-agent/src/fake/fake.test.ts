@@ -129,3 +129,16 @@ describe("fake agent adapter", () => {
     expect(a.isRateLimited("nothing")).toBeNull();
   });
 });
+
+describe("review of PR #12: usage parsing", () => {
+  it("ignores a partial last line the agent is still writing", () => {
+    const dir = workspace();
+    const transcript = join(dir, "transcript.jsonl");
+    writeFileSync(
+      transcript,
+      `${JSON.stringify({ type: "usage", step: 1, model: "m", inputTokens: 1, outputTokens: 1, cacheRead: 0, cacheWrite: 0 })}\n{"type":"usa`,
+    );
+    expect(adapter().parseUsage(transcript, 0)).toHaveLength(1);
+    expect(adapter().parseUsage(transcript, 5)).toEqual([]);
+  });
+});

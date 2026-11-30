@@ -4,7 +4,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { runGit } from "@kdsah-hq/adapters-git";
 import { createLocalBareGitProvider } from "@kdsah-hq/adapters-git/testing";
-import type { GitProvider } from "@kdsah-hq/shared";
+import { HqError, type GitProvider } from "@kdsah-hq/shared";
 import {
   FAKE_DIR,
   FakeAgentConfigSchema,
@@ -31,7 +31,29 @@ export interface RunnerDeps {
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-class ScriptError extends Error {}
+/** A step that cannot succeed as written (or was refused by HQ); never retried. */
+class ScriptError extends HqError {
+  constructor(message: string) {
+    super("VALIDATION_FAILED", message);
+    this.name = "ScriptError";
+  }
+}
+
+/**
+ * Only "HQ is unreachable" is worth retrying (the daemon may be restarting). HTTP 4xx answers, MCP
+ * protocol errors and refused tools fail at once, so a bad token shows up immediately.
+ */
+const isUnreachable = (error: unknown): boolean => {
+  if (error instanceof HqError) return false;
+  const status = (error as { code?: unknown }).code;
+  if (typeof status === "number" && status >= 400 && status < 500) return false;
+  if (typeof status === "number" && status >= 500) return true;
+  const cause = error instanceof Error && error.cause instanceof Error ? error.cause.message : "";
+  const text = `${error instanceof Error ? error.message : String(error)} ${cause}`;
+  return /fetch failed|ECONNREFUSED|ECONNRESET|EPIPE|socket hang up|ETIMEDOUT|terminated|other side closed/i.test(
+    text,
+  );
+};
 
 /**
  * Runs a fake agent's script (phase-0.md §4). Every step checks its effect before acting, so after a
@@ -113,7 +135,7 @@ export const runFakeAgent = async (deps: RunnerDeps): Promise<number> => {
         log({ action: "mcp", tool });
         return text;
       } catch (error) {
-        if (error instanceof ScriptError || Date.now() > deadline) throw error;
+        if (!isUnreachable(error) || Date.now() > deadline) throw error;
         log({ action: "mcp-retry", tool, attempt, error: String(error) });
         await sleep(Math.min(2_000, 100 * 2 ** attempt));
       } finally {
@@ -176,9 +198,9 @@ export const runFakeAgent = async (deps: RunnerDeps): Promise<number> => {
       } else if (step.git === "commit") {
         const dirty = (await git(["status", "--porcelain"])).stdout.trim() !== "";
         if (!dirty) {
+          // Done if this branch already holds a commit for the task — even one merged meanwhile.
           const id = task?.taskId ?? "";
-          const log = (await git(["log", "--format=%B", `origin/${config.defaultBranch}..HEAD`]))
-            .stdout;
+          const log = (await git(["log", "-n", "200", "--format=%B", "HEAD"])).stdout;
           if (log.includes(`HQ-Task: ${id}`)) return undefined;
           throw new ScriptError("Nothing to commit and no commit for this task yet");
         }
@@ -196,14 +218,17 @@ export const runFakeAgent = async (deps: RunnerDeps): Promise<number> => {
       } else {
         const head = (await git(["rev-parse", "HEAD"])).stdout.trim();
         if ((await remoteHead(branch)) === head) return undefined;
+        // Work already merged is never pushed again.
+        const prs = await provider.listPullRequests();
+        if (prs.some((pr) => pr.branch === branch && pr.state === "merged")) return undefined;
         await git(["push", "--quiet", "-u", "origin", branch]);
       }
     } else if ("open_pr" in step) {
       const branch = requireBranch();
-      const open = (await provider.listPullRequests()).find(
-        (pr) => pr.branch === branch && pr.state === "open",
-      );
-      if (open !== undefined) return undefined;
+      // Any PR for this branch (open, merged or closed) means the step is done: a resumed agent must
+      // never open a second PR for work that was already proposed or merged.
+      const existing = (await provider.listPullRequests()).find((pr) => pr.branch === branch);
+      if (existing !== undefined) return undefined;
       await provider.createPullRequest({
         branch,
         title: fill(step.open_pr.title),

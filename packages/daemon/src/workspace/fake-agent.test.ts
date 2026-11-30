@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -231,5 +231,31 @@ describe("fake agent as a real detached process", () => {
     expect(readFileSync(join(workspace, FAKE_DIR, "output.log"), "utf8")).toContain(
       '"action":"step"',
     );
+  });
+});
+
+describe("review of PR #12", () => {
+  it("a resumed agent whose PR was already merged opens no second PR and pushes nothing", async () => {
+    const { run, bare } = await setup();
+    expect(await run()).toBe(0);
+    const provider = createLocalBareGitProvider({ bare });
+    await provider.merge(1);
+    const mainBefore = (await runGit(["rev-parse", "main"], { cwd: bare })).stdout;
+    expect(await run()).toBe(0);
+    expect((await provider.listPullRequests()).map((pr) => [pr.number, pr.state])).toEqual([
+      [1, "merged"],
+    ]);
+    expect((await runGit(["rev-parse", "main"], { cwd: bare })).stdout).toBe(mainBefore);
+  });
+
+  it("fails at once on a rejected token instead of retrying for a minute", async () => {
+    const { run, workspace, logs } = await setup();
+    const file = join(workspace, FAKE_DIR, "config.json");
+    const config = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
+    writeFileSync(file, JSON.stringify({ ...config, token: "z".repeat(43) }));
+    const started = Date.now();
+    expect(await run()).toBe(1);
+    expect(Date.now() - started).toBeLessThan(10_000);
+    expect(logs.some((l) => l.action === "mcp-retry")).toBe(false);
   });
 });
