@@ -23,6 +23,7 @@
   },
   "dependencies": {
     "@kdsah-hq/daemon": "workspace:*",
-    "@kdsah-hq/shared": "workspace:*"
+    "@kdsah-hq/shared": "workspace:*",
+    "zod": "4.6.7"
   }
 }

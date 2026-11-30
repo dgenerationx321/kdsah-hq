@@ -1,11 +1,11 @@
-import { discoverDaemon, runSetupChecks, type CheckEnv, type HqHome } from "@kdsah-hq/daemon";
-import { HqError, isHqError, type ProjectSummary } from "@kdsah-hq/shared";
+import { runSetupChecks, type CheckEnv, type HqHome } from "@kdsah-hq/daemon";
+import { HqError, isHqError, ProjectSummarySchema } from "@kdsah-hq/shared";
 import { parseCli, USAGE, UsageError } from "./args.js";
 import { callOk } from "./client.js";
 import { formatSetupReport } from "./commands/doctor.js";
 import { openProject } from "./commands/open.js";
 import { formatProjects, listProjects, resolveProject } from "./commands/projects.js";
-import { ensureDaemon, stopDaemon, type DaemonDeps } from "./daemon.js";
+import { ensureDaemon, findRunningDaemon, stopDaemon, type DaemonDeps } from "./daemon.js";
 import type { CliIo } from "./io.js";
 
 export interface CliDeps {
@@ -34,10 +34,7 @@ const NO_DAEMON = "No KDSah-HQ daemon is running";
 /** Runs one CLI invocation (§1.17) and returns its exit code: 0 ok, 1 failure, 2 usage. */
 export const runCli = async (argv: readonly string[], deps: CliDeps): Promise<number> => {
   const { io } = deps;
-  const runningDaemon = async () => {
-    const found = await discoverDaemon(deps.home);
-    return found.status === "running" ? found.info : undefined;
-  };
+  const runningDaemon = () => findRunningDaemon(deps.home);
   try {
     const args = parseCli(argv);
     const daemonDeps: DaemonDeps = {
@@ -60,7 +57,7 @@ export const runCli = async (argv: readonly string[], deps: CliDeps): Promise<nu
       }
       case "open": {
         const port = parsePort(args.port);
-        const { info, started } = await ensureDaemon(daemonDeps, port);
+        const { info, started } = await ensureDaemon(daemonDeps, port, args.port !== undefined);
         if (!started && args.port !== undefined && info.port !== port) {
           io.out(`A daemon is already running on port ${String(info.port)}; using it.`);
         }
@@ -84,7 +81,8 @@ export const runCli = async (argv: readonly string[], deps: CliDeps): Promise<nu
         if (info === undefined)
           throw new HqError("NOT_FOUND", NO_DAEMON, { fix: "Start it with: npx kdsah-hq" });
         const project = resolveProject(await listProjects(info), args.project ?? "");
-        const updated = await callOk<ProjectSummary>(
+        const updated = await callOk(
+          ProjectSummarySchema,
           info,
           `/api/projects/${project.id}/${args.command}`,
           { method: "POST" },

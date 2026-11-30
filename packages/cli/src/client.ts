@@ -1,4 +1,5 @@
-import { HQ_ERROR_CODES, HqError, type DaemonJson, type HqErrorCode } from "@kdsah-hq/shared";
+import type { z } from "zod";
+import { ErrorBodySchema, HqError, type DaemonJson } from "@kdsah-hq/shared";
 
 export interface DaemonResponse {
   status: number;
@@ -21,31 +22,53 @@ export const callDaemon = async (
     signal: AbortSignal.timeout(30_000),
   });
   const text = await response.text();
-  return { status: response.status, body: text === "" ? undefined : (JSON.parse(text) as unknown) };
+  if (text === "") return { status: response.status, body: undefined };
+  try {
+    return { status: response.status, body: JSON.parse(text) as unknown };
+  } catch (cause) {
+    throw new HqError(
+      "INTERNAL",
+      `The daemon sent a reply that is not JSON (${String(response.status)})`,
+      {
+        cause,
+      },
+    );
+  }
 };
-
-const isCode = (value: unknown): value is HqErrorCode =>
-  typeof value === "string" && (HQ_ERROR_CODES as readonly string[]).includes(value);
 
 /** Turns an error response into the daemon's own `HqError` (message + fix). */
 export const errorFrom = (response: DaemonResponse): HqError => {
-  const body = response.body as { code?: unknown; message?: unknown; fix?: unknown } | undefined;
-  const message =
-    typeof body?.message === "string"
-      ? body.message
-      : `The daemon answered ${String(response.status)}`;
-  return new HqError(isCode(body?.code) ? body.code : "INTERNAL", message, {
-    ...(typeof body?.fix === "string" ? { fix: body.fix } : {}),
-  });
+  const parsed = ErrorBodySchema.safeParse(response.body);
+  if (!parsed.success) {
+    return new HqError("INTERNAL", `The daemon answered ${String(response.status)}`);
+  }
+  const { code, message, fix } = parsed.data;
+  return new HqError(code, message, fix === undefined ? {} : { fix });
 };
 
-/** Calls the daemon and returns the body of a 2xx answer, or throws its error. */
-export const callOk = async <T>(
+/** Validates a daemon reply at the boundary (CLAUDE.md: every HTTP body is checked with zod). */
+export const parseReply = <S extends z.ZodType>(
+  schema: S,
+  response: DaemonResponse,
+): z.infer<S> => {
+  const parsed = schema.safeParse(response.body);
+  if (!parsed.success) {
+    throw new HqError("INTERNAL", "The daemon's reply did not have the expected shape", {
+      cause: parsed.error,
+      fix: "Make sure the CLI and the daemon are the same version: npx kdsah-hq stop, then npx kdsah-hq",
+    });
+  }
+  return parsed.data;
+};
+
+/** Calls the daemon and returns the validated body of a 2xx answer, or throws its error. */
+export const callOk = async <S extends z.ZodType>(
+  schema: S,
   info: DaemonJson,
   path: string,
   init: { method?: string; body?: unknown } = {},
-): Promise<T> => {
+): Promise<z.infer<S>> => {
   const response = await callDaemon(info, path, init);
   if (response.status >= 300) throw errorFrom(response);
-  return response.body as T;
+  return parseReply(schema, response);
 };

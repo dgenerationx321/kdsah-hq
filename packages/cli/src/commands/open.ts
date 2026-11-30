@@ -1,11 +1,12 @@
 import {
   HqError,
+  RegisterProjectConflictSchema,
+  RegisterProjectResultSchema,
   type DaemonJson,
   type RegisterProjectBody,
-  type RegisterProjectConflict,
   type RegisterProjectResult,
 } from "@kdsah-hq/shared";
-import { callDaemon, errorFrom } from "../client.js";
+import { callDaemon, errorFrom, parseReply } from "../client.js";
 import type { CliIo } from "../io.js";
 
 /**
@@ -24,7 +25,7 @@ export const openProject = async (
   };
   const response = await callDaemon(info, "/api/projects", { body });
   if (response.status === 409) {
-    const conflict = response.body as RegisterProjectConflict;
+    const conflict = parseReply(RegisterProjectConflictSchema, response);
     if (!io.interactive) {
       throw new HqError("CONFLICT", conflict.message, {
         fix: "Run again with --existing to open that project, or --new to register this folder separately.",
@@ -37,5 +38,5 @@ export const openProject = async (
     return openProject(io, info, cwd, /^n/i.test(answer) ? "create-new" : "open-existing");
   }
   if (response.status >= 300) throw errorFrom(response);
-  return response.body as RegisterProjectResult;
+  return parseReply(RegisterProjectResultSchema, response);
 };

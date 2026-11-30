@@ -1,4 +1,10 @@
-import { HqError, type DaemonJson, type ProjectSummary } from "@kdsah-hq/shared";
+import { z } from "zod";
+import {
+  HqError,
+  ProjectSummarySchema,
+  type DaemonJson,
+  type ProjectSummary,
+} from "@kdsah-hq/shared";
 import { callOk } from "../client.js";
 
 /** Finds a project by exact id, or by name when exactly one project has it. */
@@ -21,7 +27,7 @@ export const resolveProject = (
 };
 
 export const listProjects = (info: DaemonJson): Promise<ProjectSummary[]> =>
-  callOk<ProjectSummary[]>(info, "/api/projects");
+  callOk(z.array(ProjectSummarySchema), info, "/api/projects");
 
 /** One aligned line per project, no colour (works in any terminal and in logs). */
 export const formatProjects = (projects: readonly ProjectSummary[]): string => {

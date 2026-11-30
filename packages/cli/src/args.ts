@@ -1,4 +1,5 @@
 import { parseArgs } from "node:util";
+import { HqError } from "@kdsah-hq/shared";
 
 export type CliCommand =
   "open" | "list" | "pause" | "resume" | "stop" | "doctor" | "help" | "version";
@@ -12,7 +13,13 @@ export interface CliArgs {
   onRemoteExists?: "open-existing" | "create-new";
 }
 
-export class UsageError extends Error {}
+/** Wrong command-line usage: shown with the usage text, exit code 2. */
+export class UsageError extends HqError {
+  constructor(message: string) {
+    super("VALIDATION_FAILED", message, { fix: "See: npx kdsah-hq --help" });
+    this.name = "UsageError";
+  }
+}
 
 export const USAGE = `Usage: npx kdsah-hq [command] [options]
 
@@ -63,6 +70,14 @@ export const parseCli = (argv: readonly string[]): CliArgs => {
   if (first !== undefined && !COMMANDS.has(first))
     throw new UsageError(`Unknown command: ${first}`);
   const command = (first ?? "open") as CliCommand;
+  if (
+    command !== "open" &&
+    (values.port !== undefined || values.existing === true || values.new === true)
+  ) {
+    throw new UsageError(
+      "--port, --existing and --new only apply when opening a project (no command)",
+    );
+  }
   if ((command === "pause" || command === "resume") && second === undefined) {
     throw new UsageError(
       `${command} needs a project id or name, e.g. npx kdsah-hq ${command} shopkart`,

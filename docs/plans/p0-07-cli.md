@@ -82,3 +82,27 @@ entry point).
 Unit: 486 tests (CLI args 23, setup checks 13, + earlier). Scenario (real processes): 5 — detached
 daemon start and reuse, list/pause/resume/stop, same-remote prompt without a terminal, taken port,
 usage errors, doctor.
+
+## Independent review (PR #9) — all 9 findings fixed
+
+1. A slow daemon start left the CLI hanging after its error → on timeout the child is ended and
+   released, so the CLI exits.
+2. The CLI closed its end of the daemon's stderr pipe, so a later warning from the detached daemon
+   could crash it (EPIPE) → the daemon's stderr goes to `~/.kdsah-hq/logs/daemon-stderr.log`; start
+   errors are read back from there. No pipe exists after the CLI leaves.
+3. CLI vs daemon package versions could drift and loop the restart prompt → Changesets `fixed` group
+   `@kdsah-hq/*`: all packages always share one product version.
+4. `stop`/`list`/`pause` said "no daemon" for an alive but silent one → `DAEMON_UNRESPONSIVE` with the pid.
+5. `stop` ignored the shutdown status and fetch errors → non-202 is the daemon's error; network
+   failure is a plain `DAEMON_UNRESPONSIVE`.
+6. Two simultaneous first runs: the loser failed → it now waits for the winner's daemon. (The first
+   fix only re-checked once; the new scenario test caught that and the poll now continues.)
+7. A restart after upgrade moved the daemon to 7420 → it keeps the old port unless `--port` is given.
+8. Daemon replies were cast, not validated → zod (`ProjectSummarySchema`,
+   `RegisterProjectResultSchema`, `RegisterProjectConflictSchema`, `ErrorBodySchema`); the two types
+   are now derived from their schemas.
+9. `UsageError` was a plain `Error` → an `HqError` with a fix; `--port/--existing/--new` are refused on
+   commands that ignore them.
+
+Results after fixes: unit 494, scenario 7 (incl. simultaneous first runs and the stderr log file),
+stable over three local runs.

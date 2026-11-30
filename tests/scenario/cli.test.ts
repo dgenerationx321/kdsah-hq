@@ -152,3 +152,23 @@ describe("kdsah-hq CLI (real processes)", () => {
     if (result.code === 1) expect(result.out).toMatch(/Fix: /);
   });
 });
+
+describe("kdsah-hq CLI (review of PR #9)", () => {
+  it("two simultaneous first runs both succeed and share one daemon", async () => {
+    const h = home("race");
+    const [a, b] = await Promise.all([
+      run(h, await repo("race-a"), ["--port", "0"]),
+      run(h, await repo("race-b"), ["--port", "0"]),
+    ]);
+    expect([a.code, b.code]).toEqual([0, 0]);
+    const list = await run(h, base, ["list"]);
+    expect(list.out).toMatch(/race-a/);
+    expect(list.out).toMatch(/race-b/);
+  }, 120_000);
+
+  it("the started daemon writes stderr to a log file under the home, not to the CLI", async () => {
+    const h = home("stderr");
+    expect((await run(h, await repo("quiet"), ["--port", "0"])).code).toBe(0);
+    expect(existsSync(join(h, "logs", "daemon-stderr.log"))).toBe(true);
+  }, 120_000);
+});
