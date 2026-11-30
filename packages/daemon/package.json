@@ -19,9 +19,14 @@
     "build": "tsc -b"
   },
   "dependencies": {
-    "@kdsah-hq/shared": "workspace:*",
-    "@kdsah-hq/core": "workspace:*",
     "@kdsah-hq/adapters-agent": "workspace:*",
-    "@kdsah-hq/adapters-git": "workspace:*"
+    "@kdsah-hq/adapters-git": "workspace:*",
+    "@kdsah-hq/core": "workspace:*",
+    "@kdsah-hq/shared": "workspace:*",
+    "better-sqlite3": "13.2.0",
+    "drizzle-orm": "0.45.4"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "9.6.0"
   }
 }

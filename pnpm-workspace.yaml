@@ -1,2 +1,6 @@
 packages:
   - "packages/*"
+# Native build scripts are off by default. better-sqlite3 ships N-API prebuilds for every platform we
+# support, so its node-gyp fallback must not run (it would need a C++ toolchain on every machine).
+allowBuilds:
+  better-sqlite3: false

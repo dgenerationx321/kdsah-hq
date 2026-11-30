@@ -128,7 +128,7 @@ export interface NotificationAction {
 export interface EventStore {
   append(e: HqEvent, meta: { actor: Actor; at?: string }): StoredEvent;
   appendMany(es: HqEvent[], meta: { actor: Actor }): StoredEvent[];
-  since(id: number, filter?: { types?: HqEventType[]; taskId?: string }): Iterable<StoredEvent>;
+  since(id: number, filter?: EventFilter): Iterable<StoredEvent>;
   subscribe(fn: (e: StoredEvent) => void): () => void;
 }
 
@@ -151,6 +151,12 @@ export interface Watchdog {
   scan(now: Date): WatchdogAction[];
 }
 
+/** Filter for reading events back (§2.2 `since`). */
+export interface EventFilter {
+  types?: HqEventType[];
+  taskId?: string;
+}
+
 /** A projection snapshot row (ADR 0002). */
 export interface SnapshotRow {
   projection: string;
@@ -164,10 +170,8 @@ export interface SnapshotRow {
 export interface EventStorage {
   transaction<T>(fn: () => T): T;
   insertEvents(rows: readonly NewEventRow[]): EventRow[];
-  readSince(
-    afterId: number,
-    filter?: { types?: HqEventType[]; taskId?: string },
-  ): Iterable<EventRow>;
+  /** Rows with id > afterId, ascending, at most `limit` of them (the event store pages through). */
+  readSince(afterId: number, filter: EventFilter, limit: number): EventRow[];
   getSnapshot(projection: string): SnapshotRow | undefined;
   putSnapshot(row: SnapshotRow): void;
 }
