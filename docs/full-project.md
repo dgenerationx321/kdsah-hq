@@ -240,7 +240,7 @@ Every agent is an official CLI (Claude Code or Codex) launched by HQ inside its 
 
 ```ts
 interface AgentAdapter {
-  id: "claude-code" | "codex";
+  id: "claude-code" | "codex"; // + "fake" in scenario tests only (ADR 0001)
   launchCommand(agent: Agent): string[];
   writeConfig(agent: Agent, workspace: string): Promise<void>; // MCP entry, hooks, role file, skills
   parseUsage(transcriptPath: string, sinceOffset: number): Usage[];
@@ -523,7 +523,7 @@ The repo is connected first, before any agent exists, and code reaches the defau
 
 ```ts
 interface GitProvider {
-  kind: "github" | "gitlab";
+  kind: "github" | "gitlab"; // + "local" (bare repo) in tests only (ADR 0001)
   checkAccess(): Promise<{
     canPush: boolean;
     canOpenPR: boolean;
