@@ -1,0 +1,256 @@
+import type {
+  Usage,
+  GateReport,
+  HqEvent,
+  HqEventType,
+  StoredEvent,
+  EventRow,
+  NewEventRow,
+} from "./events/index.js";
+import type { Actor, AgentId, TaskId } from "./ids.js";
+import type {
+  AgentCli,
+  AgentStatus,
+  GateKind,
+  GitProviderKind,
+  ModelTier,
+  PrState,
+  RoleId,
+  SandboxMode,
+} from "./states.js";
+
+/**
+ * Interfaces between packages (full-project.md §2.2, §1.6, §1.11). `core` does no I/O except
+ * through these; `daemon` wires real adapters; tests inject fakes. Data types are as small as the
+ * spec supports and grow in the phase that first uses them.
+ */
+
+// ---------------------------------------------------------------- data types
+
+/** An `agents` row (§1.5) without its token hash. */
+export interface Agent {
+  id: AgentId;
+  name: string;
+  role: RoleId;
+  cli: AgentCli;
+  modelTier?: ModelTier;
+  sandboxMode: SandboxMode;
+  accountId?: string;
+  status: AgentStatus;
+  createdAt: string;
+  stoppedAt?: string;
+}
+
+export interface PR {
+  number: number;
+  branch: string;
+  title: string;
+  body?: string;
+  state: PrState;
+  headSha: string;
+  url?: string;
+  updatedAt: string;
+}
+export type PullRequest = PR;
+
+export interface Review {
+  author: string;
+  state: "approved" | "changes_requested" | "commented";
+  body?: string;
+}
+
+export interface CheckStatus {
+  state: "none" | "pending" | "success" | "failure";
+}
+
+/** Result of HQ's own lint/typecheck/test/build run (§1.12). */
+export interface CheckResult {
+  ok: boolean;
+  report: GateReport;
+}
+
+export interface Assignment {
+  taskId: TaskId;
+  agentId: AgentId;
+}
+
+export interface WatchdogAction {
+  kind: "nudge" | "restart" | "escalate";
+  agentId: AgentId;
+  taskId?: TaskId;
+}
+
+export interface SandboxHandle {
+  agentId: AgentId;
+  mode: SandboxMode;
+  workspace: string;
+}
+
+/** Pointer to a secret in the OS keychain or sbx secret store; never the secret itself. */
+export type SecretRef = string & { readonly __brand: "SecretRef" };
+
+export const HOOK_NAMES = [
+  "SessionStart",
+  "UserPromptSubmit",
+  "PreToolUse",
+  "PostToolUse",
+  "Notification",
+  "Stop",
+  "SessionEnd",
+] as const;
+export type HookName = (typeof HOOK_NAMES)[number];
+
+export interface HookEvent {
+  hook: HookName;
+  agentId: AgentId;
+  payload: unknown;
+}
+
+export interface RateLimitInfo {
+  resetAt?: string;
+}
+
+export interface Notification {
+  projectId: string;
+  kind: "action" | "alert";
+  title: string;
+  body: string;
+  actionId?: string;
+}
+
+export interface NotificationAction {
+  actionId: string;
+  decision: "approve" | "deny";
+}
+
+// ---------------------------------------------------------------- core ports
+
+export interface EventStore {
+  append(e: HqEvent, meta: { actor: Actor; at?: string }): StoredEvent;
+  appendMany(es: HqEvent[], meta: { actor: Actor }): StoredEvent[];
+  since(id: number, filter?: { types?: HqEventType[]; taskId?: string }): Iterable<StoredEvent>;
+  subscribe(fn: (e: StoredEvent) => void): () => void;
+}
+
+export interface Projection<S> {
+  name: string;
+  apply(state: S, e: StoredEvent): S;
+  snapshotEvery: number;
+}
+
+export interface Scheduler {
+  tick(now: Date): Assignment[];
+}
+
+export interface GateRunner {
+  runChecks(pr: PullRequest): Promise<CheckResult>;
+  dispatch(pr: PullRequest, gates: GateKind[]): void;
+}
+
+export interface Watchdog {
+  scan(now: Date): WatchdogAction[];
+}
+
+/** A projection snapshot row (ADR 0002). */
+export interface SnapshotRow {
+  projection: string;
+  lastEventId: number;
+  version: number;
+  state: string;
+  at: string;
+}
+
+/** Storage seam under the event store (CLAUDE.md "storage adapter"); SQLite lives in daemon. */
+export interface EventStorage {
+  transaction<T>(fn: () => T): T;
+  insertEvents(rows: readonly NewEventRow[]): EventRow[];
+  readSince(
+    afterId: number,
+    filter?: { types?: HqEventType[]; taskId?: string },
+  ): Iterable<EventRow>;
+  getSnapshot(projection: string): SnapshotRow | undefined;
+  putSnapshot(row: SnapshotRow): void;
+}
+
+/** Time, ids and randomness come from ports so core stays deterministic in tests. */
+export interface Clock {
+  now(): Date;
+}
+
+export interface IdGen {
+  next(): string;
+}
+
+export interface Random {
+  bytes(length: number): Uint8Array;
+}
+
+type LogFn = (obj: Record<string, unknown> | string, msg?: string) => void;
+
+/** A pino-compatible subset, so core can log without importing pino. */
+export interface Logger {
+  debug: LogFn;
+  info: LogFn;
+  warn: LogFn;
+  error: LogFn;
+  child(bindings: Record<string, unknown>): Logger;
+}
+
+// ---------------------------------------------------------------- adapter ports
+
+export interface AgentAdapter {
+  id: AgentCli;
+  launchCommand(agent: Agent): string[];
+  writeConfig(agent: Agent, workspace: string): Promise<void>;
+  parseUsage(transcriptPath: string, sinceOffset: number): Usage[];
+  isAuthError(signal: HookEvent | string): boolean;
+  isRateLimited(signal: HookEvent | string): RateLimitInfo | null;
+}
+
+export interface SandboxAdapter {
+  mode: SandboxMode;
+  create(agent: Agent, workspace: string): Promise<SandboxHandle>;
+  applyNetwork(agent: Agent, allow: string[]): Promise<void>;
+  setSecret(
+    scope: "global" | { agentId: string },
+    name: string,
+    valueRef: SecretRef,
+  ): Promise<void>;
+  stop(agent: Agent): Promise<void>;
+  destroy(agent: Agent): Promise<void>;
+}
+
+export interface SessionHost {
+  start(agent: Agent, cmd: string[], cwd: string, env: Record<string, string>): Promise<void>;
+  write(agentId: string, text: string): void;
+  onOutput(agentId: string, fn: (chunk: string) => void): () => void;
+  isAlive(agentId: string): Promise<boolean>;
+  kill(agentId: string): Promise<void>;
+}
+
+export interface GitProvider {
+  kind: GitProviderKind;
+  checkAccess(): Promise<{
+    canPush: boolean;
+    canOpenPR: boolean;
+    defaultBranch: string;
+    protected: boolean;
+  }>;
+  protectDefaultBranch(): Promise<void>;
+  createPullRequest(i: { branch: string; title: string; body: string }): Promise<PR>;
+  listPullRequests(since?: string): Promise<PR[]>;
+  getReviews(n: number): Promise<Review[]>;
+  getChecks(n: number): Promise<CheckStatus>;
+  merge(n: number): Promise<void>;
+  revert(n: number): Promise<PR>;
+}
+
+export interface Notifier {
+  send(n: Notification): Promise<void>;
+  onAction(fn: (a: NotificationAction) => void): void;
+}
+
+export interface SecretStore {
+  put(ref: SecretRef, value: string): Promise<void>;
+  has(ref: SecretRef): Promise<boolean>;
+}

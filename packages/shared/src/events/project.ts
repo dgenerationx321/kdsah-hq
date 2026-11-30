@@ -1,0 +1,66 @@
+import { z } from "zod";
+import {
+  MilestoneIdSchema,
+  OpaqueIdSchema,
+  ProjectIdSchema,
+  RelPathSchema,
+  Sha256Schema,
+} from "../ids.js";
+import { GitProviderKindSchema } from "../states.js";
+import { defineEvent } from "./common.js";
+
+/** Project lifecycle, PRD and plan events (§1.5, §1.9; pause events from ADR 0002). */
+
+export const ProjectCreated = defineEvent("project.created", {
+  projectId: ProjectIdSchema,
+  name: z.string().min(1),
+  repoRoot: z.string().min(1),
+  remoteUrl: z.string().min(1).optional(),
+  provider: GitProviderKindSchema.optional(),
+  defaultBranch: z.string().min(1),
+});
+
+export const ProjectPaused = defineEvent("project.paused", {
+  reason: z.enum(["user", "emergency", "budget"]),
+});
+
+export const ProjectResumed = defineEvent("project.resumed", {});
+
+export const PrdIngested = defineEvent("prd.ingested", {
+  source: z.enum(["pdf", "markdown", "paste"]),
+  path: RelPathSchema,
+  sha256: Sha256Schema,
+});
+
+export const SpecApproved = defineEvent("spec.approved", {
+  path: RelPathSchema,
+  actionId: OpaqueIdSchema,
+});
+
+export const PlanCreated = defineEvent("plan.created", {
+  milestones: z
+    .array(
+      z.strictObject({
+        milestoneId: MilestoneIdSchema,
+        title: z.string().min(1),
+        position: z.number().int().nonnegative(),
+        acceptance: z.array(z.string().min(1)),
+      }),
+    )
+    .min(1),
+});
+
+export const MilestoneCompleted = defineEvent("milestone.completed", {
+  milestoneId: MilestoneIdSchema,
+  actionId: OpaqueIdSchema.optional(),
+});
+
+export const projectEvents = [
+  ProjectCreated,
+  ProjectPaused,
+  ProjectResumed,
+  PrdIngested,
+  SpecApproved,
+  PlanCreated,
+  MilestoneCompleted,
+] as const;

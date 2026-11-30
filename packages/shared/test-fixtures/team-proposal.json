@@ -1,0 +1,37 @@
+{
+  "reason": "Cart, checkout and Stripe payments; FE and BE can run in parallel.",
+  "agents": [
+    {
+      "role": "frontend-dev",
+      "count": 1,
+      "cli": "claude",
+      "modelTier": "medium",
+      "why": "Cart and checkout pages"
+    },
+    {
+      "role": "backend-dev",
+      "count": 2,
+      "cli": "claude",
+      "modelTier": "medium",
+      "why": "Orders API and payment webhooks"
+    },
+    {
+      "role": "qa",
+      "type": "gate",
+      "cli": "codex",
+      "why": "Tests on every PR"
+    },
+    {
+      "role": "security-engineer",
+      "type": "gate",
+      "cli": "claude",
+      "joinAt": "M2",
+      "why": "Payments arrive in M2"
+    }
+  ],
+  "parallelMax": 3,
+  "estimate": {
+    "milestones": 3,
+    "tokensByMilestone": ["low", "high", "medium"]
+  }
+}

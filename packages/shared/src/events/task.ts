@@ -1,0 +1,90 @@
+import { z } from "zod";
+import {
+  ActorSchema,
+  AgentIdSchema,
+  MilestoneIdSchema,
+  OpaqueIdSchema,
+  RelPathSchema,
+  TaskIdSchema,
+} from "../ids.js";
+import { createTask, writeHandoff } from "../mcp.js";
+import { MessageKindSchema, TaskStatusSchema } from "../states.js";
+import { defineEvent } from "./common.js";
+
+/** Task, message, handoff and tool events (§1.5, §1.8, §1.12). */
+
+export const TaskCreated = defineEvent("task.created", {
+  ...createTask.shape,
+  taskId: TaskIdSchema,
+  milestoneId: MilestoneIdSchema,
+  needs: z.array(TaskIdSchema),
+  shared: z.array(RelPathSchema),
+});
+
+/** Branch name follows §1.11: `<agent>/<task-id>-<slug>`. */
+export const TaskAssigned = defineEvent("task.assigned", {
+  taskId: TaskIdSchema,
+  agentId: AgentIdSchema,
+  branch: z.string().regex(/^[a-z][a-z0-9-]*\/M\d+-T\d+(-[a-z0-9-]+)?$/, {
+    error: "must look like meera/M2-T07-cart-page",
+  }),
+});
+
+/** `from` lets the tasks projection reject a stale transition (§2.1). */
+export const TaskStatusChanged = defineEvent("task.status", {
+  taskId: TaskIdSchema,
+  from: TaskStatusSchema,
+  to: TaskStatusSchema,
+  reason: z.string().min(1).max(500).optional(),
+});
+
+export const TaskReverted = defineEvent("task.reverted", {
+  taskId: TaskIdSchema,
+  prNumber: z.number().int().positive(),
+  revertPrNumber: z.number().int().positive(),
+});
+
+/** Message endpoints: an actor, or `lead` as a role alias for the current lead (§2.4). */
+const MessageEndpointSchema = z.union([ActorSchema, z.literal("lead")]);
+
+export const MessageSent = defineEvent("message.sent", {
+  messageId: OpaqueIdSchema,
+  threadId: OpaqueIdSchema,
+  fromId: MessageEndpointSchema,
+  toId: MessageEndpointSchema,
+  kind: MessageKindSchema,
+  body: z.string().min(1).max(4000),
+});
+
+export const MessageDelivered = defineEvent("message.delivered", {
+  messageId: OpaqueIdSchema,
+  agentId: AgentIdSchema,
+  via: z.enum(["check_inbox", "stop_hook"]),
+});
+
+export const HandoffWritten = defineEvent("handoff.written", {
+  ...writeHandoff.shape,
+  agentId: AgentIdSchema,
+  risky: z.array(z.string()),
+  leftOut: z.array(z.string()),
+  files: z.array(RelPathSchema),
+});
+
+/** `target` is a repo path or a short redacted command summary; never full input or output. */
+export const ToolUsed = defineEvent("tool.used", {
+  agentId: AgentIdSchema,
+  taskId: TaskIdSchema.optional(),
+  tool: z.string().min(1).max(100),
+  target: z.string().min(1).max(120).optional(),
+});
+
+export const taskEvents = [
+  TaskCreated,
+  TaskAssigned,
+  TaskStatusChanged,
+  TaskReverted,
+  MessageSent,
+  MessageDelivered,
+  HandoffWritten,
+  ToolUsed,
+] as const;

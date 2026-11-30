@@ -5,8 +5,8 @@ Spec: full-project.md §1.2 (platforms, licence), §1.20 (monorepo, stack), §1.
 Goal: an empty but fully wired pnpm monorepo where lint, typecheck, unit and scenario test commands run
 green on macOS, Ubuntu, Windows and bare Linux in CI, and `core` purity is enforced by lint.
 Branch: `feat/p0-monorepo`
-Status: In review (PR open, waiting for CI and your review)
-Stopped at / next step: all checks green locally on Windows; waiting for CI on 4 OSes and PR review. Next: P0-02 task plan.
+Status: Done (merged via #3 on 2026-11-30; #2 was merged into the stacked base by mistake, see #3)
+Stopped at / next step: done. CI green on all 4 OSes for commit ecc55ec (run 46464416356 on #2).
 
 ## Files
 

@@ -223,9 +223,14 @@ CREATE TABLE usage (
   model TEXT, input_tokens INTEGER, output_tokens INTEGER,
   cache_read INTEGER, cache_write INTEGER, usd_estimate REAL, at TEXT NOT NULL
 );
+CREATE TABLE snapshots (                      -- ADR 0002: projection snapshots for fast rebuild
+  projection TEXT PRIMARY KEY, last_event_id INTEGER NOT NULL,
+  version INTEGER NOT NULL, state TEXT NOT NULL, at TEXT NOT NULL   -- state = JSON
+);
+CREATE TABLE schema_version (version INTEGER NOT NULL);   -- ADR 0002
 ```
 
-**Event types (v1):** `project.created`, `prd.ingested`, `spec.approved`, `plan.created`, `team.proposed`, `team.approved`, `agent.hired`, `agent.state`, `task.created`, `task.assigned`, `task.status`, `message.sent`, `message.delivered`, `tool.used`, `handoff.written`, `pr.opened`, `gate.started`, `gate.passed`, `gate.failed`, `pr.merged`, `task.reverted`, `action.created`, `action.resolved`, `usage.recorded`, `budget.warning`, `ratelimit.paused`, `ratelimit.resumed`, `watchdog.stuck`, `emergency.stop`, `milestone.completed`.
+**Event types (v1):** `project.created`, `project.paused`, `project.resumed` (ADR 0002), `prd.ingested`, `spec.approved`, `plan.created`, `team.proposed`, `team.approved`, `agent.hired`, `agent.state`, `task.created`, `task.assigned`, `task.status`, `message.sent`, `message.delivered`, `tool.used`, `handoff.written`, `pr.opened`, `gate.started`, `gate.passed`, `gate.failed`, `pr.merged`, `task.reverted`, `action.created`, `action.resolved`, `usage.recorded`, `budget.warning`, `ratelimit.paused`, `ratelimit.resumed`, `watchdog.stuck`, `emergency.stop`, `milestone.completed`.
 
 ## 1.6 Agent runtime
 
