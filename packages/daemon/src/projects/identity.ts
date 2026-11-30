@@ -26,6 +26,8 @@ export const mintProjectId = (repoRoot: string, random = randomBytes): ProjectId
 export const stripCredentials = (url: string): string =>
   url.replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/@\s]+@/i, "$1");
 
+const CASE_INSENSITIVE_PATHS = process.platform === "win32" || process.platform === "darwin";
+
 const NETWORK_SCHEMES = new Set(["http:", "https:", "ssh:", "git:", "git+ssh:", "ssh+git:"]);
 
 interface ParsedRemote {
@@ -62,24 +64,29 @@ const cleanPath = (path: string): string =>
 export const remoteKey = (url: string): string => {
   const parsed = parseRemote(stripCredentials(url.trim()));
   if (parsed !== undefined) return `${parsed.host}/${cleanPath(parsed.path).toLowerCase()}`;
-  const local = url
-    .trim()
-    .replace(/^file:\/\//i, "")
-    .replaceAll("\\", "/");
-  return cleanPath(local).toLowerCase();
+  const local = cleanPath(
+    url
+      .trim()
+      .replace(/^file:\/\//i, "")
+      .replaceAll("\\", "/"),
+  );
+  // Paths are case-insensitive only on Windows and (by default) macOS.
+  return CASE_INSENSITIVE_PATHS ? local.toLowerCase() : local;
 };
 
 /** Which provider a remote belongs to, when the host says so; otherwise unknown (ADR 0005). */
 export const detectProvider = (
   url: string,
-): { kind: GitProviderKind; repo: string } | undefined => {
+): { kind: GitProviderKind; repo: string; baseUrl?: string } | undefined => {
   const parsed = parseRemote(stripCredentials(url.trim()));
   if (parsed === undefined) return undefined;
   const repo = cleanPath(parsed.path);
   if (!/^[^/\s]+(\/[^/\s]+)+$/.test(repo)) return undefined;
   if (parsed.host === "github.com") return { kind: "github", repo };
-  if (parsed.host === "gitlab.com" || parsed.host.startsWith("gitlab.")) {
-    return { kind: "gitlab", repo };
+  if (parsed.host === "gitlab.com") return { kind: "gitlab", repo };
+  // Self-hosted GitLab (§1.11): keep the server, or the provider would call gitlab.com.
+  if (parsed.host.startsWith("gitlab.")) {
+    return { kind: "gitlab", repo, baseUrl: `https://${parsed.host}` };
   }
   return undefined;
 };

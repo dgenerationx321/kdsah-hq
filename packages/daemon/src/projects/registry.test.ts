@@ -57,6 +57,7 @@ describe("project identity helpers", () => {
     expect(detectProvider("https://gitlab.example.com/group/sub/repo.git")).toEqual({
       kind: "gitlab",
       repo: "group/sub/repo",
+      baseUrl: "https://gitlab.example.com",
     });
     expect(detectProvider("https://git.example.com/a/b.git")).toBeUndefined();
     expect(detectProvider("/srv/git/shop.git")).toBeUndefined();
@@ -278,5 +279,86 @@ describe("pause, resume and snapshot", () => {
       await h.api(again, `/api/projects/${project.id}/snapshot`)
     ).json()) as ProjectSnapshot;
     expect(after).toEqual(snapshot);
+  });
+});
+
+describe("review of PR #8: one folder, one project", () => {
+  it("keeps the same project when project.json disappears (git clean) and restores the file", async () => {
+    const daemon = await h.daemon(h.home());
+    const repo = await h.repo("cleaned");
+    const first = (await (
+      await h.api(daemon, "/api/projects", { body: { path: repo } })
+    ).json()) as RegisterProjectResult;
+    const { rmSync } = await import("node:fs");
+    rmSync(join(repo, ".kdsah-hq"), { recursive: true, force: true });
+    const again = (await (
+      await h.api(daemon, "/api/projects", { body: { path: repo } })
+    ).json()) as RegisterProjectResult;
+    expect(again).toEqual({ project: first.project, created: false });
+    expect(readConfig(repo).id).toBe(first.project.id);
+    expect(daemon.registry.list()).toHaveLength(1);
+  });
+
+  it("creates exactly one project when the same folder is registered twice at once", async () => {
+    const daemon = await h.daemon(h.home());
+    const repo = await h.repo("double-click");
+    const results = await Promise.all([
+      h.api(daemon, "/api/projects", { body: { path: repo } }),
+      h.api(daemon, "/api/projects", { body: { path: repo } }),
+    ]);
+    expect(results.map((r) => r.status).sort()).toEqual([200, 201]);
+    expect(daemon.registry.list()).toHaveLength(1);
+    expect(readConfig(repo).id).toBe(daemon.registry.list()[0]?.id);
+  });
+
+  it("does not rewrite a committed project.json it registers as-is", async () => {
+    const daemon = await h.daemon(h.home());
+    const repo = await h.repo("committed");
+    const { mkdirSync } = await import("node:fs");
+    mkdirSync(join(repo, ".kdsah-hq"));
+    const text =
+      '{\n    "version": 1, "name": "Committed",\n    "id": "committed-abc123", "defaultBranch": "main"\n}\n';
+    writeFileSync(join(repo, ".kdsah-hq", "project.json"), text);
+    expect((await h.api(daemon, "/api/projects", { body: { path: repo } })).status).toBe(201);
+    expect(readFileSync(join(repo, ".kdsah-hq", "project.json"), "utf8")).toBe(text);
+  });
+
+  it("lists projects by priority, then age", async () => {
+    const daemon = await h.daemon(h.home());
+    for (const name of ["a", "b"])
+      await h.api(daemon, "/api/projects", { body: { path: await h.repo(name) } });
+    const [first, second] = daemon.registry.list();
+    daemon.globalDb.sqlite
+      .prepare("UPDATE projects SET priority = 10 WHERE id = ?")
+      .run(second?.id);
+    const listed = (await (await h.api(daemon, "/api/projects")).json()) as ProjectSummary[];
+    expect(listed.map((p) => p.id)).toEqual([second?.id, first?.id]);
+  });
+
+  it("refuses a second row for the same folder at the database level too", async () => {
+    const daemon = await h.daemon(h.home());
+    const repo = await h.repo("unique");
+    await h.api(daemon, "/api/projects", { body: { path: repo } });
+    const root = daemon.registry.list()[0]?.repoRoot;
+    expect(() =>
+      daemon.globalDb.sqlite
+        .prepare(
+          "INSERT INTO projects (id, name, repo_root, created_at) VALUES ('dup-abcdef', 'Dup', ?, 'now')",
+        )
+        .run(root),
+    ).toThrow(/UNIQUE/);
+  });
+
+  it("explains a folder that does not exist instead of suggesting git init", async () => {
+    const daemon = await h.daemon(h.home());
+    const missing = join(daemon.globalDb.sqlite.name, "..", "no-such-folder");
+    const body = (await (
+      await h.api(daemon, "/api/projects", { body: { path: missing } })
+    ).json()) as {
+      message: string;
+      fix?: string;
+    };
+    expect(body.message).toMatch(/does not exist/);
+    expect(body.fix).not.toMatch(/git init/);
   });
 });

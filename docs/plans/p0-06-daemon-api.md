@@ -92,6 +92,7 @@ provider), `api.ts` (snapshot type); `docs/adr/0005-registration-and-websocket-a
 | ------------------ | ------------------- | ------- | ------------------------------------------------------- |
 | @fastify/websocket | 11.3.7              | MIT     | WebSocket route on the same Fastify server (§1.20 `ws`) |
 | ws                 | 8.23.1 (dev, tests) | MIT     | WebSocket client in tests                               |
+| @types/ws          | 8.18.2 (dev)        | MIT     | Types for ws                                            |
 
 ## Implementation notes
 
@@ -110,3 +111,22 @@ provider), `api.ts` (snapshot type); `docs/adr/0005-registration-and-websocket-a
 ## Results
 
 445 tests (registry 22, WebSocket 6, git helpers 8, + earlier). ADR 0005 written; §2.3 and §2.6 updated.
+
+## Independent review (PR #8) — all 10 findings fixed
+
+1. A registered folder could become a second project when `project.json` vanished → the folder's
+   existing row wins and the file is restored; `repo_root` is now UNIQUE (global.db migration 2).
+2. Overlapping registrations of one folder both created → registrations run one at a time; all git
+   reads happen before a synchronous decide-and-write step.
+3. `GET /api/projects` lost its priority order → `ORDER BY priority DESC, created_at`.
+4. A repeated `resume-from` rewound the cursor and resent events → the cursor never moves back.
+5. Self-hosted GitLab saved without its server → `baseUrl: https://<host>`.
+6. A replay kept reading after the socket closed and could stall the event loop → it stops when the
+   socket closes, yields between pages, and live events wait while a replay runs (so none are lost).
+7. A committed `project.json` was rewritten on registration → left untouched unless the id changes.
+8. Local remote paths were compared case-insensitively on Linux → only on Windows/macOS.
+9. Missing git or a missing folder was reported as "not a git repository, run git init" → separate,
+   accurate errors.
+10. `@types/ws` was a caret range → pinned to 8.18.2.
+
+6 of the new regression tests fail on the pre-fix code. Total 453 tests.

@@ -66,6 +66,15 @@ export const runGit = (args: readonly string[], options: RunGitOptions): Promise
           resolve({ stdout, stderr });
           return;
         }
+        if (error.code === "ENOENT") {
+          reject(
+            new HqError("GIT_FAILED", "git is not installed or not on PATH", {
+              cause: error,
+              fix: "Install git (https://git-scm.com/downloads), then run npx kdsah-hq doctor",
+            }),
+          );
+          return;
+        }
         const exitCode = typeof error.code === "number" ? error.code : undefined;
         reject(new GitCommandError(args, exitCode, stderr, error));
       },

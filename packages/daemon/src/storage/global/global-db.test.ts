@@ -35,7 +35,7 @@ describe("global.db", () => {
         );
       }
       expect(db.sqlite.prepare("SELECT version FROM schema_version").all()).toEqual([
-        { version: 1 },
+        { version: 2 },
       ]);
     } finally {
       db.close();

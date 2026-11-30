@@ -1,17 +1,27 @@
+import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { HqError } from "@kdsah-hq/shared";
 import { GitCommandError, runGit } from "./run.js";
 
 /** The top folder of the git repository containing `path` (§1.11 "run inside an existing repo"). */
 export const repoRoot = async (path: string): Promise<string> => {
+  if (!existsSync(path)) {
+    throw new HqError("VALIDATION_FAILED", `The folder ${path} does not exist`, {
+      fix: "Check the path and try again.",
+    });
+  }
   try {
     const { stdout } = await runGit(["rev-parse", "--show-toplevel"], { cwd: path });
     return resolve(stdout.trim());
   } catch (error) {
-    throw new HqError("VALIDATION_FAILED", `${path} is not inside a git repository`, {
-      cause: error,
-      fix: "Run KDSah-HQ inside your project's git folder, or create one with: git init",
-    });
+    // Only "not a repository" means git init helps; anything else (git missing, timeout) is reported as is.
+    if (error instanceof GitCommandError && /not a git repository/i.test(error.stderr)) {
+      throw new HqError("VALIDATION_FAILED", `${path} is not inside a git repository`, {
+        cause: error,
+        fix: "Run KDSah-HQ inside your project's git folder, or create one with: git init",
+      });
+    }
+    throw error;
   }
 };
 

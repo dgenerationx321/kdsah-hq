@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { eq } from "drizzle-orm";
+import { asc, desc, eq } from "drizzle-orm";
 import { defaultBranch, originUrl, repoRoot } from "@kdsah-hq/adapters-git";
 import {
   HqError,
@@ -102,9 +102,11 @@ export const createProjectRegistry = (deps: {
     root: string;
     config: ProjectJson;
     remote: string | undefined;
+    /** False when registering a committed project.json as-is: never dirty the user's tree. */
+    writeFile: boolean;
   }): ProjectSummary => {
     const { root, config, remote } = input;
-    writeProjectJson(root, config);
+    if (input.writeFile) writeProjectJson(root, config);
     const createdAt = clock.now().toISOString();
     db.insert(projects)
       .values({
@@ -132,6 +134,89 @@ export const createProjectRegistry = (deps: {
     return summary(requireRow(config.id));
   };
 
+  const newConfig = (
+    root: string,
+    id: string,
+    remote: string | undefined,
+    branch: string,
+  ): ProjectJson => {
+    const provider = remote === undefined ? undefined : detectProvider(remote);
+    return {
+      version: 1,
+      id: id as ProjectJson["id"],
+      name: basename(root),
+      ...(provider === undefined ? {} : { provider }),
+      defaultBranch: branch,
+      checks: {},
+      mode: "copilot",
+      limits: { maxParallel: 3, maxGateRounds: 3 },
+    };
+  };
+
+  let queue: Promise<unknown> = Promise.resolve();
+
+  const registerNow = async (body: RegisterProjectBody): Promise<RegisterOutcome> => {
+    // All git reads first; everything after them is synchronous, so nothing can interleave.
+    const root = await repoRoot(body.path);
+    const rawRemote = await originUrl(root);
+    const remote = rawRemote === undefined ? undefined : stripCredentials(rawRemote);
+    const branch = await defaultBranch(root);
+
+    const existingConfig = readProjectJson(root);
+    const all = db.select().from(projects).all();
+
+    // This folder is already a project on this machine: that wins over whatever the file says now
+    // (deleted by git clean, never committed, or edited), so one folder never becomes two projects.
+    const atRoot = all.find((p) => samePath(p.repoRoot, root));
+    if (atRoot !== undefined) {
+      if (existingConfig?.id !== atRoot.id) {
+        const restored =
+          existingConfig === undefined
+            ? newConfig(root, atRoot.id, remote, branch)
+            : { ...existingConfig, id: atRoot.id as ProjectJson["id"] };
+        writeProjectJson(root, restored);
+        logger.warn(
+          { projectId: atRoot.id, repoRoot: root },
+          "project.json restored for registered folder",
+        );
+      }
+      return { kind: "existing", project: summary(atRoot) };
+    }
+
+    if (existingConfig !== undefined) {
+      const known = row(existingConfig.id);
+      if (known === undefined) {
+        // A committed project.json this machine has not seen yet: register under the same id.
+        return {
+          kind: "created",
+          project: create({ root, config: existingConfig, remote, writeFile: false }),
+        };
+      }
+      // Second clone carrying the committed file (§1.4): ask unless the caller chose.
+      if (body.onRemoteExists === "open-existing")
+        return { kind: "existing", project: summary(known) };
+      if (body.onRemoteExists !== "create-new") {
+        return { kind: "conflict", existing: summary(known), reason: "same-id" };
+      }
+      const config = { ...existingConfig, id: mintProjectId(root) };
+      return { kind: "created", project: create({ root, config, remote, writeFile: true }) };
+    }
+
+    if (remote !== undefined) {
+      const key = remoteKey(remote);
+      const sameRemote = all.find((p) => p.remoteUrl !== null && remoteKey(p.remoteUrl) === key);
+      if (sameRemote !== undefined && body.onRemoteExists === "open-existing") {
+        return { kind: "existing", project: summary(sameRemote) };
+      }
+      if (sameRemote !== undefined && body.onRemoteExists !== "create-new") {
+        return { kind: "conflict", existing: summary(sameRemote), reason: "same-remote" };
+      }
+    }
+
+    const config = newConfig(root, mintProjectId(root), remote, branch);
+    return { kind: "created", project: create({ root, config, remote, writeFile: true }) };
+  };
+
   const setStatus = (id: string, status: "active" | "paused"): ProjectSummary => {
     const current = requireRow(id);
     if (current.status === status) return summary(current);
@@ -146,63 +231,22 @@ export const createProjectRegistry = (deps: {
   };
 
   return {
-    list: () => db.select().from(projects).all().map(summary),
+    list: () =>
+      db
+        .select()
+        .from(projects)
+        .orderBy(desc(projects.priority), asc(projects.createdAt))
+        .all()
+        .map(summary),
     get: (id) => summary(requireRow(id)),
     runtime,
 
-    async register(body) {
-      const root = await repoRoot(body.path);
-      const rawRemote = await originUrl(root);
-      const remote = rawRemote === undefined ? undefined : stripCredentials(rawRemote);
-      const existingConfig = readProjectJson(root);
-
-      if (existingConfig !== undefined) {
-        const known = row(existingConfig.id);
-        if (known === undefined) {
-          // A committed project.json this machine has not seen yet: register under the same id.
-          return { kind: "created", project: create({ root, config: existingConfig, remote }) };
-        }
-        if (samePath(known.repoRoot, root)) return { kind: "existing", project: summary(known) };
-        // Second clone carrying the committed file (§1.4): ask unless the caller chose.
-        if (body.onRemoteExists === "open-existing")
-          return { kind: "existing", project: summary(known) };
-        if (body.onRemoteExists !== "create-new") {
-          return { kind: "conflict", existing: summary(known), reason: "same-id" };
-        }
-        const config = { ...existingConfig, id: mintProjectId(root) };
-        return { kind: "created", project: create({ root, config, remote }) };
-      }
-
-      if (remote !== undefined) {
-        const key = remoteKey(remote);
-        const sameRemote = db
-          .select()
-          .from(projects)
-          .all()
-          .find(
-            (p) =>
-              p.remoteUrl !== null && remoteKey(p.remoteUrl) === key && !samePath(p.repoRoot, root),
-          );
-        if (sameRemote !== undefined && body.onRemoteExists === "open-existing") {
-          return { kind: "existing", project: summary(sameRemote) };
-        }
-        if (sameRemote !== undefined && body.onRemoteExists !== "create-new") {
-          return { kind: "conflict", existing: summary(sameRemote), reason: "same-remote" };
-        }
-      }
-
-      const provider = remote === undefined ? undefined : detectProvider(remote);
-      const config: ProjectJson = {
-        version: 1,
-        id: mintProjectId(root),
-        name: basename(root),
-        ...(provider === undefined ? {} : { provider }),
-        defaultBranch: await defaultBranch(root),
-        checks: {},
-        mode: "copilot",
-        limits: { maxParallel: 3, maxGateRounds: 3 },
-      };
-      return { kind: "created", project: create({ root, config, remote }) };
+    register(body) {
+      // One registration at a time: overlapping calls for the same folder (double click, CLI + UI)
+      // must not both mint an id.
+      const run = queue.then(() => registerNow(body));
+      queue = run.catch(() => undefined);
+      return run;
     },
 
     pause: (id) => setStatus(id, "paused"),

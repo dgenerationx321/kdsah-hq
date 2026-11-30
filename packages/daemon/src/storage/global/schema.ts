@@ -1,17 +1,21 @@
-import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 /** Drizzle definitions for global.db (§1.5); `migrations.ts` creates them, a test checks drift. */
 
-export const projects = sqliteTable("projects", {
-  id: text("id").primaryKey(),
-  name: text("name").notNull(),
-  repoRoot: text("repo_root").notNull(),
-  remoteUrl: text("remote_url"),
-  provider: text("provider", { enum: ["github", "gitlab"] }),
-  status: text("status").notNull().default("active"),
-  priority: integer("priority").notNull().default(0),
-  createdAt: text("created_at").notNull(),
-});
+export const projects = sqliteTable(
+  "projects",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    repoRoot: text("repo_root").notNull(),
+    remoteUrl: text("remote_url"),
+    provider: text("provider", { enum: ["github", "gitlab"] }),
+    status: text("status").notNull().default("active"),
+    priority: integer("priority").notNull().default(0),
+    createdAt: text("created_at").notNull(),
+  },
+  (t) => [uniqueIndex("idx_projects_repo_root").on(t.repoRoot)],
+);
 
 export const accounts = sqliteTable("accounts", {
   id: text("id").primaryKey(),

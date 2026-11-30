@@ -153,6 +153,32 @@ describe("WebSocket event stream", () => {
     second.socket.close();
   });
 
+  it("never sends an event twice, even when resume-from is repeated (review of PR #8)", async () => {
+    const { daemon, projectId, runtime, append } = await setup();
+    append(4);
+    const client = await connect(daemon, projectId);
+    client.send({ t: "resume-from", eventId: 0 });
+    await client.waitFor(5);
+    client.send({ t: "resume-from", eventId: 0 });
+    append(1);
+    await client.waitFor(6);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    const ids = client.received.map((e) => e.id);
+    expect(ids).toEqual([...runtime.store.since(0)].map((e) => e.id));
+    client.socket.close();
+  });
+
+  it("replays a long history in pages without losing live events that arrive meanwhile", async () => {
+    const { daemon, projectId, runtime, append } = await setup({ ws: { pageSize: 10 } });
+    append(95);
+    const client = await connect(daemon, projectId);
+    client.send({ t: "resume-from", eventId: 0 });
+    append(5);
+    await client.waitFor(101);
+    expect(client.received.map((e) => e.id)).toEqual([...runtime.store.since(0)].map((e) => e.id));
+    client.socket.close();
+  });
+
   it("closes with 1008 on a message it does not understand", async () => {
     const { daemon, projectId } = await setup();
     const client = await connect(daemon, projectId);
