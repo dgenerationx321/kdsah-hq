@@ -1,35 +1,8 @@
-import type {
-  AgentCli,
-  AgentId,
-  AgentStateReason,
-  AgentStatus,
-  ModelTier,
-  Projection,
-  RoleId,
-  SandboxMode,
-  StoredEvent,
-} from "@kdsah-hq/shared";
+import type { Projection, StoredEvent } from "@kdsah-hq/shared";
 import { illegal, without } from "./machines.js";
 
-/** One agent (§1.5 `agents`). `tokenHash` is a SHA-256 of the agent token, never the token. */
-export interface AgentRow {
-  id: AgentId;
-  name: string;
-  role: RoleId;
-  cli: AgentCli;
-  modelTier?: ModelTier;
-  sandboxMode: SandboxMode;
-  accountId?: string;
-  status: AgentStatus;
-  reason?: AgentStateReason;
-  resetAt?: string;
-  sessionId?: string;
-  tokenHash: string;
-  createdAt: string;
-  stoppedAt?: string;
-}
-
-export type AgentsState = Readonly<Record<string, AgentRow>>;
+export type { AgentRow, AgentsState } from "@kdsah-hq/shared";
+import type { AgentRow, AgentsState } from "@kdsah-hq/shared";
 
 /**
  * Agents (§2.1 states). Moves are permissive (P0-04 D2): agent state mostly comes from hooks, which
