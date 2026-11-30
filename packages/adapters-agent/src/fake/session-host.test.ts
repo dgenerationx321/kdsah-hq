@@ -123,3 +123,15 @@ describe("child-process session host", () => {
     expect(seen).not.toContain("�");
   });
 });
+
+describe("kill", () => {
+  it("resolves only after the process has exited, so a new session can start at once", async () => {
+    const dir = workspace();
+    const host = createChildProcessSessionHost({ workspaceOf: () => dir });
+    await host.start(agent, node("setInterval(() => {}, 1000)"), dir, {});
+    await host.kill("meera");
+    expect(await host.isAlive("meera")).toBe(false);
+    await host.start(agent, node("setInterval(() => {}, 1000)"), dir, {});
+    expect(await host.isAlive("meera")).toBe(true);
+  });
+});
