@@ -8,8 +8,8 @@ Goal: register a local repo as a project (stable id in a committed `project.json
 per project (project.db + event store + projections), pause/resume, serve a snapshot, and stream
 event deltas over WebSocket with reconnect via `resume-from`.
 Branch: `feat/p0-daemon-api`
-Status: In review (autonomous mode)
-Stopped at / next step: implemented; PR open, review + CI, then merge. Next: P0-07 CLI.
+Status: Done (merged via #8 on 2026-12-01)
+Stopped at / next step: done.
 
 ## Design
 

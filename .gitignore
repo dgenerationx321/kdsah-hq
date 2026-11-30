@@ -5,3 +5,4 @@ coverage/
 reference/
 .env
 .env.*
+.tsbuild/

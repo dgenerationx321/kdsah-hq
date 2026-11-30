@@ -6,6 +6,7 @@ import { registerAuth, type DaemonTokens } from "./auth.js";
 import { registerErrorHandling } from "./errors.js";
 import { registerDaemonRoutes } from "./routes/daemon.js";
 import { registerProjectRoutes } from "./routes/projects.js";
+import { registerSetupRoutes } from "./routes/setup.js";
 
 export interface ServerDeps {
   logger: Pino;
@@ -32,6 +33,7 @@ export const buildServer = async (deps: ServerDeps): Promise<FastifyInstance> =>
   registerAuth(app, deps.tokens, deps.port);
   registerProjectRoutes(app, deps.registry);
   registerDaemonRoutes(app, deps.onShutdown);
+  registerSetupRoutes(app);
   await registerWsHub(app, deps.registry, deps.ws);
   return app;
 };

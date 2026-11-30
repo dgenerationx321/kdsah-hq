@@ -1,11 +1,26 @@
 {
   "files": [],
   "references": [
-    { "path": "packages/shared" },
-    { "path": "packages/core" },
-    { "path": "packages/adapters-agent" },
-    { "path": "packages/adapters-git" },
-    { "path": "packages/daemon" },
-    { "path": "packages/cli" }
+    {
+      "path": "packages/shared"
+    },
+    {
+      "path": "packages/core"
+    },
+    {
+      "path": "packages/adapters-agent"
+    },
+    {
+      "path": "packages/adapters-git"
+    },
+    {
+      "path": "packages/daemon"
+    },
+    {
+      "path": "packages/cli"
+    },
+    {
+      "path": "tests"
+    }
   ]
 }

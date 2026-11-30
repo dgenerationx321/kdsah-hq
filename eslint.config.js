@@ -67,6 +67,7 @@ export default tseslint.config(
       "**/coverage/**",
       "**/node_modules/**",
       "reference/**",
+      ".tsbuild/**",
       // Lint fixtures are linted only by packages/core/src/purity.test.ts (with ignore: false).
       "packages/core/test-fixtures/**",
     ],

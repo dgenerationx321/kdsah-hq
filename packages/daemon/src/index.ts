@@ -12,3 +12,11 @@ export { checkDaemonVersion, compareVersions } from "./lifecycle/version.js";
 export { openGlobalDb, type GlobalDb } from "./storage/global/open-global-db.js";
 export { openProjectDb, type ProjectDb } from "./storage/sqlite/open-project-db.js";
 export { createSqliteProjectionSink } from "./storage/sqlite/projection-sink.js";
+export {
+  MIN_NODE_VERSION,
+  runSetupChecks,
+  suggestedMaxAgents,
+  systemCheckEnv,
+  type CheckEnv,
+} from "./setup/checks.js";
+export type { Exec, ExecResult } from "./setup/exec.js";

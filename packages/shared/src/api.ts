@@ -70,24 +70,6 @@ export const WsClientMessageSchema = z.discriminatedUnion("t", [
 ]);
 export type WsClientMessage = z.infer<typeof WsClientMessageSchema>;
 
-/** `GET /api/projects` item (§2.3): one row of `global.db` `projects`. */
-export interface ProjectSummary {
-  id: string;
-  name: string;
-  repoRoot: string;
-  remoteUrl?: string;
-  provider?: "github" | "gitlab";
-  status: string;
-  priority: number;
-  createdAt: string;
-}
-
-/** `POST /api/projects` success body: the project, and whether this call created it. */
-export interface RegisterProjectResult {
-  project: ProjectSummary;
-  created: boolean;
-}
-
 /** `GET /api/projects/:id/snapshot` (§2.3): every projection once, then deltas over the WebSocket. */
 export interface ProjectSnapshot {
   project: ProjectSummary;
@@ -97,3 +79,51 @@ export interface ProjectSnapshot {
   agents: Record<string, AgentView>;
   pullRequests: Record<string, PullRequestRow>;
 }
+
+/** One prerequisite check (§1.17 wizard step 2). `fix` is the install command for this OS. */
+export interface SetupCheck {
+  id: "node" | "git" | "gh-or-glab" | "tmux" | "sbx";
+  label: string;
+  status: "ok" | "missing" | "outdated" | "skipped";
+  required: boolean;
+  version?: string;
+  /** One plain sentence saying what the tool is for. */
+  explain: string;
+  fix?: string;
+}
+
+/** `GET /api/setup/checks` and `npx kdsah-hq doctor`. */
+export interface SetupReport {
+  machine: {
+    os: "macos" | "windows" | "linux";
+    release: string;
+    ramGb: number;
+    cpus: number;
+    /** §1.17 step 1: suggested maximum concurrent agents, user-adjustable. */
+    suggestedMaxAgents: number;
+  };
+  checks: SetupCheck[];
+  /** True when every required check passed. */
+  ok: boolean;
+}
+
+/** `GET /api/projects` item (§2.3): one row of `global.db` `projects`. Clients validate it with zod. */
+export const ProjectSummarySchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  repoRoot: z.string(),
+  remoteUrl: z.string().optional(),
+  provider: z.enum(["github", "gitlab"]).optional(),
+  status: z.string(),
+  priority: z.number(),
+  createdAt: z.string(),
+});
+
+export type ProjectSummary = z.infer<typeof ProjectSummarySchema>;
+
+/** `POST /api/projects` success body: the project, and whether this call created it. */
+export const RegisterProjectResultSchema = z.object({
+  project: ProjectSummarySchema,
+  created: z.boolean(),
+});
+export type RegisterProjectResult = z.infer<typeof RegisterProjectResultSchema>;
