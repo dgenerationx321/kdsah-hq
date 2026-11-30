@@ -17,6 +17,7 @@ import type { HqHome } from "../home.js";
 import type { ProjectRegistry } from "../projects/registry.js";
 import type { ProjectRuntime } from "../projects/runtime.js";
 import { provisionWorkspace } from "../workspace/plain.js";
+import { validateSessionEnv } from "./session-env.js";
 import { mintAgentToken } from "./tokens.js";
 
 /** What a project's agents run on: injected (fakes in tests, real CLIs and providers in Phase 1). */
@@ -105,6 +106,7 @@ export const createAgentSupervisor = (deps: {
     if (runtime === undefined) {
       throw new HqError("NOT_FOUND", `Agents of project ${projectId} are not run by this daemon`);
     }
+    if (runtime.sessionEnv !== undefined) validateSessionEnv(runtime.sessionEnv);
     return runtime;
   };
 

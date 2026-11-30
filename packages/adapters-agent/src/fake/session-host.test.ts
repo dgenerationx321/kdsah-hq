@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { HqError, type Agent } from "@kdsah-hq/shared";
-import { FAKE_DIR } from "./script.js";
+import { EXITED_FILE, FAKE_DIR } from "./script.js";
 import { agentEnvironment, createChildProcessSessionHost } from "./session-host.js";
 
 /** Review of PR #12: session host safety. */
@@ -76,6 +76,24 @@ describe("agent environment", () => {
 });
 
 describe("child-process session host", () => {
+  it("never takes a reused pid for an agent that reported it finished", async () => {
+    const dir = workspace();
+    // The recorded pid is alive (it is this test process), but the agent wrote that it exited.
+    writeFileSync(
+      join(dir, FAKE_DIR, "pid"),
+      JSON.stringify({ pid: process.pid, startedAt: Date.now() }),
+    );
+    const host = createChildProcessSessionHost({ workspaceOf: () => dir });
+    try {
+      expect(await host.isAlive("meera")).toBe(true);
+      writeFileSync(join(dir, FAKE_DIR, EXITED_FILE), String(process.pid));
+      expect(await host.isAlive("meera")).toBe(false);
+      await host.kill("meera"); // must not signal the unrelated live process
+    } finally {
+      rmSync(join(dir, FAKE_DIR, "pid")); // so cleanup never signals this test process either
+    }
+  });
+
   it("refuses to start a second session for a running agent", async () => {
     const dir = workspace();
     const host = createChildProcessSessionHost({ workspaceOf: () => dir });

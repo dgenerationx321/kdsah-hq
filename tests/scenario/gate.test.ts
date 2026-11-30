@@ -55,7 +55,7 @@ describe("Phase 0 gate", () => {
         ),
       "the agent to open its PR while HQ is down",
     );
-    expect(w.agentAlive()).toBe(true);
+    expect(await w.agentAlive()).toBe(true);
 
     w.writeConfig({});
     await w.startDaemon(); // the agent is alive, so recovery leaves it; the poller finds the PR

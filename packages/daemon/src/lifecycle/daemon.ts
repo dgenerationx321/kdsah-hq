@@ -38,6 +38,8 @@ export interface StartDaemonOptions {
   checkEnv?: () => CheckEnv;
   /** How agents, sessions and git providers are wired per project (tests now; real CLIs in Phase 1). */
   agents?: AgentWiring;
+  /** Overrides every projection's snapshot interval (tests). */
+  snapshotEvery?: number;
 }
 
 export interface RunningDaemon {
@@ -143,7 +145,13 @@ export const startDaemon = async (options: StartDaemonOptions): Promise<RunningD
       globalDb.close();
     });
 
-    const registry = createProjectRegistry({ home, globalDb, clock, logger: logger.port });
+    const registry = createProjectRegistry({
+      home,
+      globalDb,
+      clock,
+      logger: logger.port,
+      ...(options.snapshotEvery === undefined ? {} : { snapshotEvery: options.snapshotEvery }),
+    });
     undo.push(() => {
       registry.closeAll();
     });

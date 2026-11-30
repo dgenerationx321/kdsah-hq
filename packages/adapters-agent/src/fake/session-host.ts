@@ -7,6 +7,7 @@ import {
   openSync,
   readFileSync,
   readSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
@@ -14,7 +15,7 @@ import { uptime } from "node:os";
 import { join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { HqError, type SessionHost } from "@kdsah-hq/shared";
-import { FAKE_DIR } from "./script.js";
+import { EXITED_FILE, FAKE_DIR } from "./script.js";
 
 /**
  * The only parts of the daemon's environment an agent process gets: what a program needs to run
@@ -80,6 +81,19 @@ export const createChildProcessSessionHost = (options: {
   const logFile = (agentId: string): string =>
     join(options.workspaceOf(agentId), FAKE_DIR, "output.log");
 
+  const exitedFile = (agentId: string): string =>
+    join(options.workspaceOf(agentId), FAKE_DIR, EXITED_FILE);
+
+  /** The pid the agent reported when it finished, if it did. */
+  const exitedPid = (agentId: string): number | undefined => {
+    try {
+      const pid = Number(readFileSync(exitedFile(agentId), "utf8").trim());
+      return Number.isInteger(pid) ? pid : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+
   const readPid = (agentId: string): PidRecord | undefined => {
     try {
       const value: unknown = JSON.parse(readFileSync(pidFile(agentId), "utf8"));
@@ -104,6 +118,7 @@ export const createChildProcessSessionHost = (options: {
     if (record === undefined) return undefined;
     const bootedAt = Date.now() - uptime() * 1000;
     if (record.startedAt < bootedAt) return undefined; // from before the last boot: pid was reused
+    if (exitedPid(agentId) === record.pid) return undefined; // finished: a live pid now is someone else
     return isPidAlive(record.pid) ? record.pid : undefined;
   };
 
@@ -124,6 +139,7 @@ export const createChildProcessSessionHost = (options: {
           return;
         }
         mkdirSync(join(cwd, FAKE_DIR), { recursive: true });
+        rmSync(exitedFile(agent.id), { force: true });
         const log = openSync(logFile(agent.id), "a");
         const child = spawn(command, args, {
           cwd,

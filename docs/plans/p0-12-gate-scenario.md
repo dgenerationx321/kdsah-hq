@@ -7,7 +7,7 @@ docs/plans/phase-0.md §1 (definition of "resumes correctly") and P0-12.
 Goal: prove the Phase 0 gate with **real processes** on every CI OS: a real daemon process (hard-killed
 mid-task), real detached fake-agent processes, real git on a local bare remote, and the real CLI.
 Branch: `feat/p0-gate-scenario`
-Status: In review (autonomous mode)
+Status: In review (autonomous mode), review fixes pushed
 Stopped at / next step: PR open, review + CI; then the user signs off the Phase 0 gate.
 
 ## Design
@@ -55,7 +55,22 @@ S1–S4 green in CI on macOS, Ubuntu, Windows and bare Linux. Declaring the gate
 
 ## Results
 
-S1–S4 pass locally on Windows (about 6–7 s each, twice in a row). Mutation check: with recovery
-disabled the gate fails. Snapshot note: the daemon snapshots every 500 events, so these short runs
-rebuild from the log alone; snapshot + tail equality is covered by the core property test, and the gate
-additionally compares the incrementally written `tasks` table with the replayed state.
+S1–S4 pass locally on Windows (about 6–7 s each). Mutation check: with recovery disabled the gate
+fails. The gate's daemon snapshots every 3 events (`snapshotEvery` in the main-fake config, threaded
+through `StartDaemonOptions` → registry → runtime via core's `withSnapshotEvery`), and the check asserts
+that every projection has a snapshot before comparing snapshot + tail with a replay from event 1, so the
+invariant is never a replay compared with itself.
+
+## Review fixes (independent review of PR #14)
+
+1. Killing the agent no longer trusts a bare pid: the fake agent writes `.fake-agent/exited` with its
+   pid when it finishes, the session host treats that pid as gone, and the gate kills and checks the
+   agent only through the session host (boot time + exit marker, EPERM = alive).
+2. `stopDaemon`/`hardKillDaemon` return at once for a child that has already exited; a failed or hung
+   shutdown request falls back to a hard kill.
+3. Snapshot invariant made real (above).
+4. `sessionEnv` is validated (`agents/session-env.ts`): `HQ_*`, session-host variables, `NODE_OPTIONS`,
+   preload variables and secret-like names are refused.
+5. Port race: the first daemon start retries on a new port if the daemon exits during start (before
+   any agent knows the port).
+6. `gate-world.ts` split: seeding and the database checks moved to `gate-checks.ts`.

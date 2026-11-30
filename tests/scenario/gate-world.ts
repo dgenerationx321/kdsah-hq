@@ -13,21 +13,20 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { expect } from "vitest";
-import {
-  createEventStore,
-  createProjectionEngine,
-  PHASE0_PROJECTIONS,
-  replayFromZero,
-} from "@kdsah-hq/core";
+import { createChildProcessSessionHost } from "@kdsah-hq/adapters-agent/testing";
 import { runGit } from "@kdsah-hq/adapters-git";
 import {
   cloneRemote,
   createBareRemote,
   createLocalBareGitProvider,
 } from "@kdsah-hq/adapters-git/testing";
-import { createSqliteProjectionSink, mintAgentToken, openProjectDb } from "@kdsah-hq/daemon";
-import { DaemonJsonSchema, parseEvent, type DaemonJson, type HqEvent } from "@kdsah-hq/shared";
-import { EVENT_FIXTURES } from "@kdsah-hq/shared/testing";
+import { DaemonJsonSchema, type DaemonJson } from "@kdsah-hq/shared";
+import {
+  assertDbResumedCorrectly,
+  countRestarts,
+  seedAgentAndTask,
+  SNAPSHOT_EVERY,
+} from "./gate-checks.js";
 
 const repoRoot = resolve(import.meta.dirname, "../..");
 const DAEMON = join(repoRoot, "packages/daemon/dist/testing/main-fake.js");
@@ -94,17 +93,21 @@ const freePort = (): Promise<number> =>
     });
   });
 
-const isAlive = (pid: number): boolean => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-};
+/** The daemon exited before it was ready, e.g. its port was taken between choosing and listening. */
+class DaemonExitedEarly extends Error {}
 
-const ev = (type: keyof typeof EVENT_FIXTURES, overrides: Record<string, unknown> = {}): HqEvent =>
-  parseEvent({ ...EVENT_FIXTURES[type], ...overrides });
+const hasExited = (child: ChildProcess): boolean =>
+  child.exitCode !== null || child.signalCode !== null;
+
+/** Resolves when the child has exited, at once if it already has. */
+const exitOf = (child: ChildProcess): Promise<void> =>
+  hasExited(child)
+    ? Promise.resolve()
+    : new Promise<void>((done) =>
+        child.once("exit", () => {
+          done();
+        }),
+      );
 
 /**
  * One isolated world for a gate scenario: a bare remote, the user's clone, a home folder, a real
@@ -116,16 +119,25 @@ export const createGateWorld = async (name: string) => {
   const home = join(dir, "home");
   const bare = await createBareRemote({ dir: join(dir, "git") });
   const repo = await cloneRemote(bare, join(dir, "user repo"));
-  const port = await freePort();
+  let port = await freePort();
   const configPath = join(dir, "daemon-config.json");
   const daemonLog = join(dir, "daemon.log");
   let daemon: ChildProcess | undefined;
   let projectId = "";
+  let agentEnv: Record<string, string> = {};
 
-  const writeConfig = (agentEnv: Record<string, string>): void => {
+  const writeConfig = (env: Record<string, string>): void => {
+    agentEnv = env;
     writeFileSync(
       configPath,
-      JSON.stringify({ port, bare, pollMs: 200, agentEnv, scripts: { meera: GATE_SCRIPT } }),
+      JSON.stringify({
+        port,
+        bare,
+        pollMs: 200,
+        snapshotEvery: SNAPSHOT_EVERY,
+        agentEnv,
+        scripts: { meera: GATE_SCRIPT },
+      }),
     );
   };
   writeConfig({});
@@ -157,14 +169,47 @@ export const createGateWorld = async (name: string) => {
   };
 
   const workspace = (): string => join(home, "projects", projectId, "agents", "meera");
-  const agentPid = (): number | undefined => {
-    try {
-      return (
-        JSON.parse(readFileSync(join(workspace(), ".fake-agent", "pid"), "utf8")) as { pid: number }
-      ).pid;
-    } catch {
-      return undefined;
-    }
+  const dbPath = (): string => join(home, "projects", projectId, "project.db");
+  const log = (): string => (existsSync(daemonLog) ? readFileSync(daemonLog, "utf8") : "");
+  // The daemon's own liveness rules (boot time, the agent's exit marker): a pid reused by an unrelated
+  // process is never taken for the agent, nor killed.
+  const sessions = createChildProcessSessionHost({ workspaceOf: () => workspace() });
+
+  const startDaemonOnce = async (): Promise<void> => {
+    const out = openSync(daemonLog, "a");
+    const child = spawn(process.execPath, [DAEMON, configPath], {
+      env: { ...process.env, KDSAH_HQ_HOME: home },
+      stdio: ["ignore", out, out],
+      windowsHide: true,
+    });
+    closeSync(out);
+    daemon = child;
+    await waitFor(
+      async () => {
+        if (hasExited(child)) {
+          daemon = undefined;
+          throw new DaemonExitedEarly(`The daemon exited during start:\n${log()}`);
+        }
+        const info = daemonInfo();
+        if (info?.pid !== child.pid) return false;
+        try {
+          return (await api("/api/projects")).status === 200;
+        } catch {
+          return false;
+        }
+      },
+      "the daemon to start",
+      30_000,
+    );
+  };
+
+  const hardKillDaemon = async (): Promise<void> => {
+    const child = daemon;
+    if (child?.pid === undefined) return;
+    const exited = exitOf(child);
+    child.kill("SIGKILL");
+    await exited;
+    daemon = undefined;
   };
 
   const world = {
@@ -172,62 +217,55 @@ export const createGateWorld = async (name: string) => {
     home,
     bare,
     repo,
-    port,
+    get port() {
+      return port;
+    },
     get projectId() {
       return projectId;
     },
     writeConfig,
     workspace,
     api,
+    log,
 
-    async startDaemon(): Promise<void> {
-      const log = openSync(daemonLog, "a");
-      const child = spawn(process.execPath, [DAEMON, configPath], {
-        env: { ...process.env, KDSAH_HQ_HOME: home },
-        stdio: ["ignore", log, log],
-        windowsHide: true,
-      });
-      closeSync(log);
-      daemon = child;
-      await waitFor(
-        async () => {
-          const info = daemonInfo();
-          if (info?.pid !== child.pid) return false;
-          try {
-            return (await api("/api/projects")).status === 200;
-          } catch {
-            return false;
-          }
-        },
-        "the daemon to start",
-        30_000,
-      );
+    /**
+     * Starts the daemon process. Before any agent exists (`newPortOnRace`), a daemon that exits during
+     * start (its port was taken in the meantime) is retried on a new port; later the port stays
+     * fixed, because running agents know it.
+     */
+    async startDaemon(options: { newPortOnRace?: boolean } = {}): Promise<void> {
+      for (let attempt = 1; ; attempt += 1) {
+        try {
+          await startDaemonOnce();
+          return;
+        } catch (error) {
+          const retry =
+            error instanceof DaemonExitedEarly && options.newPortOnRace === true && attempt < 3;
+          if (!retry) throw error;
+          port = await freePort();
+          writeConfig(agentEnv);
+        }
+      }
     },
 
     /** SIGKILL on POSIX, TerminateProcess on Windows: no cleanup runs, like a crash. */
-    async hardKillDaemon(): Promise<void> {
-      const child = daemon;
-      if (child?.pid === undefined) return;
-      const exited = new Promise<void>((done) =>
-        child.once("exit", () => {
-          done();
-        }),
-      );
-      child.kill("SIGKILL");
-      await exited;
-      daemon = undefined;
-    },
+    hardKillDaemon,
 
+    /** Graceful shutdown through the API; a hard kill if the request fails or the exit hangs. */
     async stopDaemon(): Promise<void> {
       const child = daemon;
       if (child === undefined) return;
-      const exited = new Promise<void>((done) =>
-        child.once("exit", () => {
-          done();
-        }),
+      const exited = exitOf(child);
+      const asked = await api("/api/daemon/shutdown", {}).then(
+        (r) => r.status < 300,
+        () => false,
       );
-      await api("/api/daemon/shutdown", {});
-      await exited;
+      const stopped =
+        asked && (await Promise.race([exited.then(() => true), sleep(30_000).then(() => false)]));
+      if (!stopped) {
+        await hardKillDaemon();
+        return;
+      }
       daemon = undefined;
     },
 
@@ -256,7 +294,7 @@ export const createGateWorld = async (name: string) => {
 
     /** Register the repo with the real CLI, then (daemon stopped) seed the hired agent and its task. */
     async registerAndSeed(): Promise<void> {
-      await world.startDaemon();
+      await world.startDaemon({ newPortOnRace: true });
       const opened = await world.cli([]);
       expect(opened.err).toBe("");
       expect(opened.code).toBe(0);
@@ -264,32 +302,7 @@ export const createGateWorld = async (name: string) => {
       projectId = match?.[1] ?? "";
       expect(projectId).not.toBe("");
       await world.stopDaemon();
-
-      // No scheduler or lead in Phase 0 (OQ-1): the agent and its assigned task are seeded as events.
-      const db = openProjectDb(join(home, "projects", projectId, "project.db"));
-      try {
-        const engine = createProjectionEngine({
-          storage: db.storage,
-          registrations: PHASE0_PROJECTIONS,
-          sink: createSqliteProjectionSink(db.db),
-        });
-        engine.rebuild();
-        const store = createEventStore({
-          storage: db.storage,
-          clock: { now: () => new Date() },
-          participants: [engine.participant],
-        });
-        store.appendMany(
-          [
-            ev("agent.hired", { tokenHash: mintAgentToken().tokenHash }),
-            ev("task.created"),
-            ev("task.assigned", { branch: BRANCH }),
-          ],
-          { actor: "hq" },
-        );
-      } finally {
-        db.close();
-      }
+      seedAgentAndTask(dbPath(), BRANCH);
     },
 
     snapshot: async () =>
@@ -316,22 +329,14 @@ export const createGateWorld = async (name: string) => {
       rmSync(join(workspace(), ".fake-agent", `paused-${point}`), { force: true });
     },
 
-    agentAlive: (): boolean => {
-      const pid = agentPid();
-      return pid !== undefined && isAlive(pid);
-    },
+    agentAlive: (): Promise<boolean> => sessions.isAlive("meera"),
 
-    async killAgent(): Promise<void> {
-      const pid = agentPid();
-      if (pid === undefined || !isAlive(pid)) return;
-      process.kill(pid);
-      await waitFor(() => !isAlive(pid), "the agent to die", 15_000);
-    },
+    /** Kills the agent's session and waits until it has really exited. */
+    killAgent: (): Promise<void> => sessions.kill("meera"),
 
     /**
-     * The gate's definition of "resumes correctly" (phase-0.md §1), checked on the stopped daemon's
-     * database: done and merged, no duplicate facts, snapshot + tail equals a full replay, and every
-     * transition legal (the replay applies the §2.1 rules and throws on an illegal one).
+     * The gate's definition of "resumes correctly" (phase-0.md §1): the PR merged on the provider and
+     * the file on `main`, then the database checks on the stopped daemon's `project.db`.
      */
     async assertResumedCorrectly(): Promise<void> {
       const pr = (await createLocalBareGitProvider({ bare }).listPullRequests()).find(
@@ -342,52 +347,14 @@ export const createGateWorld = async (name: string) => {
         "hello from M1-T01\n",
       );
       await world.stopDaemon();
-
-      const db = openProjectDb(join(home, "projects", projectId, "project.db"));
-      try {
-        const engine = createProjectionEngine({
-          storage: db.storage,
-          registrations: PHASE0_PROJECTIONS,
-        });
-        engine.rebuild();
-        const store = createEventStore({ storage: db.storage, clock: { now: () => new Date() } });
-        const events = [...store.since(0)];
-        const count = (type: string): number => events.filter((e) => e.type === type).length;
-        expect(engine.state("tasks")["M1-T01"]?.status).toBe("done");
-        expect(count("pr.opened")).toBe(1);
-        expect(count("pr.merged")).toBe(1);
-        expect(count("task.assigned")).toBe(1);
-        const replayed = replayFromZero(PHASE0_PROJECTIONS, events);
-        for (const name of ["tasks", "agents", "pullRequests", "actions"] as const) {
-          expect(engine.state(name)).toEqual(replayed[name]);
-        }
-        expect(Object.values(engine.state("actions")).every((a) => a.status === "resolved")).toBe(
-          true,
-        );
-        const tableStatus = db.sqlite.prepare("SELECT status FROM tasks WHERE id = 'M1-T01'").get();
-        expect(tableStatus).toEqual({ status: "done" });
-      } finally {
-        db.close();
-      }
+      assertDbResumedCorrectly(dbPath());
     },
 
-    restarts: (): number => {
-      const db = openProjectDb(join(home, "projects", projectId, "project.db"));
-      try {
-        const store = createEventStore({ storage: db.storage, clock: { now: () => new Date() } });
-        return [...store.since(0, { types: ["agent.state"] })].filter(
-          (e) => e.type === "agent.state" && e.restarted === true,
-        ).length;
-      } finally {
-        db.close();
-      }
-    },
-
-    log: (): string => (existsSync(daemonLog) ? readFileSync(daemonLog, "utf8") : ""),
+    restarts: (): number => countRestarts(dbPath()),
 
     async cleanup(): Promise<void> {
-      await world.killAgent().catch(() => undefined);
-      if (daemon !== undefined) await world.hardKillDaemon().catch(() => undefined);
+      if (projectId !== "") await world.killAgent().catch(() => undefined);
+      await hardKillDaemon().catch(() => undefined);
       await sleep(500);
       rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
     },
