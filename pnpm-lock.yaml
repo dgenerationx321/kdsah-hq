@@ -160,6 +160,9 @@ importers:
 
   packages/cli:
     dependencies:
+      '@kdsah-hq/daemon':
+        specifier: workspace:*
+        version: link:../daemon
       '@kdsah-hq/shared':
         specifier: workspace:*
         version: link:../shared

@@ -9,6 +9,9 @@
       "@kdsah-hq/source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./main": {
+      "default": "./dist/main.js"
     }
   },
   "files": [

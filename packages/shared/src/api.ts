@@ -97,3 +97,30 @@ export interface ProjectSnapshot {
   agents: Record<string, AgentView>;
   pullRequests: Record<string, PullRequestRow>;
 }
+
+/** One prerequisite check (§1.17 wizard step 2). `fix` is the install command for this OS. */
+export interface SetupCheck {
+  id: "node" | "git" | "gh-or-glab" | "tmux" | "sbx";
+  label: string;
+  status: "ok" | "missing" | "outdated" | "skipped";
+  required: boolean;
+  version?: string;
+  /** One plain sentence saying what the tool is for. */
+  explain: string;
+  fix?: string;
+}
+
+/** `GET /api/setup/checks` and `npx kdsah-hq doctor`. */
+export interface SetupReport {
+  machine: {
+    os: "macos" | "windows" | "linux";
+    release: string;
+    ramGb: number;
+    cpus: number;
+    /** §1.17 step 1: suggested maximum concurrent agents, user-adjustable. */
+    suggestedMaxAgents: number;
+  };
+  checks: SetupCheck[];
+  /** True when every required check passed. */
+  ok: boolean;
+}

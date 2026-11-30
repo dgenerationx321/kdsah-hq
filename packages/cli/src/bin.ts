@@ -1,5 +1,12 @@
 #!/usr/bin/env node
+import { resolveHome } from "@kdsah-hq/daemon";
+import { processIo } from "./io.js";
+import { runCli } from "./main.js";
 import { CLI_VERSION } from "./version.js";
 
-// Stub entry point; real commands arrive in P0-07.
-process.stdout.write(`kdsah-hq ${CLI_VERSION}\n`);
+process.exitCode = await runCli(process.argv.slice(2), {
+  io: processIo(),
+  home: resolveHome(),
+  cwd: process.cwd(),
+  cliVersion: CLI_VERSION,
+});
