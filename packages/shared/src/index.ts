@@ -12,4 +12,5 @@ export * from "./events/index.js";
 export * from "./ids.js";
 export * from "./mcp.js";
 export * from "./ports.js";
+export * from "./projections.js";
 export * from "./states.js";

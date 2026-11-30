@@ -11,12 +11,16 @@ export const ProjectJsonSchema = z.strictObject({
   version: z.literal(PROJECT_JSON_VERSION),
   id: ProjectIdSchema,
   name: z.string().min(1).max(80),
-  provider: z.strictObject({
-    kind: GitProviderKindSchema,
-    repo: z.string().regex(/^[^/\s]+(\/[^/\s]+)+$/, { error: "must look like owner/repo" }),
-    /** Self-hosted GitLab (§1.11). */
-    baseUrl: z.url().optional(),
-  }),
+  provider: z
+    .strictObject({
+      kind: GitProviderKindSchema,
+      repo: z.string().regex(/^[^/\s]+(\/[^/\s]+)+$/, { error: "must look like owner/repo" }),
+      /** Self-hosted GitLab (§1.11). */
+      baseUrl: z.url().optional(),
+    })
+    // Optional until a git provider is connected (ADR 0005): repos with no remote yet, or a host
+    // that cannot be recognised from the URL.
+    .optional(),
   defaultBranch: z.string().min(1),
   checks: z
     .strictObject({

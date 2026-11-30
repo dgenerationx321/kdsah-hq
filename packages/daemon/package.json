@@ -19,6 +19,7 @@
     "build": "tsc -b"
   },
   "dependencies": {
+    "@fastify/websocket": "11.3.7",
     "@kdsah-hq/adapters-agent": "workspace:*",
     "@kdsah-hq/adapters-git": "workspace:*",
     "@kdsah-hq/core": "workspace:*",
@@ -30,6 +31,8 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@types/better-sqlite3": "9.6.0"
+    "@types/better-sqlite3": "9.6.0",
+    "@types/ws": "8.18.2",
+    "ws": "8.23.1"
   }
 }

@@ -1099,7 +1099,7 @@ The daemon binds to 127.0.0.1 only; browser calls carry the per-start browser to
 { t: 'resume-from', eventId: number }                         // after reconnect
 ```
 
-Origin is checked on the WebSocket upgrade; requests from other origins or without the token get 401. Hook and MCP routes reject a token whose agent is stopped or belongs to another project.
+Origin is checked on the WebSocket upgrade; requests from other origins or without the token get 401. Hook and MCP routes reject a token whose agent is stopped or belongs to another project. The WebSocket token travels as a subprotocol (`["kdsah-hq.v1", "bearer.<token>"]`), and the client's first message is `resume-from` with the snapshot's `lastEventId` (ADR 0005).
 
 ## 2.4 MCP tool schemas
 
@@ -1250,7 +1250,7 @@ Committed config lives in `<repo>/.kdsah-hq/`; machine and secret state lives in
 
 | File                                   | Committed | Holds                                                                            |
 | -------------------------------------- | --------- | -------------------------------------------------------------------------------- |
-| `.kdsah-hq/project.json`               | Yes       | Project id, name, provider, default branch, check commands, control mode, limits |
+| `.kdsah-hq/project.json`               | Yes       | Project id, name, provider (optional until connected, ADR 0005), default branch, check commands, control mode, limits |
 | `.kdsah-hq/team.yaml`                  | Yes       | Approved team: agents, roles, CLI, model tier, account label (no secrets)        |
 | `.kdsah-hq/network.yaml`               | Yes       | Network preset and project/role/agent allowlists                                 |
 | `.kdsah-hq/skills-lock.json`           | Yes       | Third-party skills: source, skill, commit SHA, content hash                      |

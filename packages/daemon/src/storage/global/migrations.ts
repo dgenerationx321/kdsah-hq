@@ -20,4 +20,10 @@ CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE schema_version (version INTEGER NOT NULL);
 `;
 
-export const GLOBAL_DB_MIGRATIONS: readonly Migration[] = [{ version: 1, sql: v1 }];
+/** Migration 2: one project per folder, enforced by the database too (review of PR #8). */
+const v2 = `CREATE UNIQUE INDEX idx_projects_repo_root ON projects(repo_root);`;
+
+export const GLOBAL_DB_MIGRATIONS: readonly Migration[] = [
+  { version: 1, sql: v1 },
+  { version: 2, sql: v2 },
+];

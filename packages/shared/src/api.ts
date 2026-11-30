@@ -2,6 +2,7 @@ import { z } from "zod";
 import { HQ_ERROR_CODES } from "./errors.js";
 import { AgentIdSchema, ProjectIdSchema } from "./ids.js";
 import { JsonValueSchema, type StoredEvent } from "./events/index.js";
+import type { AgentView, PullRequestRow, TaskRow } from "./projections.js";
 
 /** HTTP bodies and WebSocket messages used in Phase 0 (§2.3). */
 
@@ -79,4 +80,20 @@ export interface ProjectSummary {
   status: string;
   priority: number;
   createdAt: string;
+}
+
+/** `POST /api/projects` success body: the project, and whether this call created it. */
+export interface RegisterProjectResult {
+  project: ProjectSummary;
+  created: boolean;
+}
+
+/** `GET /api/projects/:id/snapshot` (§2.3): every projection once, then deltas over the WebSocket. */
+export interface ProjectSnapshot {
+  project: ProjectSummary;
+  /** Send this as `resume-from` on the WebSocket to receive everything after the snapshot. */
+  lastEventId: number;
+  tasks: Record<string, TaskRow>;
+  agents: Record<string, AgentView>;
+  pullRequests: Record<string, PullRequestRow>;
 }

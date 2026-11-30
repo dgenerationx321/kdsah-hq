@@ -7,7 +7,9 @@ import { buildServer } from "../http/server.js";
 import { DailyFileStream } from "../log/daily-file-stream.js";
 import { createLogger, type DaemonLogger } from "../log/logger.js";
 import { createSecretRegistry, type SecretRegistry } from "../log/secret-registry.js";
+import { createProjectRegistry, type ProjectRegistry } from "../projects/registry.js";
 import { openGlobalDb, type GlobalDb } from "../storage/global/open-global-db.js";
+import type { WsHubOptions } from "../ws/hub.js";
 import { readDaemonFile, removeDaemonFileIfOwned, writeDaemonFile } from "./daemon-file.js";
 import { pingDaemon } from "./discover.js";
 import { acquireDaemonLock, type DaemonLock } from "./lock.js";
@@ -24,6 +26,8 @@ export interface StartDaemonOptions {
   logLevel?: string;
   /** Overrides the daily log files (tests). */
   logStream?: Writable;
+  /** WebSocket tuning (tests). */
+  ws?: WsHubOptions;
 }
 
 export interface RunningDaemon {
@@ -36,6 +40,7 @@ export interface RunningDaemon {
   logger: DaemonLogger;
   secrets: SecretRegistry;
   globalDb: GlobalDb;
+  registry: ProjectRegistry;
   /** Graceful, idempotent stop (§1.4). */
   stop(reason?: string): Promise<void>;
   /** Resolves once the daemon has fully stopped, whoever asked. */
@@ -127,20 +132,26 @@ export const startDaemon = async (options: StartDaemonOptions): Promise<RunningD
       globalDb.close();
     });
 
+    const registry = createProjectRegistry({ home, globalDb, clock, logger: logger.port });
+    undo.push(() => {
+      registry.closeAll();
+    });
+
     const tokens = { local: randomToken(), browser: randomToken() };
     secrets.add(tokens.local);
     secrets.add(tokens.browser);
 
     let boundPort = 0;
     let requestStop: () => void = () => undefined;
-    const app = buildServer({
+    const app = await buildServer({
       logger: logger.pino,
       tokens,
       port: () => boundPort,
-      globalDb,
+      registry,
       onShutdown: () => {
         requestStop();
       },
+      ...(options.ws === undefined ? {} : { ws: options.ws }),
     });
     undo.push(() => app.close());
     boundPort = await listen(app, options.port ?? DEFAULT_PORT);
@@ -195,6 +206,7 @@ export const startDaemon = async (options: StartDaemonOptions): Promise<RunningD
       logger,
       secrets,
       globalDb,
+      registry,
       stop,
       stopped,
     };

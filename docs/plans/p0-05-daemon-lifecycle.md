@@ -7,8 +7,8 @@ Goal: a daemon that starts once per machine, binds only to 127.0.0.1, advertises
 `daemon.json`, refuses a second instance, cleans up stale state, shuts down cleanly on every OS, logs
 JSON lines with secrets redacted and rotates them daily, and owns `global.db`.
 Branch: `feat/p0-daemon-lifecycle`
-Status: In review (autonomous mode)
-Stopped at / next step: implemented; PR open, review + CI, then merge. Next: P0-06 project registry + API.
+Status: Done (merged via #7 on 2026-12-01)
+Stopped at / next step: done.
 
 ## Design
 

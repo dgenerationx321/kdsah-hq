@@ -1,27 +1,77 @@
-import { asc, desc } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
-import type { ProjectSummary } from "@kdsah-hq/shared";
-import type { GlobalDb } from "../../storage/global/open-global-db.js";
-import { projects } from "../../storage/global/schema.js";
+import {
+  hqErrorFromZod,
+  RegisterProjectBodySchema,
+  type AgentRow,
+  type AgentView,
+  type ProjectSnapshot,
+  type RegisterProjectConflict,
+  type RegisterProjectResult,
+} from "@kdsah-hq/shared";
+import type { ProjectRegistry } from "../../projects/registry.js";
 
-/** `GET /api/projects` (§2.3). Also the CLI's discovery ping. P0-06 adds registration. */
-export const registerProjectRoutes = (app: FastifyInstance, globalDb: GlobalDb): void => {
-  app.get("/api/projects", (_request, reply) => {
-    const rows = globalDb.db
-      .select()
-      .from(projects)
-      .orderBy(desc(projects.priority), asc(projects.createdAt))
-      .all();
-    const body: ProjectSummary[] = rows.map((row) => ({
-      id: row.id,
-      name: row.name,
-      repoRoot: row.repoRoot,
-      ...(row.remoteUrl === null ? {} : { remoteUrl: row.remoteUrl }),
-      ...(row.provider === null ? {} : { provider: row.provider }),
-      status: row.status,
-      priority: row.priority,
-      createdAt: row.createdAt,
-    }));
+/** The token hash stays inside the daemon (§1.13); clients get everything else. */
+const toView = (row: AgentRow): AgentView => {
+  const view: Partial<AgentRow> = { ...row };
+  delete view.tokenHash;
+  return view as AgentView;
+};
+
+interface IdParams {
+  id: string;
+}
+
+/** Project routes (§2.3): list, register, pause/resume, snapshot. */
+export const registerProjectRoutes = (app: FastifyInstance, registry: ProjectRegistry): void => {
+  app.get("/api/projects", (_request, reply) => reply.send(registry.list()));
+
+  app.post("/api/projects", async (request, reply) => {
+    const parsed = RegisterProjectBodySchema.safeParse(request.body);
+    if (!parsed.success) {
+      throw hqErrorFromZod("VALIDATION_FAILED", "Project registration is not valid", parsed.error);
+    }
+    const outcome = await registry.register(parsed.data);
+    if (outcome.kind === "conflict") {
+      const body: RegisterProjectConflict = {
+        code: "PROJECT_REMOTE_EXISTS",
+        message:
+          outcome.reason === "same-id"
+            ? `This folder is another copy of project ${outcome.existing.id} (${outcome.existing.repoRoot})`
+            : `Project ${outcome.existing.id} (${outcome.existing.repoRoot}) already uses this remote`,
+        existingId: outcome.existing.id as RegisterProjectConflict["existingId"],
+        options: ["open-existing", "create-new"],
+      };
+      return reply.code(409).send(body);
+    }
+    const body: RegisterProjectResult = {
+      project: outcome.project,
+      created: outcome.kind === "created",
+    };
+    return reply.code(outcome.kind === "created" ? 201 : 200).send(body);
+  });
+
+  app.post<{ Params: IdParams }>("/api/projects/:id/pause", (request, reply) =>
+    reply.send(registry.pause(request.params.id)),
+  );
+
+  app.post<{ Params: IdParams }>("/api/projects/:id/resume", (request, reply) =>
+    reply.send(registry.resume(request.params.id)),
+  );
+
+  app.get<{ Params: IdParams }>("/api/projects/:id/snapshot", (request, reply) => {
+    const project = registry.get(request.params.id);
+    const runtime = registry.runtime(project.id);
+    const agents: Record<string, AgentView> = {};
+    for (const [id, row] of Object.entries(runtime.engine.state("agents"))) {
+      agents[id] = toView(row);
+    }
+    const body: ProjectSnapshot = {
+      project,
+      lastEventId: runtime.lastEventId(),
+      tasks: { ...runtime.engine.state("tasks") },
+      agents,
+      pullRequests: { ...runtime.engine.state("pullRequests") },
+    };
     return reply.send(body);
   });
 };

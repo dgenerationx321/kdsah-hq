@@ -1,39 +1,8 @@
-import type {
-  AgentId,
-  MilestoneId,
-  Projection,
-  RoleId,
-  Size,
-  StoredEvent,
-  TaskId,
-  TaskStatus,
-} from "@kdsah-hq/shared";
+import type { Projection, StoredEvent, TaskStatus } from "@kdsah-hq/shared";
 import { canMoveTask, illegal, without } from "./machines.js";
 
-/** One task (§1.5 `tasks`), kept in memory and written through to the table. */
-export interface TaskRow {
-  id: TaskId;
-  milestoneId: MilestoneId;
-  title: string;
-  body: string;
-  role: RoleId;
-  files: string[];
-  needs: TaskId[];
-  shared: string[];
-  size: Size;
-  acceptance: string[];
-  status: TaskStatus;
-  /** Where a `blocked` task returns to. */
-  blockedFrom?: TaskStatus;
-  assignee?: AgentId;
-  branch?: string;
-  prNumber?: number;
-  rounds: number;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export type TasksState = Readonly<Record<string, TaskRow>>;
+export type { TaskRow, TasksState } from "@kdsah-hq/shared";
+import type { TaskRow, TasksState } from "@kdsah-hq/shared";
 
 const existing = (state: TasksState, id: string): TaskRow => {
   const row = state[id];
