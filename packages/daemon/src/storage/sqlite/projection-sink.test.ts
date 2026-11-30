@@ -1,0 +1,121 @@
+import { join } from "node:path";
+import { afterAll, afterEach, describe, expect, it } from "vitest";
+import {
+  createEventStore,
+  createProjectionEngine,
+  PHASE0_PROJECTIONS,
+  replayFromZero,
+  type Phase0Projections,
+} from "@kdsah-hq/core";
+import { HqError, parseEvent, type HqEvent } from "@kdsah-hq/shared";
+import { EVENT_FIXTURES } from "@kdsah-hq/shared/testing";
+import { openProjectDb, type ProjectDb } from "./open-project-db.js";
+import { createSqliteProjectionSink } from "./projection-sink.js";
+import { makeTempDir } from "./test-helpers.js";
+
+const temp = makeTempDir();
+const opened: ProjectDb[] = [];
+afterEach(() => {
+  for (const db of opened.splice(0)) db.close();
+});
+afterAll(() => {
+  temp.cleanup();
+});
+
+const clock = { now: () => new Date("2026-11-30T12:00:00.000Z") };
+const ev = (type: keyof typeof EVENT_FIXTURES, overrides: Record<string, unknown> = {}): HqEvent =>
+  parseEvent({ ...EVENT_FIXTURES[type], ...overrides });
+
+const start = (name: string, registrations: Phase0Projections = PHASE0_PROJECTIONS) => {
+  const db = openProjectDb(join(temp.dir, name));
+  opened.push(db);
+  const engine = createProjectionEngine({
+    storage: db.storage,
+    registrations,
+    sink: createSqliteProjectionSink(db.db),
+  });
+  engine.rebuild();
+  const store = createEventStore({
+    storage: db.storage,
+    clock,
+    participants: [engine.participant],
+  });
+  return { db, engine, store };
+};
+
+const rows = (db: ProjectDb, table: string): unknown[] =>
+  db.sqlite.prepare(`SELECT * FROM ${table} ORDER BY 1`).all();
+
+const happyPath: HqEvent[] = [
+  ev("agent.hired"),
+  ev("task.created"),
+  ev("task.assigned"),
+  ev("task.status", { from: "assigned", to: "in_progress" }),
+  ev("pr.opened"),
+  ev("task.status", { from: "in_progress", to: "checks" }),
+];
+
+describe("SQLite projection tables", () => {
+  it("are filled in the same transaction as the events", () => {
+    const { db, store } = start("fill.db");
+    store.appendMany(happyPath, { actor: "hq" });
+    expect(rows(db, "tasks")).toEqual([
+      expect.objectContaining({
+        id: "M1-T01",
+        status: "checks",
+        assignee: "meera",
+        branch: "meera/M1-T01-add-greeting",
+        pr_number: 1,
+        size: 1,
+        needs: "[]",
+        files: '["src/hello.txt"]',
+      }),
+    ]);
+    expect(rows(db, "agents")).toEqual([
+      expect.objectContaining({ id: "meera", status: "provisioning", token_hash: "a".repeat(64) }),
+    ]);
+    expect(rows(db, "pull_requests")).toEqual([
+      expect.objectContaining({ number: 1, task_id: "M1-T01", state: "open" }),
+    ]);
+  });
+
+  it("are untouched by an illegal event, which is not stored either", () => {
+    const { db, store } = start("illegal.db");
+    store.appendMany(happyPath, { actor: "hq" });
+    const before = { tasks: rows(db, "tasks"), events: rows(db, "events").length };
+    expect(() =>
+      store.append(ev("task.status", { from: "checks", to: "done" }), { actor: "hq" }),
+    ).toThrow(HqError);
+    expect(rows(db, "tasks")).toEqual(before.tasks);
+    expect(rows(db, "events")).toHaveLength(before.events);
+  });
+
+  it("rebuild after reopening gives the same state as before and as a full replay", () => {
+    const first = start("reopen.db");
+    first.store.appendMany(happyPath, { actor: "hq" });
+    const before = first.engine.state("tasks");
+    first.db.close();
+    opened.splice(opened.indexOf(first.db), 1);
+
+    const second = start("reopen.db");
+    const replayed = replayFromZero(PHASE0_PROJECTIONS, second.store.since(0));
+    expect(second.engine.state("tasks")).toEqual(before);
+    expect(second.engine.state("tasks")).toEqual(replayed.tasks);
+    expect(second.engine.state("agents")).toEqual(replayed.agents);
+  });
+
+  it("are rewritten from events when a projection's format version changes", () => {
+    const first = start("bump.db");
+    first.store.appendMany(happyPath, { actor: "hq" });
+    first.db.sqlite.prepare("UPDATE tasks SET status = 'garbage'").run();
+    first.db.close();
+    opened.splice(opened.indexOf(first.db), 1);
+
+    const bumped: Phase0Projections = {
+      ...PHASE0_PROJECTIONS,
+      tasks: { ...PHASE0_PROJECTIONS.tasks, version: 2 },
+    };
+    const second = start("bump.db", bumped);
+    expect(rows(second.db, "tasks")).toEqual([expect.objectContaining({ status: "checks" })]);
+  });
+});

@@ -1,0 +1,211 @@
+import {
+  HqError,
+  isHqError,
+  type EventStorage,
+  type Logger,
+  type Projection,
+  type StoredEvent,
+} from "@kdsah-hq/shared";
+import type { AppendParticipant } from "../events/event-store.js";
+import { readEvents } from "../events/read.js";
+
+/** Every Phase 0 projection state is an immutable map of rows, diffable by reference. */
+export type Rows = Readonly<Record<string, object>>;
+
+/** §2.2 `Projection` plus what the spec leaves out: the initial state and the snapshot format. */
+export interface ProjectionRegistration<S extends Rows> {
+  projection: Projection<S>;
+  initial: S;
+  /** Bump when the state shape changes; an old snapshot then forces a full replay. */
+  version: number;
+}
+
+export type Registrations = Record<string, ProjectionRegistration<Rows>>;
+export type StateOf<T> = T extends ProjectionRegistration<infer S> ? S : never;
+export type RowOf<T> = StateOf<T>[string];
+
+export interface RowChange<Row> {
+  upserts: Row[];
+  deletes: string[];
+}
+
+/** Writes one projection's rows to its table, inside the append transaction. */
+export interface ProjectionTableSink<Row> {
+  write(change: RowChange<Row>): void;
+  replaceAll(rows: Row[]): void;
+}
+
+/** Table writers per projection; implemented by the daemon (SQLite), optional per projection. */
+export type ProjectionSink<R extends Registrations> = {
+  [K in keyof R]?: ProjectionTableSink<RowOf<R[K]>>;
+};
+
+export interface ProjectionEngine<R extends Registrations> {
+  /** Pass to `createEventStore({ participants })`. */
+  participant: AppendParticipant;
+  /** Loads snapshots and replays the tail. Call once before the first append. */
+  rebuild(): void;
+  state<K extends keyof R & string>(name: K): StateOf<R[K]>;
+}
+
+interface Entry {
+  name: string;
+  registration: ProjectionRegistration<Rows>;
+  sink: ProjectionTableSink<object> | undefined;
+  state: Rows;
+  lastEventId: number;
+  sinceSnapshot: number;
+  staged: { state: Rows; lastEventId: number; sinceSnapshot: number } | undefined;
+}
+
+const diff = (previous: Rows, next: Rows): RowChange<object> => {
+  const upserts: object[] = [];
+  for (const [key, row] of Object.entries(next)) if (previous[key] !== row) upserts.push(row);
+  const deletes = Object.keys(previous).filter((key) => !(key in next));
+  return { upserts, deletes };
+};
+
+const applyOne = (entry: Entry, state: Rows, event: StoredEvent, replaying: boolean): Rows => {
+  try {
+    return entry.registration.projection.apply(state, event);
+  } catch (error) {
+    if (!replaying && isHqError(error)) throw error;
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new HqError(
+      "INTERNAL",
+      `Event ${String(event.id)} (${event.type}) could not be ${replaying ? "replayed" : "applied"} in the ${entry.name} projection: ${reason}`,
+      { cause: error },
+    );
+  }
+};
+
+export interface ProjectionEngineDeps<R extends Registrations> {
+  storage: EventStorage;
+  registrations: R;
+  sink?: ProjectionSink<R>;
+  logger?: Logger;
+}
+
+/**
+ * Keeps projections in memory (§2.2), enforces their rules at append time, writes their rows
+ * through to tables in the same transaction, snapshots them (ADR 0002) and rebuilds them on start
+ * from the latest snapshot plus the events since (§2.5).
+ */
+export const createProjectionEngine = <R extends Registrations>(
+  deps: ProjectionEngineDeps<R>,
+): ProjectionEngine<R> => {
+  const { storage, registrations, sink = {}, logger } = deps;
+  const tableSinks: Partial<Record<string, ProjectionTableSink<object>>> = sink;
+  const entries: Entry[] = Object.entries(registrations).map(([name, registration]) => ({
+    name,
+    registration,
+    sink: tableSinks[name],
+    state: registration.initial,
+    lastEventId: 0,
+    sinceSnapshot: 0,
+    staged: undefined,
+  }));
+  let ready = false;
+
+  const participant: AppendParticipant = {
+    stage(stored) {
+      if (!ready) throw new HqError("INTERNAL", "Projections must be rebuilt before appending");
+      const last = stored.at(-1);
+      if (last === undefined) return;
+      for (const entry of entries) {
+        let state = entry.state;
+        for (const event of stored) state = applyOne(entry, state, event, false);
+        let sinceSnapshot = entry.sinceSnapshot + stored.length;
+        if (state !== entry.state) entry.sink?.write(diff(entry.state, state));
+        if (sinceSnapshot >= entry.registration.projection.snapshotEvery) {
+          storage.putSnapshot({
+            projection: entry.name,
+            lastEventId: last.id,
+            version: entry.registration.version,
+            state: JSON.stringify(state),
+            at: last.at,
+          });
+          sinceSnapshot = 0;
+        }
+        entry.staged = { state, lastEventId: last.id, sinceSnapshot };
+      }
+    },
+    commit() {
+      for (const entry of entries) {
+        if (entry.staged === undefined) continue;
+        entry.state = entry.staged.state;
+        entry.lastEventId = entry.staged.lastEventId;
+        entry.sinceSnapshot = entry.staged.sinceSnapshot;
+        entry.staged = undefined;
+      }
+    },
+    abort() {
+      for (const entry of entries) entry.staged = undefined;
+    },
+  };
+
+  const rebuild = (): void => {
+    const replace: Entry[] = [];
+    for (const entry of entries) {
+      const snapshot = storage.getSnapshot(entry.name);
+      if (snapshot?.version === entry.registration.version) {
+        entry.state = JSON.parse(snapshot.state) as Rows;
+        entry.lastEventId = snapshot.lastEventId;
+      } else {
+        if (snapshot !== undefined) {
+          logger?.warn(
+            { projection: entry.name, from: snapshot.version, to: entry.registration.version },
+            "projection format changed; replaying all events",
+          );
+        }
+        entry.state = entry.registration.initial;
+        entry.lastEventId = 0;
+        replace.push(entry);
+      }
+      entry.sinceSnapshot = 0;
+      entry.staged = undefined;
+    }
+    const from = Math.min(...entries.map((entry) => entry.lastEventId));
+    for (const event of readEvents(storage, from)) {
+      for (const entry of entries) {
+        if (event.id <= entry.lastEventId) continue;
+        entry.state = applyOne(entry, entry.state, event, true);
+        entry.lastEventId = event.id;
+        entry.sinceSnapshot += 1;
+      }
+    }
+    if (replace.some((entry) => entry.sink !== undefined)) {
+      storage.transaction(() => {
+        for (const entry of replace) entry.sink?.replaceAll(Object.values(entry.state));
+      });
+    }
+    ready = true;
+  };
+
+  return {
+    participant,
+    rebuild,
+    state(name) {
+      const entry = entries.find((e) => e.name === name);
+      if (entry === undefined) throw new HqError("NOT_FOUND", `No projection named ${name}`);
+      return entry.state as StateOf<R[typeof name]>;
+    },
+  };
+};
+
+/** Pure replay of every event from the start; used to check snapshot + tail gives the same state. */
+export const replayFromZero = <R extends Registrations>(
+  registrations: R,
+  events: Iterable<StoredEvent>,
+): { [K in keyof R]: StateOf<R[K]> } => {
+  const states: Record<string, Rows> = {};
+  for (const [name, registration] of Object.entries(registrations))
+    states[name] = registration.initial;
+  for (const event of events) {
+    for (const [name, registration] of Object.entries(registrations)) {
+      const current = states[name];
+      if (current !== undefined) states[name] = registration.projection.apply(current, event);
+    }
+  }
+  return states as { [K in keyof R]: StateOf<R[K]> };
+};
