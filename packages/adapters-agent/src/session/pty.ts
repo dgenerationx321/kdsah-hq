@@ -1,4 +1,4 @@
-import { createWriteStream, mkdirSync, openSync, type WriteStream } from "node:fs";
+import { closeSync, mkdirSync, openSync, writeSync } from "node:fs";
 import { dirname } from "node:path";
 import { HqError, type SessionHost } from "@kdsah-hq/shared";
 import { endProcessTree } from "../process/pid.js";
@@ -36,7 +36,8 @@ const loadPty = (): Promise<PtyModule> =>
 interface Session {
   pty: Pty;
   exited: boolean;
-  log: WriteStream;
+  /** The session log, written synchronously so recentOutput always matches what listeners saw. */
+  logFd: number | undefined;
 }
 
 /**
@@ -74,9 +75,8 @@ export const createPtySessionHost = (options: {
       const pty = await loadPty();
       const logPath = options.logFileOf(agent.id);
       mkdirSync(dirname(logPath), { recursive: true });
-      // Opened (and emptied) now, not asynchronously: recentOutput must never read the last run.
-      const log = createWriteStream("", { fd: openSync(logPath, "w", 0o600) });
-      log.on("error", (error) => options.onError?.(error, agent.id));
+      // Opened (and emptied) now: recentOutput must never read the last run.
+      const logFd = openSync(logPath, "w", 0o600);
       let child: Pty;
       try {
         child = pty.spawn(file, args, {
@@ -87,18 +87,30 @@ export const createPtySessionHost = (options: {
           env: agentEnvironment(env),
         });
       } catch (error) {
-        log.end();
+        closeSync(logFd);
         throw new HqError("INTERNAL", `Could not start agent ${agent.id}`, { cause: error });
       }
-      const session: Session = { pty: child, exited: false, log };
+      const session: Session = { pty: child, exited: false, logFd };
+      const closeLog = (): void => {
+        if (session.logFd === undefined) return;
+        closeSync(session.logFd);
+        session.logFd = undefined;
+      };
       sessions.set(agent.id, session);
       child.onData((data) => {
-        session.log.write(data);
+        if (session.logFd !== undefined) {
+          try {
+            writeSync(session.logFd, data);
+          } catch (error) {
+            options.onError?.(error, agent.id);
+            closeLog(); // a full or failing disk must not stop the session
+          }
+        }
         for (const fn of listeners.get(agent.id) ?? []) fn(data);
       });
       child.onExit(() => {
         session.exited = true;
-        session.log.end();
+        closeLog();
       });
     },
 
