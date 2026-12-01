@@ -150,3 +150,103 @@ describe("OS keychain store", () => {
     expect(registry.redact(`token=${SECRET}`)).not.toContain(SECRET);
   });
 });
+
+describe("keychain store behaviour (review of PR #21)", () => {
+  const ref = "account:test" as SecretRef;
+
+  it("asks for the Secret Service store on Linux, never the in-memory kernel keyring", async () => {
+    const seen: unknown[] = [];
+    class FakeEntry {
+      constructor(_service: string, _user: string, options?: unknown) {
+        seen.push(options);
+      }
+      setPassword() {
+        return Promise.resolve();
+      }
+      getPassword() {
+        return Promise.resolve(null);
+      }
+      deletePassword() {
+        return Promise.resolve(true);
+      }
+    }
+    const store = createKeychainSecretStore({
+      registry: createSecretRegistry(),
+      load: () => Promise.resolve(FakeEntry),
+    });
+    await store.put(ref, SECRET);
+    expect(seen).toEqual([{ linux: { store: "secret-service" } }]);
+  });
+
+  it("reports a missing keychain and a keychain that does not answer, with a fix", async () => {
+    // The constructor is where the library refuses when the Secret Service is missing.
+    const Missing = function MissingEntry(): never {
+      throw new Error("no secret service");
+    };
+    const missing = createKeychainSecretStore({
+      registry: createSecretRegistry(),
+      load: () => Promise.resolve(Missing as never),
+    });
+    expect(await missing.has(ref).catch((e: unknown) => (e as HqError).code)).toBe(
+      "SECRETS_UNAVAILABLE",
+    );
+
+    class Hangs {
+      setPassword(_v: string, signal?: AbortSignal) {
+        return new Promise<void>((_resolve, reject) => {
+          signal?.addEventListener("abort", () => {
+            reject(new Error("aborted"));
+          });
+        });
+      }
+      getPassword() {
+        return Promise.resolve(null);
+      }
+      deletePassword() {
+        return Promise.resolve(true);
+      }
+    }
+    const slow = createKeychainSecretStore({
+      registry: createSecretRegistry(),
+      load: () => Promise.resolve(Hangs as never),
+      timeoutMs: 50,
+    });
+    const error = (await slow.put(ref, SECRET).catch((e: unknown) => e)) as HqError;
+    expect(error.code).toBe("SECRETS_UNAVAILABLE");
+    expect(error.message).toMatch(/did not answer/);
+  });
+
+  it("refuses secrets log redaction could miss or a keychain could not hold, and unknown projects", async () => {
+    const daemon = await h.daemon(h.home());
+    const post = (body: unknown) => h.api(daemon, "/api/accounts", { body });
+    expect(
+      (await post({ provider: "github", kind: "pat", label: "x", secret: "short" })).status,
+    ).toBe(400);
+    expect(
+      (await post({ provider: "github", kind: "pat", label: "x", secret: "a".repeat(1025) }))
+        .status,
+    ).toBe(400);
+    expect(
+      (
+        await post({
+          provider: "github",
+          kind: "pat",
+          label: "x",
+          secret: SECRET,
+          projectId: "nope-abcdef",
+        })
+      ).status,
+    ).toBe(404);
+  });
+
+  it("serves the sign-in queue even when the keychain is unavailable", async () => {
+    const broken = createKeychainSecretStore({
+      registry: createSecretRegistry(),
+      load: () => Promise.reject(new Error("no keychain")),
+    });
+    const w = await createAgentWorld(h, { secretStore: broken });
+    const res = await h.api(w.daemon, `/api/projects/${w.project.id}/signin-queue`);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual([]);
+  });
+});

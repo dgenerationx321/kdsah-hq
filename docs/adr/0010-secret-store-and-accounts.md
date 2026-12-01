@@ -21,6 +21,9 @@ Date: 2026-12-01 · Status: Accepted · Phase plan: docs/plans/phase-1.md (P1-05
    use. Without a keychain (e.g. bare Linux without a Secret Service) storing fails with
    `SECRETS_UNAVAILABLE` and a per-OS fix — never a file fallback. Tests use an in-memory store; the
    real keychain is exercised only in CI (`KDSAH_TEST_KEYCHAIN`), never on a developer machine.
+   On Linux the Secret Service is required explicitly: the library's silent fallback to the kernel keyring
+   (in memory, lost on reboot) is switched off. Every keychain call times out after 10 s. A secret is
+   8–1024 characters (the redaction minimum; what every OS keychain can hold).
 3. global.db migration 3 adds `accounts.base_url` (self-hosted GitLab) and `accounts.project_id` (a
    fine-grained token for one project). `POST /api/accounts` accepts both; `GET /api/accounts` lists
    summaries (`hasSecret`, never the secret).

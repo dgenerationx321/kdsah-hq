@@ -36,3 +36,17 @@ Stopped at / next step: PR, independent review, CI; then P1-06.
 
 Opening each agent's terminal for sign-in and detecting success (P1-06 session hosts, P1-08/09
 adapters); approvals from a paired browser only (P1-17).
+
+## Review fixes (independent review: one blocking finding — fixed)
+
+1. **Blocking:** on Linux `@napi-rs/keyring` silently falls back to the kernel keyring (in memory,
+   lost on reboot) when no Secret Service exists; CI hid it (Docker blocks that keyring too). Entries
+   are now created with `{ linux: { store: "secret-service" } }`, so a missing Secret Service is
+   refused (`SECRETS_UNAVAILABLE`); test with an injected entry class (mutation-checked).
+2. Every keychain call has a 10 s timeout (a locked keychain or pending prompt): `SECRETS_UNAVAILABLE`
+   "did not answer".
+3. The sign-in queue reads account kinds from global.db only; it never touches (or waits on) the
+   keychain.
+4. A secret needs 8+ characters, the redaction registry's minimum, so it can never appear in a log.
+5. At most 1024 characters (Windows Credential Manager holds 2560 bytes) instead of 10,000.
+6. A per-project token must name an existing project (404 otherwise).

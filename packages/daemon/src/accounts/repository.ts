@@ -34,6 +34,10 @@ export interface AccountRepository {
   /** Connects an account: the secret goes to the keychain first, then its metadata to global.db. */
   connect(body: ConnectAccount): Promise<AccountSummary>;
   list(): Promise<AccountSummary[]>;
+  /** Each account's kind, from global.db only (no keychain access). */
+  kinds(): Record<string, AccountKind>;
+  /** True if an account with this id exists. */
+  exists(accountId: string): boolean;
   /** HQ-internal: an account's secret (credential helper, provider calls). Never for the UI. */
   secretOf(accountId: string): Promise<string | undefined>;
 }
@@ -89,6 +93,14 @@ export const createAccountRepository = (deps: {
         ),
       );
     },
+
+    kinds() {
+      const out: Record<string, AccountKind> = {};
+      for (const row of rows()) out[row.id] = row.kind as AccountKind;
+      return out;
+    },
+
+    exists: (accountId) => rows().some((r) => r.id === accountId),
 
     async secretOf(accountId) {
       const row = rows().find((r) => r.id === accountId);

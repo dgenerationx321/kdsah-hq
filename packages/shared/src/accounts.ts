@@ -30,9 +30,12 @@ export const ConnectAccountSchema = z
       .string()
       .min(1, { error: "must not be empty" })
       .max(60, { error: "must be at most 60 characters" }),
+    // At least 8 characters, so log redaction always recognises it; at most 1024, so every OS
+    // keychain can hold it (Windows Credential Manager stops at 2560 bytes).
     secret: z
       .string()
-      .max(10_000, { error: "must be at most 10000 characters" })
+      .min(8, { error: "must be at least 8 characters (real keys and tokens are longer)" })
+      .max(1024, { error: "must be at most 1024 characters" })
       .refine((v) => v.trim() !== "", { error: "must not be blank" })
       .optional(),
     /** GitLab only: a self-hosted instance's base URL (§1.11). Never carries credentials. */
