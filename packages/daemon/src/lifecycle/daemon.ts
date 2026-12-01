@@ -173,6 +173,7 @@ export const startDaemon = async (options: StartDaemonOptions): Promise<RunningD
       tokens,
       port: () => boundPort,
       registry,
+      home,
       onShutdown: () => {
         requestStop();
       },

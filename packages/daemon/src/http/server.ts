@@ -1,6 +1,7 @@
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from "fastify";
 import type { Logger as Pino } from "pino";
 import type { AgentSupervisor } from "../agents/supervisor.js";
+import type { HqHome } from "../home.js";
 import { registerHookRoutes } from "../hooks/route.js";
 import { registerMcpRoutes } from "../mcp/route.js";
 import type { ProjectRegistry } from "../projects/registry.js";
@@ -19,6 +20,8 @@ export interface ServerDeps {
   /** The bound port (known only after listen when port 0 is used). */
   port: () => number;
   registry: ProjectRegistry;
+  /** HQ's home folder (the guard keeps agents out of it and finds their workspaces). */
+  home: HqHome;
   onShutdown: () => void;
   ws?: WsHubOptions;
   /** Machine facts for the setup checks (tests inject a fake machine). */
@@ -43,7 +46,7 @@ export const buildServer = async (deps: ServerDeps): Promise<FastifyInstance> =>
   registerProjectRoutes(app, deps.registry);
   registerDaemonRoutes(app, deps.onShutdown);
   registerSetupRoutes(app, deps.checkEnv);
-  registerHookRoutes(app, deps.registry);
+  registerHookRoutes(app, deps.registry, { home: deps.home, port: deps.port });
   const supervisor = deps.supervisor;
   registerMcpRoutes(app, deps.registry, (projectId, agentId) => {
     supervisor?.wake(projectId, agentId);

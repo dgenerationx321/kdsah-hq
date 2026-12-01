@@ -24,6 +24,10 @@
     "build": "tsc -b"
   },
   "dependencies": {
-    "@kdsah-hq/shared": "workspace:*"
+    "@kdsah-hq/shared": "workspace:*",
+    "picomatch": "4.0.7"
+  },
+  "devDependencies": {
+    "@types/picomatch": "4.0.3"
   }
 }

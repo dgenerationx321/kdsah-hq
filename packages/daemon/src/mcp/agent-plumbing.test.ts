@@ -81,7 +81,7 @@ describe("hook receiver", () => {
       ["SessionStart", { session_id: "s-1" }],
       ["UserPromptSubmit", {}],
       ["UserPromptSubmit", {}],
-      ["PreToolUse", { tool_name: "Write" }],
+      ["PreToolUse", { tool_name: "Read", tool_input: { file_path: "README.md" } }],
       ["Notification", { message: "waiting" }],
       ["Stop", {}],
       ["SessionEnd", {}],

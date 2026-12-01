@@ -6,8 +6,8 @@ lead never gets, Stop hook delivers queued messages), §1.12 (structured message
 one ACL table, plain-sentence errors); ADR 0007, ADR 0008. Phase plan: docs/plans/phase-1.md P1-03.
 Goal: every §1.8 tool has its ACL row; the Phase 1 tools work end to end; identity can never be borrowed.
 Branch: `feat/p1-team-mcp`
-Status: In review (autonomous mode)
-Stopped at / next step: PR, independent review, CI; then P1-04.
+Status: Done (merged, PR #19; 4-OS CI green)
+Stopped at / next step: merged; P1-04 next.
 
 ## Design
 

@@ -11,6 +11,7 @@ import {
 import { currentTask, HOOK_MOVABLE, identifyAgent, type AgentCaller } from "../agents/identify.js";
 import { bearerToken } from "../http/auth.js";
 import type { ProjectRegistry } from "../projects/registry.js";
+import { decidePreToolUse, type GuardEnv } from "./pretooluse.js";
 import { HookPayloadSchema, type HookPayload } from "./schemas.js";
 import { toolTarget } from "./target.js";
 
@@ -81,11 +82,15 @@ const eventsFor = (hook: HookName, caller: AgentCaller, payload: HookPayload): H
 };
 
 /** `POST /hooks/:agentId/:event` (§2.3): identity from the agent's token, never from the URL. */
-export const registerHookRoutes = (app: FastifyInstance, registry: ProjectRegistry): void => {
+export const registerHookRoutes = (
+  app: FastifyInstance,
+  registry: ProjectRegistry,
+  guard: Omit<GuardEnv, "registry">,
+): void => {
   app.post<{ Params: { agentId: string; event: string } }>(
     "/hooks/:agentId/:event",
     { config: { auth: "agent" } },
-    (request, reply) => {
+    async (request, reply) => {
       const caller = identifyAgent(registry, bearerToken(request));
       if (caller === undefined)
         throw new HqError("UNAUTHORIZED", "Missing, unknown or stopped agent token");
@@ -127,9 +132,17 @@ export const registerHookRoutes = (app: FastifyInstance, registry: ProjectRegist
           return reply.send({ decision: "block", reason: formatForAgent(queued) });
         }
       }
+      // §1.8: every tool call is checked before it runs; a refusal goes back in the CLI's format.
+      if (hook === "PreToolUse") {
+        const { body, events } = await decidePreToolUse(caller, parsed.data, {
+          ...guard,
+          registry,
+        });
+        if (events.length > 0) caller.runtime.store.appendMany(events, { actor: caller.agent.id });
+        return reply.send(body);
+      }
       const events = eventsFor(hook, caller, parsed.data);
       if (events.length > 0) caller.runtime.store.appendMany(events, { actor: caller.agent.id });
-      // PreToolUse: no decision means "allow" (enforcement arrives with P1-04).
       return reply.send({});
     },
   );
