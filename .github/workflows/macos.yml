@@ -9,6 +9,11 @@ on:
 permissions:
   contents: read
 
+# A second click while a run is going cancels the first instead of paying for both.
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     name: test (macos-latest)

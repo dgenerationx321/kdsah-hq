@@ -14,7 +14,7 @@ Date: 2026-12-01 · Status: Accepted (decided by the user) · Phase plan: docs/p
 
 ## Decision
 
-1. Pull requests run CI on Ubuntu (with real tmux), Windows (real keychain, node-pty) and bare Linux.
+1. Pull requests run CI on Ubuntu (with real tmux for the session-host tests), Windows (real keychain, node-pty) and bare Linux.
    These three are the merge condition.
 2. macOS runs in its own workflow (`macos`, manual trigger) with real tmux and the real keychain. It
    is run at every phase gate and before every release; a red macOS run blocks the gate or release,
@@ -31,4 +31,4 @@ Date: 2026-12-01 · Status: Accepted (decided by the user) · Phase plan: docs/p
 
 ## Spec sections changed
 
-None (§1.19 already requires three-OS testing per release; this changes only the per-PR CI).
+§1.19 (CI matrix: macOS on demand; the three-OS rule for releases is unchanged).

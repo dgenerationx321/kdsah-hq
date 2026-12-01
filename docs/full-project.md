@@ -799,7 +799,7 @@ KDSah-HQ ships as a free npm package under Apache-2.0 with a separate trademark 
 **Release process**
 
 - Changesets for semantic versioning and changelog.
-- CI matrix: macOS, Ubuntu, Windows; plus a bare Linux job with no compilers to prove native modules (`node-pty`, SQLite driver) install from prebuilt binaries.
+- CI matrix: every PR runs Ubuntu, Windows and a bare Linux job with no compilers (proving native modules — `node-pty`, SQLite driver — install from prebuilt binaries); macOS runs on demand at every phase gate and before every release (ADR 0013).
 - Benchmark suite (sample PRDs) run before each minor release; results published.
 - npm publish with provenance from CI only.
 - Config and DB schema versioned; migrations tested on upgrade from the previous two minors.

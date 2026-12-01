@@ -256,6 +256,7 @@ CLAUDE.md autonomous loop (PR → independent review → 4-OS CI green → merge
 - Scenarios P1-I1…I4 (section 1) with the fake agent extended to emit `PreToolUse` with real tool
   inputs and to attempt the forbidden actions; Lite proxy and git hooks are real.
 - `docs/runbooks/phase-1-gate.md` + a script for the 8 real runs; the run itself waits for the user.
+- Gate checklist includes a green run of the manual `macos` workflow (ADR 0013).
 
 ---
 
