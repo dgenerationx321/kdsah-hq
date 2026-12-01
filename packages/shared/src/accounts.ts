@@ -1,0 +1,76 @@
+import { z } from "zod";
+import { AccountProviderSchema, type AccountProvider } from "./events/access.js";
+
+/** How an account authenticates (§1.5 `accounts.kind`). */
+export const AccountKindSchema = z.enum(["subscription", "api_key", "oauth", "pat", "bot_token"]);
+export type AccountKind = z.infer<typeof AccountKindSchema>;
+
+/** Which kinds each provider supports (§1.6 accounts and auth, §1.11 credentials, §1.18). */
+export const ACCOUNT_KINDS: Readonly<Record<AccountProvider, readonly AccountKind[]>> = {
+  anthropic: ["subscription", "api_key"],
+  openai: ["oauth", "api_key"],
+  github: ["pat"],
+  gitlab: ["pat"],
+  telegram: ["bot_token"],
+};
+
+/** Kinds where the CLI holds the login itself, so HQ stores no secret (§1.6 sign-in queue). */
+export const SECRETLESS_KINDS: readonly AccountKind[] = ["subscription", "oauth"];
+
+/**
+ * `POST /api/accounts` body (§2.3). The secret goes straight to the SecretStore and is never stored,
+ * logged or returned; only its reference is kept in global.db (§1.5).
+ */
+export const ConnectAccountSchema = z
+  .strictObject({
+    provider: AccountProviderSchema,
+    kind: AccountKindSchema,
+    label: z
+      .string()
+      .min(1, { error: "must not be empty" })
+      .max(60, { error: "must be at most 60 characters" }),
+    secret: z.string().min(1).max(10_000).optional(),
+    /** GitLab only: a self-hosted instance's base URL (§1.11). */
+    baseUrl: z.url({ protocol: /^https$/, error: "must be an https:// URL" }).optional(),
+  })
+  .superRefine((body, ctx) => {
+    const kinds = ACCOUNT_KINDS[body.provider];
+    if (!kinds.includes(body.kind)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["kind"],
+        message: `must be one of ${kinds.join(", ")} for ${body.provider}`,
+      });
+    }
+    const secretless = SECRETLESS_KINDS.includes(body.kind);
+    if (secretless && body.secret !== undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["secret"],
+        message: `must be absent for ${body.kind}: the CLI keeps that login itself`,
+      });
+    }
+    if (!secretless && body.secret === undefined) {
+      ctx.addIssue({ code: "custom", path: ["secret"], message: `is required for ${body.kind}` });
+    }
+    if (body.baseUrl !== undefined && body.provider !== "gitlab") {
+      ctx.addIssue({
+        code: "custom",
+        path: ["baseUrl"],
+        message: "is only for self-hosted GitLab",
+      });
+    }
+  });
+export type ConnectAccount = z.infer<typeof ConnectAccountSchema>;
+
+/** An account as the API returns it: never the secret, only whether one is stored. */
+export const AccountSummarySchema = z.strictObject({
+  id: z.string().min(1),
+  provider: AccountProviderSchema,
+  kind: AccountKindSchema,
+  label: z.string(),
+  hasSecret: z.boolean(),
+  baseUrl: z.string().optional(),
+  createdAt: z.string(),
+});
+export type AccountSummary = z.infer<typeof AccountSummarySchema>;

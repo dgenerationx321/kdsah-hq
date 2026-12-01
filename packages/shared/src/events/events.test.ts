@@ -45,12 +45,20 @@ const SPEC_EVENT_TYPES = [
   "milestone.completed",
 ];
 const ADR_0002_EVENT_TYPES = ["project.paused", "project.resumed"];
+const ADR_0007_EVENT_TYPES = [
+  "access.requested",
+  "access.granted",
+  "access.revoked",
+  "account.signin",
+];
 
 const meta = { at: "2026-11-30T12:00:00.000Z", actor: "hq" as const };
 
 describe("event catalogue", () => {
-  it("has exactly the §1.5 event types plus the ADR 0002 ones", () => {
-    expect([...EVENT_TYPES].sort()).toEqual([...SPEC_EVENT_TYPES, ...ADR_0002_EVENT_TYPES].sort());
+  it("has exactly the §1.5 event types plus the ADR 0002 and ADR 0007 ones", () => {
+    expect([...EVENT_TYPES].sort()).toEqual(
+      [...SPEC_EVENT_TYPES, ...ADR_0002_EVENT_TYPES, ...ADR_0007_EVENT_TYPES].sort(),
+    );
   });
 
   it("has a fixture for every event type", () => {

@@ -1,8 +1,11 @@
 import { z } from "zod";
-import { RelPathSchema, TaskIdSchema } from "./ids.js";
+import { MilestoneIdSchema, RelPathSchema, TaskIdSchema } from "./ids.js";
 import { MessageKindSchema, SizeSchema } from "./states.js";
 
-/** Team MCP tool input schemas, as written in full-project.md §2.4. */
+/**
+ * Team MCP tool input schemas. The first group is written in full-project.md §2.4; the inputs §2.4 does
+ * not spell out (§1.8's other tools) follow at the end (ADR 0007).
+ */
 
 export const createTask = z.object({
   milestoneId: z.string(),
@@ -85,3 +88,53 @@ export const submitGateReport = z.object({
   findings: z.array(FindingSchema),
 });
 export type SubmitGateReportInput = z.infer<typeof submitGateReport>;
+
+/* §1.8 tools whose inputs §2.4 does not define (ADR 0007). */
+
+export const getMyTask = z.object({});
+export type GetMyTaskInput = z.infer<typeof getMyTask>;
+
+export const setMyStatus = z.object({
+  text: z
+    .string()
+    .min(1, { error: "must not be empty" })
+    .max(120, { error: "must be at most 120 characters" }),
+});
+export type SetMyStatusInput = z.infer<typeof setMyStatus>;
+
+export const checkInbox = z.object({
+  limit: z.number().int().min(1).max(50).default(20),
+});
+export type CheckInboxInput = z.infer<typeof checkInbox>;
+
+export const askUser = z.object({
+  question: z
+    .string()
+    .min(10, { error: "must be a full question of at least 10 characters" })
+    .max(2000, { error: "must be at most 2000 characters" }),
+  /** Suggested answers the user can pick; they can always answer in their own words. */
+  options: z
+    .array(z.string().min(1).max(100))
+    .max(6, { error: "must offer at most 6 options" })
+    .default([]),
+  taskId: TaskIdSchema.optional(),
+});
+export type AskUserInput = z.infer<typeof askUser>;
+
+export const readPlan = z.object({
+  milestoneId: MilestoneIdSchema.optional(),
+});
+export type ReadPlanInput = z.infer<typeof readPlan>;
+
+export const listWorkers = z.object({});
+export type ListWorkersInput = z.infer<typeof listWorkers>;
+
+export const setPriority = z.object({
+  /** Ready tasks, highest priority first; the scheduler still does the assigning (§1.8). */
+  taskIds: z
+    .array(TaskIdSchema)
+    .min(1, { error: "must list at least one task" })
+    .max(200)
+    .refine((ids) => new Set(ids).size === ids.length, { error: "must not list a task twice" }),
+});
+export type SetPriorityInput = z.infer<typeof setPriority>;

@@ -1,12 +1,14 @@
 import { z } from "zod";
 import { hqErrorFromZod, HqError } from "../errors.js";
 import { ActorSchema, type Actor, type AgentId, type TaskId } from "../ids.js";
+import { accessEvents } from "./access.js";
 import { opsEvents } from "./ops.js";
 import { prEvents } from "./pr.js";
 import { projectEvents } from "./project.js";
 import { taskEvents } from "./task.js";
 import { teamEvents } from "./team.js";
 
+export * from "./access.js";
 export * from "./common.js";
 export * from "./ops.js";
 export * from "./pr.js";
@@ -21,6 +23,7 @@ export const HqEventSchema = z.discriminatedUnion("type", [
   ...taskEvents,
   ...prEvents,
   ...opsEvents,
+  ...accessEvents,
 ]);
 export type HqEvent = z.infer<typeof HqEventSchema>;
 export type HqEventType = HqEvent["type"];

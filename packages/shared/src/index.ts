@@ -1,5 +1,6 @@
 export const PACKAGE_NAME = "@kdsah-hq/shared";
 
+export * from "./accounts.js";
 export * from "./api.js";
 export * from "./config/daemon-json.js";
 export * from "./config/network-yaml.js";
