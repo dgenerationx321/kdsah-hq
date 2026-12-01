@@ -5,13 +5,14 @@ import type {
   AgentRow,
   HqProjections,
   MessageRow,
+  MilestoneRow,
   ProjectionSink,
   PullRequestRow,
   TaskRow,
 } from "@kdsah-hq/core";
 import { HqError, SIZE_WEIGHT } from "@kdsah-hq/shared";
 import { withSqliteErrors } from "./errors.js";
-import { actionItems, agents, messages, pullRequests, tasks } from "./schema.js";
+import { actionItems, agents, messages, milestones, pullRequests, tasks } from "./schema.js";
 
 const taskValues = (row: TaskRow): typeof tasks.$inferInsert => ({
   id: row.id,
@@ -63,6 +64,14 @@ const actionValues = (row: ActionRow): typeof actionItems.$inferInsert => ({
   status: row.status,
   resolution: row.resolution ?? null,
   at: row.resolvedAt ?? row.createdAt,
+});
+
+const milestoneValues = (row: MilestoneRow): typeof milestones.$inferInsert => ({
+  id: row.id,
+  title: row.title,
+  position: row.position,
+  status: row.status,
+  acceptance: JSON.stringify(row.acceptance),
 });
 
 const messageValues = (row: MessageRow): typeof messages.$inferInsert => ({
@@ -197,6 +206,26 @@ export const createSqliteProjectionSink = (
         // Last value per id, so a log written before uniqueness was enforced cannot block a rebuild.
         const byId = new Map(rows.map((row) => [row.id, row]));
         for (const row of byId.values()) db.insert(messages).values(messageValues(row)).run();
+      });
+    },
+  },
+  milestones: {
+    write: ({ upserts, deletes }) => {
+      withSqliteErrors("updating the milestones table", () => {
+        for (const row of upserts) {
+          const values = milestoneValues(row);
+          db.insert(milestones)
+            .values(values)
+            .onConflictDoUpdate({ target: milestones.id, set: values })
+            .run();
+        }
+        for (const id of deletes) db.delete(milestones).where(eq(milestones.id, id)).run();
+      });
+    },
+    replaceAll: (rows) => {
+      withSqliteErrors("rewriting the milestones table", () => {
+        db.delete(milestones).run();
+        for (const row of rows) db.insert(milestones).values(milestoneValues(row)).run();
       });
     },
   },

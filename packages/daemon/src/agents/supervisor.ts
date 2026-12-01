@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { eventsForChecks, eventsForGates, planRecovery, reconcilePrs } from "@kdsah-hq/core";
 import {
   HqError,
+  WAKE_NUDGE,
   type ActionRow,
   type Agent,
   type AgentAdapter,
@@ -48,6 +49,11 @@ export interface AgentSupervisor {
   isWired(projectId: string): boolean;
   /** Starts (or restarts) an agent's session with a fresh token and an optional resume prompt. */
   startAgent(projectId: string, agentId: string, prompt?: string): Promise<void>;
+  /**
+   * Wakes an idle agent that has new messages with the one fixed nudge (§1.6); a busy agent gets
+   * them through its Stop hook instead. Never throws; a failure is logged.
+   */
+  wake(projectId: string, agentId: string): void;
   /** One pass: PRs from the provider, then checks and gates for tasks that are due. */
   reconcile(projectId: string): Promise<void>;
   /**
@@ -342,6 +348,20 @@ export const createAgentSupervisor = (deps: {
     isWired: (projectId) => lookup(projectId) !== undefined,
     startAgent: (projectId, agentId, prompt) =>
       queued(projectId, () => startAgentNow(projectId, agentId, prompt)),
+    wake: (projectId, agentId) => {
+      const runtime = lookup(projectId);
+      if (runtime === undefined || stopping) return;
+      const agent = registry.runtime(projectId).engine.state("agents")[agentId];
+      if (agent?.status !== "idle") return;
+      runtime.sessionHost
+        .isAlive(agentId)
+        .then((alive) => {
+          if (alive) runtime.sessionHost.write(agentId, WAKE_NUDGE);
+        })
+        .catch((error: unknown) => {
+          logger.warn({ err: error, projectId, agentId }, "could not wake agent");
+        });
+    },
     reconcile: (projectId) => queued(projectId, () => reconcileNow(projectId)),
     recover: (projectId) => queued(projectId, () => runRecovery(projectId)),
     resolveMerge: (projectId, actionId, decision) =>

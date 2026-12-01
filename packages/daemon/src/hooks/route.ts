@@ -1,4 +1,5 @@
 import type { FastifyInstance } from "fastify";
+import { deliveryEvents, formatForAgent, inboxFor } from "@kdsah-hq/core";
 import {
   HOOK_NAMES,
   HqError,
@@ -12,6 +13,9 @@ import { bearerToken } from "../http/auth.js";
 import type { ProjectRegistry } from "../projects/registry.js";
 import { HookPayloadSchema, type HookPayload } from "./schemas.js";
 import { toolTarget } from "./target.js";
+
+/** At most this many messages are handed over in one Stop hook; the rest come with the next stop. */
+const STOP_HOOK_MESSAGES = 20;
 
 const isHookName = (value: string): value is HookName =>
   (HOOK_NAMES as readonly string[]).includes(value);
@@ -116,9 +120,26 @@ export const registerHookRoutes = (app: FastifyInstance, registry: ProjectRegist
       }
       if (!parsed.success)
         throw hqErrorFromZod("VALIDATION_FAILED", `${hook} payload is not valid`, parsed.error);
+      // §1.6: a busy agent receives its queued messages through its Stop hook. Instead of going idle
+      // it is told to continue with them (P1-04 renders this decision in each CLI's own format).
+      if (hook === "Stop") {
+        const { agent, runtime } = caller;
+        const queued = inboxFor(
+          runtime.engine.state("messages"),
+          agent.id,
+          agent.role === "lead",
+          STOP_HOOK_MESSAGES,
+        );
+        if (queued.length > 0) {
+          runtime.store.appendMany(deliveryEvents(queued, agent.id, "stop_hook"), {
+            actor: agent.id,
+          });
+          return reply.send({ decision: "block", reason: formatForAgent(queued) });
+        }
+      }
       const events = eventsFor(hook, caller, parsed.data);
       if (events.length > 0) caller.runtime.store.appendMany(events, { actor: caller.agent.id });
-      // PreToolUse: no decision means "allow" (enforcement arrives in Phase 1).
+      // PreToolUse: no decision means "allow" (enforcement arrives with P1-04).
       return reply.send({});
     },
   );

@@ -143,3 +143,9 @@ export const setPriority = z.object({
     .refine((ids) => new Set(ids).size === ids.length, { error: "must not list a task twice" }),
 });
 export type SetPriorityInput = z.infer<typeof setPriority>;
+
+/**
+ * The only text HQ ever types into an agent's terminal (§1.6): full messages are never typed; an idle
+ * agent gets this nudge and reads its messages with `check_inbox`.
+ */
+export const WAKE_NUDGE = "You have new messages — call check_inbox";

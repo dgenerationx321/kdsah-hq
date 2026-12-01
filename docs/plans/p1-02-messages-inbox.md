@@ -6,8 +6,8 @@ Spec: full-project.md §1.5 (`messages`), §1.6 (waking an idle agent: queued me
 Goal: pure, replayable state for messages and for access requests/grants, so the Team MCP tools (P1-03)
 and the network layer (P1-10) only add behaviour on top.
 Branch: `feat/p1-messages-inbox`
-Status: In review (autonomous mode), review fixes in
-Stopped at / next step: PR, independent review, CI; then P1-03.
+Status: Done (merged, PR #18; 4-OS CI green)
+Stopped at / next step: merged; P1-03 next.
 
 ## Design
 

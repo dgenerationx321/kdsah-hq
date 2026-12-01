@@ -44,7 +44,10 @@ export const buildServer = async (deps: ServerDeps): Promise<FastifyInstance> =>
   registerDaemonRoutes(app, deps.onShutdown);
   registerSetupRoutes(app, deps.checkEnv);
   registerHookRoutes(app, deps.registry);
-  registerMcpRoutes(app, deps.registry);
+  const supervisor = deps.supervisor;
+  registerMcpRoutes(app, deps.registry, (projectId, agentId) => {
+    supervisor?.wake(projectId, agentId);
+  });
   registerActionRoutes(app, deps.registry, deps.supervisor);
   await registerWsHub(app, deps.registry, deps.ws);
   return app;

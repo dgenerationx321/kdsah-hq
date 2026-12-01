@@ -4,20 +4,28 @@ import { HqError } from "@kdsah-hq/shared";
 import { identifyAgent } from "../agents/identify.js";
 import { bearerToken } from "../http/auth.js";
 import type { ProjectRegistry } from "../projects/registry.js";
-import { buildTeamMcpServer } from "./tools.js";
+import { buildTeamMcpServer } from "./tools/index.js";
 
 /**
  * `POST /mcp` (§2.3): the Team MCP server over Streamable HTTP, stateless. Each request is
  * authenticated by the agent's own token and served by a fresh server bound to that agent, so there
  * is no session another agent could reuse.
  */
-export const registerMcpRoutes = (app: FastifyInstance, registry: ProjectRegistry): void => {
+export const registerMcpRoutes = (
+  app: FastifyInstance,
+  registry: ProjectRegistry,
+  /** Wakes an idle agent with new messages (the supervisor's `wake`); absent when no agents run here. */
+  wake?: (projectId: string, agentId: string) => void,
+): void => {
   app.post("/mcp", { config: { auth: "agent" } }, async (request, reply) => {
     const caller = identifyAgent(registry, bearerToken(request));
     if (caller === undefined)
       throw new HqError("UNAUTHORIZED", "Missing, unknown or stopped agent token");
 
-    const server = buildTeamMcpServer(caller);
+    const server = buildTeamMcpServer({
+      caller,
+      wake: (agentId) => wake?.(caller.projectId, agentId),
+    });
     // No sessionIdGenerator: stateless mode.
     const transport = new StreamableHTTPServerTransport({ enableJsonResponse: true });
     // Until hijack, Fastify can still answer an error; after it, we must answer ourselves.

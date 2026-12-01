@@ -45,6 +45,16 @@ export const ResolveActionBodySchema = z.strictObject({
 });
 export type ResolveActionBody = z.infer<typeof ResolveActionBodySchema>;
 
+/** The payload of `decision: answer` for an `ask_user` question (§1.8). */
+export const AnswerPayloadSchema = z.strictObject({
+  text: z
+    .string()
+    .trim()
+    .min(1, { error: "must not be empty" })
+    .max(4000, { error: "must be at most 4000 characters" }),
+});
+export type AnswerPayload = z.infer<typeof AnswerPayloadSchema>;
+
 /** Every error response: what went wrong and how to fix it (§2.8). */
 export const ErrorBodySchema = z.strictObject({
   code: z.enum(HQ_ERROR_CODES),

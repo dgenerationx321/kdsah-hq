@@ -11,3 +11,4 @@ export * from "./projections/index.js";
 export { eventsForChecks, eventsForGates } from "./flow/gate-flow.js";
 export { reconcilePrs, taskIdFromTitle, type ReconcileState } from "./flow/reconcile-prs.js";
 export { planRecovery, resumePrompt, type RecoveryAction } from "./recovery/plan.js";
+export { deliveryEvents, formatForAgent, inboxFor } from "./messaging/inbox.js";

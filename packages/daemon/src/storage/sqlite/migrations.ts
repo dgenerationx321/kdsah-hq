@@ -68,4 +68,16 @@ CREATE TABLE snapshots (
 CREATE TABLE schema_version (version INTEGER NOT NULL);
 `;
 
-export const PROJECT_DB_MIGRATIONS: readonly Migration[] = [{ version: 1, sql: v1 }];
+/**
+ * Migration 2 (ADR 0008): delivered messages live only in the messages table, so thread history and
+ * inbox reads query it; these indexes keep those reads off a full scan.
+ */
+const v2 = `
+CREATE INDEX idx_messages_thread ON messages(thread_id, at);
+CREATE INDEX idx_messages_inbox ON messages(to_id, delivered_at);
+`;
+
+export const PROJECT_DB_MIGRATIONS: readonly Migration[] = [
+  { version: 1, sql: v1 },
+  { version: 2, sql: v2 },
+];

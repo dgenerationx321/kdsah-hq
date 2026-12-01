@@ -6,6 +6,7 @@ import {
   type GrantsState,
 } from "./access.js";
 import { messagesProjection, type MessagesState } from "./messages.js";
+import { milestonesProjection } from "./milestones.js";
 import { stored } from "./test-helpers.js";
 
 const sent = (overrides: Record<string, unknown> = {}): MessagesState =>
@@ -171,6 +172,26 @@ describe("grants projection", () => {
     );
     expect(() =>
       grantsProjection.apply({}, stored("access.revoked", { grantId: "grant_none1" })),
+    ).toThrow(/does not exist/);
+  });
+});
+
+describe("milestones projection", () => {
+  it("adds the plan's milestones, completes each once, and refuses duplicates", () => {
+    let s = milestonesProjection.apply({}, stored("plan.created"));
+    expect(s.M1).toMatchObject({
+      status: "open",
+      title: "Walking skeleton",
+      acceptance: ["App boots"],
+    });
+    expect(() => milestonesProjection.apply(s, stored("plan.created"))).toThrow(/already exists/);
+    s = milestonesProjection.apply(s, stored("milestone.completed"));
+    expect(s.M1?.status).toBe("completed");
+    expect(() => milestonesProjection.apply(s, stored("milestone.completed"))).toThrow(
+      /already completed/,
+    );
+    expect(() =>
+      milestonesProjection.apply({}, stored("milestone.completed", { milestoneId: "M7" })),
     ).toThrow(/does not exist/);
   });
 });

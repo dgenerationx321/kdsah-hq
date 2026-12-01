@@ -8,6 +8,7 @@ import { actionsProjection, type ActionsState } from "./actions.js";
 import { agentsProjection, type AgentsState } from "./agents.js";
 import { settledWhen, type ProjectionRegistration } from "./engine.js";
 import { messagesProjection, type MessageRow, type MessagesState } from "./messages.js";
+import { milestonesProjection, type MilestonesState } from "./milestones.js";
 import { pullRequestsProjection, type PullRequestsState } from "./pull-requests.js";
 import { tasksProjection, type TasksState } from "./tasks.js";
 
@@ -17,6 +18,7 @@ export * from "./agents.js";
 export * from "./engine.js";
 export * from "./machines.js";
 export * from "./messages.js";
+export * from "./milestones.js";
 export * from "./pull-requests.js";
 export * from "./tasks.js";
 
@@ -32,6 +34,7 @@ export const HQ_PROJECTIONS: {
   messages: ProjectionRegistration<MessagesState>;
   accessRequests: ProjectionRegistration<AccessRequestsState>;
   grants: ProjectionRegistration<GrantsState>;
+  milestones: ProjectionRegistration<MilestonesState>;
 } = {
   tasks: { projection: tasksProjection, initial: {}, version: 1 },
   agents: { projection: agentsProjection, initial: {}, version: 1 },
@@ -50,6 +53,7 @@ export const HQ_PROJECTIONS: {
   },
   accessRequests: { projection: accessRequestsProjection, initial: {}, version: 1 },
   grants: { projection: grantsProjection, initial: {}, version: 1 },
+  milestones: { projection: milestonesProjection, initial: {}, version: 1 },
 };
 
 export type HqProjections = typeof HQ_PROJECTIONS;
