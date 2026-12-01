@@ -72,6 +72,9 @@ export const registerProjectRoutes = (app: FastifyInstance, registry: ProjectReg
       agents,
       pullRequests: { ...runtime.engine.state("pullRequests") },
       actions: { ...runtime.engine.state("actions") },
+      messages: { ...runtime.engine.state("messages") },
+      accessRequests: { ...runtime.engine.state("accessRequests") },
+      grants: { ...runtime.engine.state("grants") },
     };
     return reply.send(body);
   });

@@ -3,9 +3,9 @@ import { afterAll, afterEach, describe, expect, it } from "vitest";
 import {
   createEventStore,
   createProjectionEngine,
-  PHASE0_PROJECTIONS,
+  HQ_PROJECTIONS,
   replayFromZero,
-  type Phase0Projections,
+  type HqProjections,
 } from "@kdsah-hq/core";
 import { HqError, parseEvent, type HqEvent } from "@kdsah-hq/shared";
 import { EVENT_FIXTURES } from "@kdsah-hq/shared/testing";
@@ -26,7 +26,7 @@ const clock = { now: () => new Date("2026-11-30T12:00:00.000Z") };
 const ev = (type: keyof typeof EVENT_FIXTURES, overrides: Record<string, unknown> = {}): HqEvent =>
   parseEvent({ ...EVENT_FIXTURES[type], ...overrides });
 
-const start = (name: string, registrations: Phase0Projections = PHASE0_PROJECTIONS) => {
+const start = (name: string, registrations: HqProjections = HQ_PROJECTIONS) => {
   const db = openProjectDb(join(temp.dir, name));
   opened.push(db);
   const engine = createProjectionEngine({
@@ -79,6 +79,24 @@ describe("SQLite projection tables", () => {
     ]);
   });
 
+  it("write messages through to the messages table, and keep access state in memory", () => {
+    const { db, engine, store } = start("messages.db");
+    store.appendMany(
+      [ev("message.sent", { toId: "meera" }), ev("access.requested"), ev("access.granted")],
+      { actor: "hq" },
+    );
+    const messageId = String(EVENT_FIXTURES["message.sent"].messageId);
+    expect(rows(db, "messages")).toEqual([
+      expect.objectContaining({ id: messageId, to_id: "meera", delivered_at: null }),
+    ]);
+    store.append(ev("message.delivered", { messageId, agentId: "meera" }), { actor: "hq" });
+    expect(rows(db, "messages")).toEqual([
+      expect.objectContaining({ id: messageId, delivered_at: "2026-11-30T12:00:00.000Z" }),
+    ]);
+    expect(engine.state("accessRequests").req_domain1?.status).toBe("granted");
+    expect(engine.state("grants").grant_dom1?.status).toBe("active");
+  });
+
   it("are untouched by an illegal event, which is not stored either", () => {
     const { db, store } = start("illegal.db");
     store.appendMany(happyPath, { actor: "hq" });
@@ -98,18 +116,18 @@ describe("SQLite projection tables", () => {
     opened.splice(opened.indexOf(first.db), 1);
 
     const second = start("reopen.db");
-    const replayed = replayFromZero(PHASE0_PROJECTIONS, second.store.since(0));
+    const replayed = replayFromZero(HQ_PROJECTIONS, second.store.since(0));
     expect(second.engine.state("tasks")).toEqual(before);
     expect(second.engine.state("tasks")).toEqual(replayed.tasks);
     expect(second.engine.state("agents")).toEqual(replayed.agents);
   });
 
-  const snapshotEvery = (every: number, version = 1): Phase0Projections => ({
-    ...PHASE0_PROJECTIONS,
+  const snapshotEvery = (every: number, version = 1): HqProjections => ({
+    ...HQ_PROJECTIONS,
     tasks: {
-      ...PHASE0_PROJECTIONS.tasks,
+      ...HQ_PROJECTIONS.tasks,
       version,
-      projection: { ...PHASE0_PROJECTIONS.tasks.projection, snapshotEvery: every },
+      projection: { ...HQ_PROJECTIONS.tasks.projection, snapshotEvery: every },
     },
   });
 
@@ -135,7 +153,7 @@ describe("SQLite projection tables", () => {
 
     const second = start("damaged.db", snapshotEvery(1));
     expect(second.engine.state("tasks")).toEqual(
-      replayFromZero(PHASE0_PROJECTIONS, second.store.since(0)).tasks,
+      replayFromZero(HQ_PROJECTIONS, second.store.since(0)).tasks,
     );
   });
 

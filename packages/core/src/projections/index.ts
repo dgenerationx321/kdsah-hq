@@ -1,48 +1,58 @@
+import {
+  accessRequestsProjection,
+  grantsProjection,
+  type AccessRequestsState,
+  type GrantsState,
+} from "./access.js";
 import { actionsProjection, type ActionsState } from "./actions.js";
 import { agentsProjection, type AgentsState } from "./agents.js";
 import type { ProjectionRegistration } from "./engine.js";
+import { messagesProjection, type MessagesState } from "./messages.js";
 import { pullRequestsProjection, type PullRequestsState } from "./pull-requests.js";
 import { tasksProjection, type TasksState } from "./tasks.js";
 
+export * from "./access.js";
 export * from "./actions.js";
 export * from "./agents.js";
 export * from "./engine.js";
 export * from "./machines.js";
+export * from "./messages.js";
 export * from "./pull-requests.js";
 export * from "./tasks.js";
 
-/** The projections Phase 0 runs. Bump a `version` whenever that projection's row shape changes. */
-export const PHASE0_PROJECTIONS: {
+/**
+ * Every projection HQ runs. Bump a projection's `version` whenever its row shape changes, so an old
+ * snapshot is ignored and the projection is replayed from the log.
+ */
+export const HQ_PROJECTIONS: {
   tasks: ProjectionRegistration<TasksState>;
   agents: ProjectionRegistration<AgentsState>;
   pullRequests: ProjectionRegistration<PullRequestsState>;
   actions: ProjectionRegistration<ActionsState>;
+  messages: ProjectionRegistration<MessagesState>;
+  accessRequests: ProjectionRegistration<AccessRequestsState>;
+  grants: ProjectionRegistration<GrantsState>;
 } = {
   tasks: { projection: tasksProjection, initial: {}, version: 1 },
   agents: { projection: agentsProjection, initial: {}, version: 1 },
   // v2: rows carry checkedSha.
   pullRequests: { projection: pullRequestsProjection, initial: {}, version: 2 },
   actions: { projection: actionsProjection, initial: {}, version: 1 },
+  messages: { projection: messagesProjection, initial: {}, version: 1 },
+  accessRequests: { projection: accessRequestsProjection, initial: {}, version: 1 },
+  grants: { projection: grantsProjection, initial: {}, version: 1 },
 };
 
-export type Phase0Projections = typeof PHASE0_PROJECTIONS;
+export type HqProjections = typeof HQ_PROJECTIONS;
 
 /**
  * The same projections with another snapshot interval (tests use a small one so snapshots are really
  * written and loaded; production keeps each projection's own interval).
  */
-export const withSnapshotEvery = (every: number): Phase0Projections => ({
-  tasks: { ...PHASE0_PROJECTIONS.tasks, projection: { ...tasksProjection, snapshotEvery: every } },
-  agents: {
-    ...PHASE0_PROJECTIONS.agents,
-    projection: { ...agentsProjection, snapshotEvery: every },
-  },
-  pullRequests: {
-    ...PHASE0_PROJECTIONS.pullRequests,
-    projection: { ...pullRequestsProjection, snapshotEvery: every },
-  },
-  actions: {
-    ...PHASE0_PROJECTIONS.actions,
-    projection: { ...actionsProjection, snapshotEvery: every },
-  },
-});
+export const withSnapshotEvery = (every: number): HqProjections => {
+  const entries = Object.entries(HQ_PROJECTIONS).map(([name, registration]) => [
+    name,
+    { ...registration, projection: { ...registration.projection, snapshotEvery: every } },
+  ]);
+  return Object.fromEntries(entries) as HqProjections;
+};

@@ -1,9 +1,11 @@
+import type { AccessKind, AccessScope } from "./events/access.js";
 import type { ActionKind } from "./events/ops.js";
 import type { AgentId, MilestoneId, TaskId } from "./ids.js";
 import type {
   AgentCli,
   AgentStateReason,
   AgentStatus,
+  MessageKind,
   ModelTier,
   PrState,
   RoleId,
@@ -99,3 +101,56 @@ export interface ActionRow {
 }
 
 export type ActionsState = Readonly<Record<string, ActionRow>>;
+
+/** One message (§1.5 `messages`, §1.12 structured messages): queued until delivered once. */
+export interface MessageRow {
+  id: string;
+  threadId: string;
+  /** An agent id, `lead`, `user` or `hq`. */
+  fromId: string;
+  toId: string;
+  kind: MessageKind;
+  body: string;
+  at: string;
+  deliveredAt?: string;
+  /** The agent that received it (for `lead`, the lead's agent id). */
+  deliveredTo?: AgentId;
+  deliveredVia?: "check_inbox" | "stop_hook";
+}
+
+export type MessagesState = Readonly<Record<string, MessageRow>>;
+
+/** A `request_access` call (§1.7, ADR 0007) and what the user decided. */
+export interface AccessRequestRow {
+  id: string;
+  actionId: string;
+  agentId: AgentId;
+  taskId?: TaskId;
+  kind: AccessKind;
+  value: string;
+  reason: string;
+  status: "pending" | "granted" | "denied";
+  grantId?: string;
+  requestedAt: string;
+  decidedAt?: string;
+}
+
+export type AccessRequestsState = Readonly<Record<string, AccessRequestRow>>;
+
+/** A grant (§1.7): active until revoked; one-hour grants are revoked by the expiry sweeper. */
+export interface GrantRow {
+  id: string;
+  requestId?: string;
+  kind: AccessKind;
+  value: string;
+  scope: AccessScope;
+  /** Absent only for project-wide grants. */
+  agentId?: AgentId;
+  expiresAt?: string;
+  status: "active" | "revoked";
+  revokedReason?: "expired" | "user";
+  grantedAt: string;
+  revokedAt?: string;
+}
+
+export type GrantsState = Readonly<Record<string, GrantRow>>;

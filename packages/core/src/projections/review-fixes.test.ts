@@ -2,7 +2,7 @@ import { createMemoryStorage } from "../testing/memory-storage.js";
 import { describe, expect, it } from "vitest";
 import { agentsProjection } from "./agents.js";
 import { createProjectionEngine } from "./engine.js";
-import { PHASE0_PROJECTIONS } from "./index.js";
+import { HQ_PROJECTIONS } from "./index.js";
 import { pullRequestsProjection } from "./pull-requests.js";
 import { tasksProjection, type TasksState } from "./tasks.js";
 import { stored } from "./test-helpers.js";
@@ -115,7 +115,7 @@ describe("agent session id", () => {
 describe("engine robustness", () => {
   it("falls back to a full replay when a snapshot is damaged", () => {
     const storage = createMemoryStorage();
-    const first = createProjectionEngine({ storage, registrations: PHASE0_PROJECTIONS });
+    const first = createProjectionEngine({ storage, registrations: HQ_PROJECTIONS });
     first.rebuild();
     storage.putSnapshot({
       projection: "tasks",
@@ -124,7 +124,7 @@ describe("engine robustness", () => {
       state: "{trunc",
       at: "2026-11-30T12:00:00.000Z",
     });
-    const engine = createProjectionEngine({ storage, registrations: PHASE0_PROJECTIONS });
+    const engine = createProjectionEngine({ storage, registrations: HQ_PROJECTIONS });
     expect(() => {
       engine.rebuild();
     }).not.toThrow();
