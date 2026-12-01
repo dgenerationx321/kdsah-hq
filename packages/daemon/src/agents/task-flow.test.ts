@@ -1,4 +1,5 @@
 import { createServer } from "node:net";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -396,7 +397,10 @@ describe("review of PR #13", () => {
     // Stop polling so HQ keeps the checked head, then push and let the provider see the new head.
     await s.daemon.supervisor?.stop();
     const workspace = join(s.home.agentsDir(s.projectId), "meera");
-    await commitFile(workspace, "src/unchecked.txt", "never checked\n");
+    // As the agent would: with the workspace's own identity (its hooks refuse any other author).
+    writeFileSync(join(workspace, "src", "unchecked.txt"), "never checked\n");
+    await runGit(["add", "src/unchecked.txt"], { cwd: workspace });
+    await runGit(["commit", "--quiet", "-m", "Unchecked change"], { cwd: workspace });
     await runGit(["push", "--quiet", "origin", BRANCH], { cwd: workspace });
     await createLocalBareGitProvider({ bare: s.bare }).listPullRequests();
     const runtime = s.daemon.registry.runtime(s.projectId);

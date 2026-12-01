@@ -13,6 +13,8 @@ const SEED_BYTES = 256 * 1024;
 
 interface Mirror {
   agentId: string;
+  /** Set on dispose: late output or a late seed must not touch a disposed terminal. */
+  state: { disposed: boolean };
   host: SessionHost;
   term: InstanceType<typeof Terminal>;
   serializer: SerializeAddon;
@@ -77,6 +79,7 @@ export const createTerminalMirrors = (logger?: Logger): TerminalMirrors => {
   const dispose = (key: string): void => {
     const mirror = mirrors.get(key);
     if (mirror === undefined) return;
+    mirror.state.disposed = true;
     mirror.stopFeed();
     mirror.term.dispose();
     mirrors.delete(key);
@@ -101,7 +104,9 @@ export const createTerminalMirrors = (logger?: Logger): TerminalMirrors => {
     // (taken in a write callback too) and its live chunks never overlap or leave a gap.
     const queued: string[] = [];
     let seeded = false;
+    const state = { disposed: false };
     const stopFeed = host.onOutput(agentId, (chunk) => {
+      if (state.disposed) return;
       if (!seeded) {
         queued.push(chunk);
         return;
@@ -117,13 +122,14 @@ export const createTerminalMirrors = (logger?: Logger): TerminalMirrors => {
         return "";
       })
       .then((seed) => {
+        if (state.disposed) return;
         // Synchronously: no chunk can slip in between taking the queue and writing it.
         const data = seed + queued.join("");
         queued.length = 0;
         seeded = true;
         return write(term, data);
       });
-    const mirror: Mirror = { agentId, host, term, serializer, stopFeed, listeners, ready };
+    const mirror: Mirror = { agentId, state, host, term, serializer, stopFeed, listeners, ready };
     mirrors.set(key, mirror);
     return mirror;
   };

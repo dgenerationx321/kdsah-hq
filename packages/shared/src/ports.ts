@@ -207,6 +207,11 @@ export interface Logger {
 export interface AgentAdapter {
   /** Real CLIs, plus "fake" for scenario tests only (ADR 0001). */
   id: AgentCli | "fake";
+  /**
+   * Workspace-relative files the adapter generates; listed in `.git/info/exclude` (§2.6). The adapter
+   * also makes its CLI read HQ's role file, `.kdsah-hq-role.md` (ADR 0014).
+   */
+  readonly generatedFiles: readonly string[];
   launchCommand(agent: Agent): string[];
   writeConfig(agent: Agent, workspace: string): Promise<void>;
   parseUsage(transcriptPath: string, sinceOffset: number): Usage[];
