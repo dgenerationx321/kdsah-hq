@@ -116,6 +116,8 @@ export interface MessageRow {
   /** The agent that received it (for `lead`, the lead's agent id). */
   deliveredTo?: AgentId;
   deliveredVia?: "check_inbox" | "stop_hook";
+  /** The id of the `message.sent` event: the order messages were sent in, even within a millisecond. */
+  seq: number;
 }
 
 export type MessagesState = Readonly<Record<string, MessageRow>>;
@@ -154,3 +156,15 @@ export interface GrantRow {
 }
 
 export type GrantsState = Readonly<Record<string, GrantRow>>;
+
+/** A milestone (§1.5 `milestones`, §1.9): created with the plan, completed once. */
+export interface MilestoneRow {
+  id: MilestoneId;
+  title: string;
+  position: number;
+  acceptance: string[];
+  status: "open" | "completed";
+  completedAt?: string;
+}
+
+export type MilestonesState = Readonly<Record<string, MilestoneRow>>;

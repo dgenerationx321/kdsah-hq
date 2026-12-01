@@ -12,3 +12,7 @@ export const safeEqual = (a: string, b: string): boolean => {
   const right = Buffer.from(b, "utf8");
   return left.length === right.length && timingSafeEqual(left, right);
 };
+
+/** A short random id for events (`msg_…`, `thr_…`, `act_…`, `req_…`); fits `OpaqueIdSchema`. */
+export const newOpaqueId = (prefix: string): string =>
+  `${prefix}_${randomBytes(9).toString("base64url")}`;

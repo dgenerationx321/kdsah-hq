@@ -2,19 +2,15 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import {
-  parseEvent,
-  type HqEvent,
-  type RegisterProjectResult,
-  type RoleId,
-} from "@kdsah-hq/shared";
+import { parseEvent, type HqEvent } from "@kdsah-hq/shared";
 import { EVENT_FIXTURES } from "@kdsah-hq/shared/testing";
 import { mintAgentToken } from "../agents/tokens.js";
 import type { RunningDaemon } from "../lifecycle/daemon.js";
+import { createAgentWorld } from "../testing/agent-world.js";
 import { createHarness } from "../testing/harness.js";
 import { toolTarget } from "../hooks/target.js";
 import { TOOL_ACL } from "./acl.js";
-import { REGISTERED_TOOLS } from "./tools.js";
+import { REGISTERED_TOOLS } from "./tools/index.js";
 
 let h = createHarness();
 afterEach(async () => {
@@ -25,28 +21,8 @@ afterEach(async () => {
 const ev = (type: keyof typeof EVENT_FIXTURES, overrides: Record<string, unknown> = {}): HqEvent =>
   parseEvent({ ...EVENT_FIXTURES[type], ...overrides });
 
-/** A daemon with one project, agents hired with known tokens, and task M1-T01 assigned to meera. */
-const setup = async () => {
-  const daemon = await h.daemon(h.home());
-  const { project } = (await (
-    await h.api(daemon, "/api/projects", { body: { path: await h.repo("app") } })
-  ).json()) as RegisterProjectResult;
-  const runtime = daemon.registry.runtime(project.id);
-  const hire = (agentId: string, role: RoleId) => {
-    const { token, tokenHash } = mintAgentToken();
-    runtime.store.append(ev("agent.hired", { agentId, name: agentId, role, tokenHash }), {
-      actor: "hq",
-    });
-    return token;
-  };
-  const tokens = {
-    meera: hire("meera", "frontend-dev"),
-    ravi: hire("ravi", "backend-dev"),
-    lead: hire("leela", "lead"),
-  };
-  runtime.store.appendMany([ev("task.created"), ev("task.assigned")], { actor: "hq" });
-  return { daemon, runtime, tokens };
-};
+/** One project, meera / ravi / leela hired with known tokens, M1-T01 assigned to meera. */
+const setup = () => createAgentWorld(h);
 
 const hook = (
   daemon: RunningDaemon,

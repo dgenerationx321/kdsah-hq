@@ -1,4 +1,4 @@
-import type { AgentRow } from "@kdsah-hq/shared";
+import type { AgentRow, AgentStatus } from "@kdsah-hq/shared";
 import { sha256Hex } from "../crypto.js";
 import type { ProjectRegistry } from "../projects/registry.js";
 import type { ProjectRuntime } from "../projects/runtime.js";
@@ -47,3 +47,15 @@ export const currentTask = (caller: AgentCaller) =>
         task.status,
       ),
   );
+
+/**
+ * States a session hook may move an agent out of. paused / needs_input / stuck carry a reason set by
+ * HQ (budget, rate limit, watchdog…) that a routine hook must not silently undo.
+ */
+export const HOOK_MOVABLE: readonly AgentStatus[] = [
+  "provisioning",
+  "signing_in",
+  "idle",
+  "working",
+  "offline",
+];

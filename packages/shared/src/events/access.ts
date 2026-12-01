@@ -117,3 +117,9 @@ export const AccountSignin = defineEvent("account.signin", {
 });
 
 export const accessEvents = [AccessRequested, AccessGranted, AccessRevoked, AccountSignin] as const;
+
+/** Why `value` does not fit `kind` (a plain sentence for the agent), or undefined if it fits. */
+export const accessValueProblem = (kind: AccessKind, value: string): string | undefined => {
+  const issue = VALUE_SCHEMA[kind].safeParse(value).error?.issues[0];
+  return issue === undefined ? undefined : `The ${kind} ${sentenceFor(issue)}`;
+};

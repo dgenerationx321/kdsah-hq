@@ -1,4 +1,5 @@
 import type { FastifyInstance } from "fastify";
+import { deliveryEvents, formatForAgent, inboxFor } from "@kdsah-hq/core";
 import {
   HOOK_NAMES,
   HqError,
@@ -7,26 +8,17 @@ import {
   type HookName,
   type HqEvent,
 } from "@kdsah-hq/shared";
-import { currentTask, identifyAgent, type AgentCaller } from "../agents/identify.js";
+import { currentTask, HOOK_MOVABLE, identifyAgent, type AgentCaller } from "../agents/identify.js";
 import { bearerToken } from "../http/auth.js";
 import type { ProjectRegistry } from "../projects/registry.js";
 import { HookPayloadSchema, type HookPayload } from "./schemas.js";
 import { toolTarget } from "./target.js";
 
+/** At most this many messages are handed over in one Stop hook; the rest come with the next stop. */
+const STOP_HOOK_MESSAGES = 20;
+
 const isHookName = (value: string): value is HookName =>
   (HOOK_NAMES as readonly string[]).includes(value);
-
-/**
- * States a session hook may move an agent out of. paused / needs_input / stuck carry a reason set by
- * HQ (budget, rate limit, watchdog…) that a routine hook must not silently undo.
- */
-const HOOK_MOVABLE: readonly AgentStatus[] = [
-  "provisioning",
-  "signing_in",
-  "idle",
-  "working",
-  "offline",
-];
 
 const stateEvent = (
   caller: AgentCaller,
@@ -116,9 +108,28 @@ export const registerHookRoutes = (app: FastifyInstance, registry: ProjectRegist
       }
       if (!parsed.success)
         throw hqErrorFromZod("VALIDATION_FAILED", `${hook} payload is not valid`, parsed.error);
+      // §1.6: a busy agent receives its queued messages through its Stop hook. Instead of going idle
+      // it is told to continue with them (P1-04 renders this decision in each CLI's own format).
+      // Only an agent HQ has not paused, stopped or flagged: a paused or waiting agent must not be
+      // told to keep working; its messages wait for check_inbox or the wake nudge after it resumes.
+      if (hook === "Stop" && HOOK_MOVABLE.includes(caller.agent.status)) {
+        const { agent, runtime } = caller;
+        const queued = inboxFor(
+          runtime.engine.state("messages"),
+          agent.id,
+          agent.role === "lead",
+          STOP_HOOK_MESSAGES,
+        );
+        if (queued.length > 0) {
+          runtime.store.appendMany(deliveryEvents(queued, agent.id, "stop_hook"), {
+            actor: agent.id,
+          });
+          return reply.send({ decision: "block", reason: formatForAgent(queued) });
+        }
+      }
       const events = eventsFor(hook, caller, parsed.data);
       if (events.length > 0) caller.runtime.store.appendMany(events, { actor: caller.agent.id });
-      // PreToolUse: no decision means "allow" (enforcement arrives in Phase 1).
+      // PreToolUse: no decision means "allow" (enforcement arrives with P1-04).
       return reply.send({});
     },
   );

@@ -1,0 +1,47 @@
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { isHqError } from "@kdsah-hq/shared";
+import type { AgentCaller } from "../../agents/identify.js";
+import { mayCall, type TeamTool } from "../acl.js";
+
+/** What every tool gets: the caller (from its own token) and a way to wake another agent. */
+export interface ToolContext {
+  caller: AgentCaller;
+  /** Wakes an idle agent with the fixed nudge (§1.6); a no-op when agents are not run here. */
+  wake: (agentId: string) => void;
+}
+
+/** `text` cut to at most `max` characters, with an ellipsis when it was cut. */
+export const shorten = (text: string, max: number): string =>
+  text.length > max ? `${text.slice(0, max - 1)}…` : text;
+
+export const ok = (data: unknown): CallToolResult => ({
+  content: [{ type: "text", text: JSON.stringify(data) }],
+});
+
+/** A refused or failed call tells the agent why, so it can correct itself (§2.4). */
+export const refused = (message: string, fix?: string): CallToolResult => ({
+  isError: true,
+  content: [{ type: "text", text: fix === undefined ? message : `${message}\nFix: ${fix}` }],
+});
+
+/**
+ * Wraps a tool: the caller's role is checked against the ACL table before anything runs (§2.4), and
+ * an `HqError` becomes a plain refusal the agent can read.
+ */
+export const guard =
+  (ctx: ToolContext) =>
+  <A>(tool: TeamTool, run: (args: A) => CallToolResult) =>
+  (args: A): CallToolResult => {
+    const { agent } = ctx.caller;
+    if (!mayCall(agent.role, tool)) {
+      return refused(`Your role (${agent.role}) may not call ${tool}`);
+    }
+    try {
+      return run(args);
+    } catch (error) {
+      if (isHqError(error)) return refused(error.message, error.fix);
+      throw error;
+    }
+  };
+
+export type Guard = ReturnType<typeof guard>;
