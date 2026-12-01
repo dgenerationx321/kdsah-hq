@@ -27,6 +27,10 @@ export const accounts = sqliteTable("accounts", {
   /** Pointer to the OS keychain / sbx secret, never the secret (§1.5). */
   secretRef: text("secret_ref"),
   createdAt: text("created_at").notNull(),
+  /** Self-hosted GitLab only (ADR 0010). */
+  baseUrl: text("base_url"),
+  /** A git token for one project; absent for accounts every project may use. */
+  projectId: text("project_id"),
 });
 
 export const settings = sqliteTable("settings", {

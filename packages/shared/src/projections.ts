@@ -168,3 +168,14 @@ export interface MilestoneRow {
 }
 
 export type MilestonesState = Readonly<Record<string, MilestoneRow>>;
+
+/** Where an agent is in its first CLI login (§1.6 "Sign in agents" queue), from `account.signin`. */
+export interface SigninRow {
+  agentId: AgentId;
+  accountId: string;
+  status: "needed" | "started" | "done" | "failed";
+  detail?: string;
+  at: string;
+}
+
+export type SigninsState = Readonly<Record<string, SigninRow>>;

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { makeTempDir } from "../sqlite/test-helpers.js";
 import { openGlobalDb } from "./open-global-db.js";
+import { GLOBAL_DB_MIGRATIONS } from "./migrations.js";
 import { GLOBAL_DB_TABLES } from "./schema.js";
 
 const temp = makeTempDir();
@@ -35,7 +36,7 @@ describe("global.db", () => {
         );
       }
       expect(db.sqlite.prepare("SELECT version FROM schema_version").all()).toEqual([
-        { version: 2 },
+        { version: GLOBAL_DB_MIGRATIONS.at(-1)?.version },
       ]);
     } finally {
       db.close();

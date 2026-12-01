@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { AccountProviderSchema, type AccountProvider } from "./events/access.js";
+import { ProjectIdSchema } from "./ids.js";
 
 /** How an account authenticates (§1.5 `accounts.kind`). */
 export const AccountKindSchema = z.enum(["subscription", "api_key", "oauth", "pat", "bot_token"]);
@@ -45,6 +46,8 @@ export const ConnectAccountSchema = z
         { error: "must not contain a user name, password, query or fragment" },
       )
       .optional(),
+    /** GitHub/GitLab only: the token belongs to this project (a fine-grained, single-repo token). */
+    projectId: ProjectIdSchema.optional(),
   })
   .superRefine((body, ctx) => {
     const kinds = ACCOUNT_KINDS[body.provider];
@@ -66,6 +69,13 @@ export const ConnectAccountSchema = z
     if (!secretless && body.secret === undefined) {
       ctx.addIssue({ code: "custom", path: ["secret"], message: `is required for ${body.kind}` });
     }
+    if (body.projectId !== undefined && body.provider !== "github" && body.provider !== "gitlab") {
+      ctx.addIssue({
+        code: "custom",
+        path: ["projectId"],
+        message: "is only for GitHub and GitLab tokens",
+      });
+    }
     if (body.baseUrl !== undefined && body.provider !== "gitlab") {
       ctx.addIssue({
         code: "custom",
@@ -84,6 +94,7 @@ export const AccountSummarySchema = z.strictObject({
   label: z.string(),
   hasSecret: z.boolean(),
   baseUrl: z.string().optional(),
+  projectId: z.string().optional(),
   createdAt: z.string(),
 });
 export type AccountSummary = z.infer<typeof AccountSummarySchema>;

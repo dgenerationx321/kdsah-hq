@@ -4,6 +4,7 @@ import { Writable } from "node:stream";
 import { runGit } from "@kdsah-hq/adapters-git";
 import { resolveHome, type HqHome } from "../home.js";
 import { startDaemon, type RunningDaemon, type StartDaemonOptions } from "../lifecycle/daemon.js";
+import { createMemorySecretStore } from "../secrets/keychain.js";
 import { makeTempDir } from "../storage/sqlite/test-helpers.js";
 
 /** Test harness: temp homes, real git repos and running daemons, all cleaned up by `cleanup()`. */
@@ -54,6 +55,8 @@ export const createHarness = () => {
         version: "0.1.0",
         port: 0,
         logStream: silent(),
+        // Tests never touch the OS keychain unless they opt in.
+        secretStore: createMemorySecretStore(),
         ...options,
       });
       cleanups.push(() => daemon.stop("test cleanup"));

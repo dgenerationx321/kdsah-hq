@@ -1,6 +1,7 @@
 import type { Writable } from "node:stream";
 import type { FastifyInstance } from "fastify";
-import { HqError, type Clock } from "@kdsah-hq/shared";
+import { HqError, type Clock, type SecretStore } from "@kdsah-hq/shared";
+import { createAccountRepository, type AccountRepository } from "../accounts/repository.js";
 import { randomToken } from "../crypto.js";
 import { ensureHome, type HqHome } from "../home.js";
 import { buildServer } from "../http/server.js";
@@ -13,6 +14,7 @@ import {
   type AgentWiring,
 } from "../agents/supervisor.js";
 import { createProjectRegistry, type ProjectRegistry } from "../projects/registry.js";
+import { createKeychainSecretStore } from "../secrets/keychain.js";
 import { openGlobalDb, type GlobalDb } from "../storage/global/open-global-db.js";
 import type { CheckEnv } from "../setup/checks.js";
 import type { WsHubOptions } from "../ws/hub.js";
@@ -40,6 +42,8 @@ export interface StartDaemonOptions {
   agents?: AgentWiring;
   /** Overrides every projection's snapshot interval (tests). */
   snapshotEvery?: number;
+  /** Where secrets live; the OS keychain by default (tests inject an in-memory store). */
+  secretStore?: SecretStore;
 }
 
 export interface RunningDaemon {
@@ -51,6 +55,8 @@ export interface RunningDaemon {
   browserToken: string;
   logger: DaemonLogger;
   secrets: SecretRegistry;
+  /** Connected accounts (metadata in global.db, secrets in the SecretStore). */
+  accounts: AccountRepository;
   globalDb: GlobalDb;
   registry: ProjectRegistry;
   supervisor: AgentSupervisor | undefined;
@@ -144,6 +150,11 @@ export const startDaemon = async (options: StartDaemonOptions): Promise<RunningD
     undo.push(() => {
       globalDb.close();
     });
+    const accounts = createAccountRepository({
+      globalDb,
+      secrets: options.secretStore ?? createKeychainSecretStore({ registry: secrets }),
+      clock,
+    });
 
     const registry = createProjectRegistry({
       home,
@@ -174,6 +185,7 @@ export const startDaemon = async (options: StartDaemonOptions): Promise<RunningD
       port: () => boundPort,
       registry,
       home,
+      accounts,
       onShutdown: () => {
         requestStop();
       },
@@ -251,6 +263,7 @@ export const startDaemon = async (options: StartDaemonOptions): Promise<RunningD
       browserToken: tokens.browser,
       logger,
       secrets,
+      accounts,
       globalDb,
       registry,
       supervisor,

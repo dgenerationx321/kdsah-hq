@@ -163,6 +163,7 @@ CREATE TABLE accounts (
   label TEXT NOT NULL,
   secret_ref TEXT,                 -- pointer to OS keychain / sbx secret, never the secret
   base_url TEXT,                   -- self-hosted GitLab only (ADR 0007)
+  project_id TEXT,                 -- a git token for one project (ADR 0010)
   created_at TEXT NOT NULL
 );
 CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -1060,6 +1061,8 @@ export interface SecretStore {
   // OS keychain or sbx secret store
   put(ref: SecretRef, value: string): Promise<void>;
   has(ref: SecretRef): Promise<boolean>; // values never read back into the UI
+  get(ref: SecretRef): Promise<string | undefined>; // HQ internals only (ADR 0010)
+  delete(ref: SecretRef): Promise<void>;
 }
 ```
 
@@ -1082,6 +1085,8 @@ The daemon binds to 127.0.0.1 only; browser calls carry the per-start browser to
 | POST   | `/api/projects/:id/tasks/:taskId/revert` | UI                | Open a revert PR/MR                                   |
 | PUT    | `/api/projects/:id/settings`             | UI                | Budgets, limits, modes, network, notifications        |
 | POST   | `/api/accounts`                          | UI                | Connect an account (secret goes to SecretStore; body in ADR 0007) |
+| GET    | `/api/accounts`                          | UI                | List accounts (never secrets; ADR 0010)               |
+| GET    | `/api/projects/:id/signin-queue`         | UI                | Agents still to sign in to their CLI (ADR 0010)       |
 | GET    | `/api/setup/checks`                      | UI, CLI           | OS prerequisite checks with fix commands              |
 | POST   | `/api/daemon/shutdown`                   | CLI (local token) | Graceful daemon stop for `kdsah-hq stop` (ADR 0004)   |
 | POST   | `/hooks/:agentId/:event`                 | Agent hooks       | Lifecycle hook payloads                               |
