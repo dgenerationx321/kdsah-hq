@@ -6,7 +6,7 @@ Also consulted: §1.5 (event types, accounts table), §1.12 (pre-push hook, hand
 What exists: docs/plans/phase-0.md (Phase 0 gate signed off by the user on 2026-12-01).
 
 Status: In progress (autonomous mode)
-Stopped at / next step: P1-01…P1-03 merged (#16, #18, #19); P1-04 in review.
+Stopped at / next step: P1-01…P1-04 merged (#16, #18, #19, #20); P1-05 in progress; P1-17 added (OQ-13).
 
 ---
 
@@ -76,6 +76,7 @@ agents, watchdog, cost. Their ACL rows exist (the table is the policy); their ha
 | P1-14 | `feat/p1-gitlab`           | GitLab provider (incl. self-hosted base URL)                | 13         |
 | P1-15 | `feat/p1-runtime-wiring`   | Daemon wiring: real runtimes per project, setup checks      | 08–14      |
 | P1-16 | `feat/p1-gate`             | Gate scenarios P1-I1…I4, real-account runbook               | 15         |
+| P1-17 | `feat/p1-paired-approvals` | Paired-browser approvals (OQ-13; built after P1-05)         | 05         |
 
 Each task follows §3.2 with its own `docs/plans/p1-NN-<slug>.md`, tests first for core logic, and the
 CLAUDE.md autonomous loop (PR → independent review → 4-OS CI green → merge).
@@ -239,6 +240,20 @@ CLAUDE.md autonomous loop (PR → independent review → 4-OS CI green → merge
 - Runtime chosen per project from `project.json` (provider) and each agent's row (CLI, sandbox mode,
   account): adapters injected by the daemon; `main-fake` stays the test entry.
 - Setup checks (§1.17): tmux, sbx, git version, keychain, gh/glab optional; `kdsah-hq doctor` shows them.
+
+### P1-17 Paired-browser approvals (OQ-13, decided by the user 2026-12-01)
+
+- In Lite mode an agent shares the user's OS account and could read HQ's local token from disk, so
+  approval points must not be decidable with anything that is on disk.
+- The CLI (`npx kdsah-hq`) opens the browser with a **one-time pairing code**; the browser exchanges it
+  for a session token held only in memory (never written to disk or logs). Every approval point —
+  merge, team, spec, milestone, access/network grants, answers — is accepted only from a paired
+  browser session; the local CLI token keeps working for non-approval routes (list, pause, stop).
+- Re-pairing after a daemon restart or browser reload is one click from the CLI; a pairing code
+  expires in minutes and works once. Spec §2.3 and §1.13 get an ADR with the details.
+- Tests: an approval with the local token is refused; pairing code single-use and expiring; the
+  session token never appears in `daemon.json` or logs; scenario: an agent reading every file under
+  HQ's folder still cannot approve its own merge.
 
 ### P1-16 Gate scenarios and real-account runbook
 

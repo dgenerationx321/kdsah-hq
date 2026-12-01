@@ -13,6 +13,7 @@ import type { AgentWiring } from "../agents/supervisor.js";
 import { passThroughGateRunner } from "../flow/pass-through-gates.js";
 import { resolveHome } from "../home.js";
 import { startDaemon } from "../lifecycle/daemon.js";
+import { createMemorySecretStore } from "../secrets/keychain.js";
 
 /**
  * TEST-ONLY daemon entry (ADR 0001): a real daemon process whose agents are fake agents, sessions are
@@ -76,6 +77,7 @@ const main = async (): Promise<void> => {
     version: "0.0.0-test",
     port: config.port,
     agents: wiring,
+    secretStore: createMemorySecretStore(),
     ...(config.snapshotEvery === undefined ? {} : { snapshotEvery: config.snapshotEvery }),
   });
   for (const signal of ["SIGINT", "SIGTERM"] as const) {

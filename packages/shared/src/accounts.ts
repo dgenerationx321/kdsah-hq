@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { AccountProviderSchema, type AccountProvider } from "./events/access.js";
+import { ProjectIdSchema } from "./ids.js";
 
 /** How an account authenticates (§1.5 `accounts.kind`). */
 export const AccountKindSchema = z.enum(["subscription", "api_key", "oauth", "pat", "bot_token"]);
@@ -29,9 +30,12 @@ export const ConnectAccountSchema = z
       .string()
       .min(1, { error: "must not be empty" })
       .max(60, { error: "must be at most 60 characters" }),
+    // At least 8 characters, so log redaction always recognises it; at most 1024, so every OS
+    // keychain can hold it (Windows Credential Manager stops at 2560 bytes).
     secret: z
       .string()
-      .max(10_000, { error: "must be at most 10000 characters" })
+      .min(8, { error: "must be at least 8 characters (real keys and tokens are longer)" })
+      .max(1024, { error: "must be at most 1024 characters" })
       .refine((v) => v.trim() !== "", { error: "must not be blank" })
       .optional(),
     /** GitLab only: a self-hosted instance's base URL (§1.11). Never carries credentials. */
@@ -45,6 +49,8 @@ export const ConnectAccountSchema = z
         { error: "must not contain a user name, password, query or fragment" },
       )
       .optional(),
+    /** GitHub/GitLab only: the token belongs to this project (a fine-grained, single-repo token). */
+    projectId: ProjectIdSchema.optional(),
   })
   .superRefine((body, ctx) => {
     const kinds = ACCOUNT_KINDS[body.provider];
@@ -66,6 +72,13 @@ export const ConnectAccountSchema = z
     if (!secretless && body.secret === undefined) {
       ctx.addIssue({ code: "custom", path: ["secret"], message: `is required for ${body.kind}` });
     }
+    if (body.projectId !== undefined && body.provider !== "github" && body.provider !== "gitlab") {
+      ctx.addIssue({
+        code: "custom",
+        path: ["projectId"],
+        message: "is only for GitHub and GitLab tokens",
+      });
+    }
     if (body.baseUrl !== undefined && body.provider !== "gitlab") {
       ctx.addIssue({
         code: "custom",
@@ -84,6 +97,7 @@ export const AccountSummarySchema = z.strictObject({
   label: z.string(),
   hasSecret: z.boolean(),
   baseUrl: z.string().optional(),
+  projectId: z.string().optional(),
   createdAt: z.string(),
 });
 export type AccountSummary = z.infer<typeof AccountSummarySchema>;

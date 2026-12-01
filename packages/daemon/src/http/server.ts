@@ -1,5 +1,6 @@
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from "fastify";
 import type { Logger as Pino } from "pino";
+import type { AccountRepository } from "../accounts/repository.js";
 import type { AgentSupervisor } from "../agents/supervisor.js";
 import type { HqHome } from "../home.js";
 import { registerHookRoutes } from "../hooks/route.js";
@@ -9,6 +10,7 @@ import { registerWsHub, type WsHubOptions } from "../ws/hub.js";
 import type { CheckEnv } from "../setup/checks.js";
 import { registerAuth, type DaemonTokens } from "./auth.js";
 import { registerErrorHandling } from "./errors.js";
+import { registerAccountRoutes } from "./routes/accounts.js";
 import { registerActionRoutes } from "./routes/actions.js";
 import { registerDaemonRoutes } from "./routes/daemon.js";
 import { registerProjectRoutes } from "./routes/projects.js";
@@ -20,6 +22,8 @@ export interface ServerDeps {
   /** The bound port (known only after listen when port 0 is used). */
   port: () => number;
   registry: ProjectRegistry;
+  /** Connected accounts (`POST`/`GET /api/accounts`). */
+  accounts: AccountRepository;
   /** HQ's home folder (the guard keeps agents out of it and finds their workspaces). */
   home: HqHome;
   onShutdown: () => void;
@@ -52,6 +56,7 @@ export const buildServer = async (deps: ServerDeps): Promise<FastifyInstance> =>
     supervisor?.wake(projectId, agentId);
   });
   registerActionRoutes(app, deps.registry, deps.supervisor);
+  registerAccountRoutes(app, deps.accounts, deps.registry);
   await registerWsHub(app, deps.registry, deps.ws);
   return app;
 };

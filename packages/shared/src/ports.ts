@@ -258,7 +258,13 @@ export interface Notifier {
   onAction(fn: (a: NotificationAction) => void): void;
 }
 
+/**
+ * OS keychain or sbx secret store (§2.2). Values are never read back into the UI or logs; `get` is for
+ * HQ itself only (the git credential helper, provider calls, sbx secrets — ADR 0010).
+ */
 export interface SecretStore {
   put(ref: SecretRef, value: string): Promise<void>;
   has(ref: SecretRef): Promise<boolean>;
+  get(ref: SecretRef): Promise<string | undefined>;
+  delete(ref: SecretRef): Promise<void>;
 }

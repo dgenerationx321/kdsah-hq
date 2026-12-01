@@ -31,6 +31,9 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test
+        env:
+          # The real OS keychain is exercised on runners that have one (never on a developer machine).
+          KDSAH_TEST_KEYCHAIN: ${{ matrix.os != 'ubuntu-latest' && '1' || '' }}
       - run: pnpm test:scenario
       - run: pnpm build
 
@@ -47,5 +50,8 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test
+        env:
+          # No keychain here: HQ must refuse to keep secrets, with a fix, never fall back to a file.
+          KDSAH_TEST_NO_KEYCHAIN: "1"
       - run: pnpm test:scenario
       - run: pnpm build

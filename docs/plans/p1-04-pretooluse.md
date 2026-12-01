@@ -8,8 +8,8 @@ CLAUDE.md "enforce permissions in code". Phase plan: docs/plans/phase-1.md P1-04
 Goal: every tool call an agent makes is checked by pure, table-tested rules before it runs, and the
 answer reaches each CLI in the exact format it enforces.
 Branch: `feat/p1-pretooluse`
-Status: In review (autonomous mode)
-Stopped at / next step: PR, independent review, CI; then P1-05.
+Status: Done (merged, PR #20; 4-OS CI green)
+Stopped at / next step: merged; OQ-13 answered (paired-browser approvals → P1-17); P1-05 next.
 
 ## External facts (checked 2026-12-01, official docs)
 
