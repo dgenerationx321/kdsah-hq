@@ -22,7 +22,7 @@ user watches a game-like office and approves at four points.
 
 ## Current phase
 
-Phase 0 — Foundations. Do not start work from a later phase.
+Phase 1 — Agents and Git (Phase 0 gate signed off 2026-12-01). Do not start work from a later phase.
 
 ## Architecture rules (non-negotiable)
 

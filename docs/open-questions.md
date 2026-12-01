@@ -13,3 +13,9 @@ Resolved 2026-11-30: OQ-1 … OQ-9 — suggested defaults accepted with the Phas
 - [x] OQ-7 No project.paused / project.resumed events — blocks P0-06 pause/resume — add both events (ADR 0002).
 - [x] OQ-8 What is the "bare Linux" CI job? — blocks P0-01 CI — node:22-bookworm-slim container without gh/glab/tmux/Docker.
 - [x] OQ-9 Formula for suggested max agents is not given — blocks P0-07 doctor — max(1, min(cpus-1, floor((ramGB-4)/2))).
+
+Phase 1 (details in docs/plans/phase-1.md §5). Resolved 2026-12-01: OQ-10 … OQ-12 — suggested defaults accepted.
+
+- [x] OQ-10 Where do contract-test fixtures come from, and when are real accounts used? — recording needs the user's Claude, OpenAI, GitHub and GitLab accounts — Fixtures from official docs now; record real ones at the real-account gate run with the user.
+- [x] OQ-11 How are accounts connected and agents signed in before the Phase 3 UI? — the real-account gate run needs it — API (POST /api/accounts, sign-in queue) + runbook script; no new CLI commands.
+- [x] OQ-12 Which GitLab for the gate run: gitlab.com, self-hosted, or both? — gate says GitLab incl. self-hosted — gitlab.com for the real run; self-hosted via contract tests.

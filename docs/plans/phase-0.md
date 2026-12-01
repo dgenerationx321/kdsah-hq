@@ -4,8 +4,8 @@ Spec: full-project.md §1.1, §1.2, §1.3, §1.4, §1.5, §1.17, §1.20, §1.21 
 Also consulted for the gate slice: §1.6 (AgentAdapter), §1.8 (hooks, MCP tools), §1.10 (role file schema),
 §1.11 (GitProvider, branch/PR rules), §2.1 (state machines), §2.4 (MCP schemas), §2.5 (recovery).
 
-Status: Gate scenarios S1–S4 green in CI on all four OS jobs (P0-12, PR #14); awaiting the user's sign-off (CLAUDE.md "Current phase" is changed by the user)
-Stopped at / next step: all 12 tasks merged or in review; the user decides whether the Phase 0 gate has passed.
+Status: Done — Phase 0 gate signed off by the user on 2026-12-01 (S1–S4 green on all four OS jobs, PR #14)
+Stopped at / next step: Phase 1 (docs/plans/phase-1.md).
 
 ---
 
