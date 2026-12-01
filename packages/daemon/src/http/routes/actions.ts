@@ -7,6 +7,7 @@ import {
 } from "@kdsah-hq/shared";
 import { answerQuestion } from "../../actions/question.js";
 import type { AgentSupervisor } from "../../agents/supervisor.js";
+import type { ApprovalService } from "../../approvals/approval-service.js";
 import type { ProjectRegistry } from "../../projects/registry.js";
 
 /**
@@ -21,6 +22,7 @@ export const registerActionRoutes = (
   app: FastifyInstance,
   registry: ProjectRegistry,
   supervisor: AgentSupervisor | undefined,
+  approvals: ApprovalService,
 ): void => {
   app.post<{ Params: { id: string; actionId: string } }>(
     "/api/projects/:id/actions/:actionId",
@@ -39,6 +41,13 @@ export const registerActionRoutes = (
         throw new HqError("CONFLICT", `Inbox item ${action.id} is already resolved`);
       }
       const { decision, payload } = parsed.data;
+      // Every approval point needs the user's passkey for exactly this decision (ADR 0011).
+      await approvals.verify(parsed.data.approval as never, {
+        kind: "action",
+        projectId: project.id,
+        actionId: action.id,
+        decision,
+      });
 
       switch (action.kind) {
         case "merge": {

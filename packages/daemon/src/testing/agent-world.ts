@@ -10,6 +10,7 @@ import {
 import { EVENT_FIXTURES } from "@kdsah-hq/shared/testing";
 import { mintAgentToken } from "../agents/tokens.js";
 import type { RunningDaemon, StartDaemonOptions } from "../lifecycle/daemon.js";
+import { addPasskey, resolveAction } from "./approvals-kit.js";
 import type { createHarness } from "./harness.js";
 
 type Harness = ReturnType<typeof createHarness>;
@@ -26,6 +27,8 @@ export const fixtureEvent = (
 export const createAgentWorld = async (h: Harness, options: Partial<StartDaemonOptions> = {}) => {
   const home = h.home();
   const daemon = await h.daemon(home, options);
+  // The user adds a passkey before any agent exists (ADR 0011).
+  const passkey = await addPasskey(h, daemon);
   const { project } = (await (
     await h.api(daemon, "/api/projects", { body: { path: await h.repo("app") } })
   ).json()) as RegisterProjectResult;
@@ -67,7 +70,11 @@ export const createAgentWorld = async (h: Harness, options: Partial<StartDaemonO
   /** An agent's workspace folder (where its CLI runs). */
   const workspaceOf = (agentId: string): string => join(home.agentsDir(project.id), agentId);
 
-  return { daemon, home, project, runtime, tokens, hook, mcp, hire, workspaceOf };
+  /** Resolves an Inbox item with the passkey (every approval point needs one). */
+  const resolve = (actionId: string, body: Parameters<typeof resolveAction>[5]) =>
+    resolveAction(h, daemon, passkey, project.id, actionId, body);
+
+  return { daemon, home, project, runtime, tokens, hook, mcp, hire, workspaceOf, passkey, resolve };
 };
 
 export type AgentWorld = Awaited<ReturnType<typeof createAgentWorld>>;

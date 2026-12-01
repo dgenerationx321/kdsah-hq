@@ -2,6 +2,8 @@ import type { Writable } from "node:stream";
 import type { FastifyInstance } from "fastify";
 import { HqError, type Clock, type SecretStore } from "@kdsah-hq/shared";
 import { createAccountRepository, type AccountRepository } from "../accounts/repository.js";
+import { createApprovalService, type ApprovalService } from "../approvals/approval-service.js";
+import { createPasskeyStore } from "../approvals/passkey-store.js";
 import { randomToken } from "../crypto.js";
 import { ensureHome, type HqHome } from "../home.js";
 import { buildServer } from "../http/server.js";
@@ -57,6 +59,8 @@ export interface RunningDaemon {
   secrets: SecretRegistry;
   /** Connected accounts (metadata in global.db, secrets in the SecretStore). */
   accounts: AccountRepository;
+  /** Passkey approvals (ADR 0011). */
+  approvals: ApprovalService;
   globalDb: GlobalDb;
   registry: ProjectRegistry;
   supervisor: AgentSupervisor | undefined;
@@ -150,6 +154,12 @@ export const startDaemon = async (options: StartDaemonOptions): Promise<RunningD
     undo.push(() => {
       globalDb.close();
     });
+    let boundPortForApprovals = 0;
+    const approvals = createApprovalService({
+      store: createPasskeyStore(globalDb),
+      clock,
+      port: () => boundPortForApprovals,
+    });
     const accounts = createAccountRepository({
       globalDb,
       secrets: options.secretStore ?? createKeychainSecretStore({ registry: secrets }),
@@ -170,7 +180,13 @@ export const startDaemon = async (options: StartDaemonOptions): Promise<RunningD
     const supervisor =
       options.agents === undefined
         ? undefined
-        : createAgentSupervisor({ home, registry, wiring: options.agents, logger: logger.port });
+        : createAgentSupervisor({
+            home,
+            registry,
+            wiring: options.agents,
+            logger: logger.port,
+            canStartAgents: () => approvals.hasPasskey(),
+          });
     undo.push(() => supervisor?.stop());
 
     const tokens = { local: randomToken(), browser: randomToken() };
@@ -186,6 +202,7 @@ export const startDaemon = async (options: StartDaemonOptions): Promise<RunningD
       registry,
       home,
       accounts,
+      approvals,
       onShutdown: () => {
         requestStop();
       },
@@ -195,6 +212,7 @@ export const startDaemon = async (options: StartDaemonOptions): Promise<RunningD
     });
     undo.push(() => app.close());
     boundPort = await listen(app, options.port ?? DEFAULT_PORT);
+    boundPortForApprovals = boundPort;
     // A racing starter may have taken a stale-looking lock over while we started; then it wins.
     if (!lock.isHeld()) {
       throw new HqError(
@@ -264,6 +282,7 @@ export const startDaemon = async (options: StartDaemonOptions): Promise<RunningD
       logger,
       secrets,
       accounts,
+      approvals,
       globalDb,
       registry,
       supervisor,

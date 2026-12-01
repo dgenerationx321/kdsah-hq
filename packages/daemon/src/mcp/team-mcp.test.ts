@@ -191,9 +191,15 @@ describe("ask_user → answer", () => {
     });
 
     const url = `/api/projects/${w.project.id}/actions/${asked.actionId}`;
-    expect((await h.api(w.daemon, url, { body: { decision: "deny" } })).status).toBe(400);
-    const answered = await h.api(w.daemon, url, {
-      body: { decision: "answer", payload: { text: "Yes, prices include GST." } },
+    // Without the passkey nothing is decided; a deny on a question is refused even with it.
+    expect(
+      (await h.api(w.daemon, url, { body: { decision: "answer", payload: { text: "Yes" } } }))
+        .status,
+    ).toBe(403);
+    expect((await w.resolve(asked.actionId, { decision: "deny" })).status).toBe(400);
+    const answered = await w.resolve(asked.actionId, {
+      decision: "answer",
+      payload: { text: "Yes, prices include GST." },
     });
     expect(answered.status).toBe(200);
     expect(((await answered.json()) as ActionRow).resolution).toBe("answered");
@@ -224,10 +230,7 @@ describe("ask_user → answer", () => {
     const asked = resultJson<{ actionId: string }>(
       await meera("ask_user", { question: "Which colour scheme?" }),
     );
-    const url = `/api/projects/${w.project.id}/actions/${asked.actionId}`;
-    const empty = await h.api(w.daemon, url, {
-      body: { decision: "answer", payload: { text: "  " } },
-    });
+    const empty = await w.resolve(asked.actionId, { decision: "answer", payload: { text: "  " } });
     expect(empty.status).toBe(400);
   });
 });
@@ -255,11 +258,7 @@ describe("request_access", () => {
     expect(
       resultText(await meera("request_access", { ...args, kind: "secret", value: "sk_live_123" })),
     ).toMatch(/The secret must be a secret name like STRIPE_KEY/);
-    const resolve = await h.api(
-      w.daemon,
-      `/api/projects/${w.project.id}/actions/${request?.actionId ?? ""}`,
-      { body: { decision: "approve" } },
-    );
+    const resolve = await w.resolve(request?.actionId ?? "", { decision: "approve" });
     expect(resolve.status).toBe(409);
   });
 });
@@ -420,13 +419,10 @@ describe("states HQ set are respected (P1-03 review)", () => {
       await meera("ask_user", { question: "May I continue after the pause?" }),
     );
     expect(w.runtime.engine.state("agents").meera?.status).toBe("paused");
-    const answered = await h.api(
-      w.daemon,
-      `/api/projects/${w.project.id}/actions/${asked.actionId}`,
-      {
-        body: { decision: "answer", payload: { text: "Yes, later." } },
-      },
-    );
+    const answered = await w.resolve(asked.actionId, {
+      decision: "answer",
+      payload: { text: "Yes, later." },
+    });
     expect(answered.status).toBe(200);
     expect(w.runtime.engine.state("agents").meera?.status).toBe("paused");
   });
@@ -461,9 +457,7 @@ describe("wake wiring (P1-03 review)", () => {
     const asked = resultJson<{ actionId: string }>(
       await meera("ask_user", { question: "Ship it today?" }),
     );
-    await h.api(w.daemon, `/api/projects/${w.project.id}/actions/${asked.actionId}`, {
-      body: { decision: "answer", payload: { text: "Yes." } },
-    });
+    await w.resolve(asked.actionId, { decision: "answer", payload: { text: "Yes." } });
     await settle();
     expect(written).toEqual([
       ["ravi", WAKE_NUDGE],

@@ -32,8 +32,26 @@ ALTER TABLE accounts ADD COLUMN base_url TEXT;
 ALTER TABLE accounts ADD COLUMN project_id TEXT;
 `;
 
+/**
+ * Migration 4 (ADR 0011): passkeys that approve decisions. Public keys only — nothing here is secret;
+ * the private key never leaves the user's device.
+ */
+const v4 = `
+CREATE TABLE passkeys (
+  id TEXT PRIMARY KEY,
+  credential_id TEXT NOT NULL UNIQUE,
+  public_key TEXT NOT NULL,
+  counter INTEGER NOT NULL,
+  transports TEXT,
+  name TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  last_used_at TEXT
+);
+`;
+
 export const GLOBAL_DB_MIGRATIONS: readonly Migration[] = [
   { version: 1, sql: v1 },
   { version: 2, sql: v2 },
   { version: 3, sql: v3 },
+  { version: 4, sql: v4 },
 ];

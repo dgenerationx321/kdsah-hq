@@ -42,4 +42,24 @@ export const globalSchemaVersion = sqliteTable("schema_version", {
   version: integer("version").notNull(),
 });
 
-export const GLOBAL_DB_TABLES = [projects, accounts, settings, globalSchemaVersion] as const;
+/** Passkeys that approve decisions (ADR 0011): public keys only. */
+export const passkeys = sqliteTable("passkeys", {
+  id: text("id").primaryKey(),
+  credentialId: text("credential_id").notNull().unique(),
+  /** base64url of the COSE public key. */
+  publicKey: text("public_key").notNull(),
+  counter: integer("counter").notNull(),
+  /** JSON list of transports the authenticator reported. */
+  transports: text("transports"),
+  name: text("name").notNull(),
+  createdAt: text("created_at").notNull(),
+  lastUsedAt: text("last_used_at"),
+});
+
+export const GLOBAL_DB_TABLES = [
+  projects,
+  accounts,
+  settings,
+  globalSchemaVersion,
+  passkeys,
+] as const;

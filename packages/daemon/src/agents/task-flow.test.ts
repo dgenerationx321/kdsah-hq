@@ -23,6 +23,7 @@ import { EVENT_FIXTURES } from "@kdsah-hq/shared/testing";
 import { passThroughGateRunner } from "../flow/pass-through-gates.js";
 import type { HqHome } from "../home.js";
 import type { RunningDaemon } from "../lifecycle/daemon.js";
+import { addPasskey, resolveAction } from "../testing/approvals-kit.js";
 import { createHarness } from "../testing/harness.js";
 import { mintAgentToken } from "./tokens.js";
 import type { AgentWiring } from "./supervisor.js";
@@ -115,6 +116,8 @@ const setup = async () => {
   const { project } = (await (
     await h.api(daemon, "/api/projects", { body: { path: repo } })
   ).json()) as RegisterProjectResult;
+  // The user adds a passkey before any agent exists (ADR 0011).
+  const passkey = await addPasskey(h, daemon);
   const runtime = daemon.registry.runtime(project.id);
   runtime.store.appendMany(
     [
@@ -128,7 +131,18 @@ const setup = async () => {
     workspaceOf: (id) => join(home.agentsDir(project.id), id),
   });
   h.defer(() => sessions.kill("meera"));
-  return { home, port, bare, repo, wiring, daemon, runtime, projectId: project.id, sessions };
+  return {
+    home,
+    port,
+    bare,
+    repo,
+    wiring,
+    daemon,
+    runtime,
+    projectId: project.id,
+    sessions,
+    passkey,
+  };
 };
 
 const task = (daemon: RunningDaemon, projectId: string) =>
@@ -147,8 +161,11 @@ const toReady = async (s: Awaited<ReturnType<typeof setup>>) => {
   return item;
 };
 
-const resolve = (s: Awaited<ReturnType<typeof setup>>, actionId: string, decision: string) =>
-  h.api(s.daemon, `/api/projects/${s.projectId}/actions/${actionId}`, { body: { decision } });
+const resolve = (
+  s: Awaited<ReturnType<typeof setup>>,
+  actionId: string,
+  decision: "approve" | "deny",
+) => resolveAction(h, s.daemon, s.passkey, s.projectId, actionId, { decision });
 
 describe("task flow: agent PR → checks → merge item → user decision", () => {
   it("approve merges through the provider, finishes the task and resolves the item once", async () => {
@@ -222,11 +239,8 @@ describe("agent sessions and recovery", () => {
     const item = openMergeItem(again, s.projectId);
     if (item === undefined) throw new Error("no merge item");
     expect(
-      (
-        await h.api(again, `/api/projects/${s.projectId}/actions/${item.id}`, {
-          body: { decision: "approve" },
-        })
-      ).status,
+      (await resolveAction(h, again, s.passkey, s.projectId, item.id, { decision: "approve" }))
+        .status,
     ).toBe(200);
     expect(task(again, s.projectId)?.status).toBe("done");
     const events = [...again.registry.runtime(s.projectId).store.since(0)];

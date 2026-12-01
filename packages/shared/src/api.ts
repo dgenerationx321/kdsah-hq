@@ -42,6 +42,8 @@ export type RegisterProjectConflict = z.infer<typeof RegisterProjectConflictSche
 export const ResolveActionBodySchema = z.strictObject({
   decision: z.enum(["approve", "edit", "deny", "answer"]),
   payload: JsonValueSchema.optional(),
+  /** The passkey confirmation for exactly this decision (ADR 0011). */
+  approval: z.lazy(() => ApprovalProofSchema).optional(),
 });
 export type ResolveActionBody = z.infer<typeof ResolveActionBodySchema>;
 
@@ -153,3 +155,25 @@ export const RegisterProjectResultSchema = z.object({
   created: z.boolean(),
 });
 export type RegisterProjectResult = z.infer<typeof RegisterProjectResultSchema>;
+
+/**
+ * A passkey confirmation (ADR 0011): the challenge HQ issued for one decision, answered by the user's
+ * authenticator. The WebAuthn fields are checked by the WebAuthn verifier; only their shape here.
+ */
+export const ApprovalProofSchema = z.strictObject({
+  challengeId: z.string().min(1).max(100),
+  response: z.object({
+    id: z.string().min(1).max(1024),
+    rawId: z.string().min(1).max(1024),
+    type: z.literal("public-key"),
+    clientExtensionResults: z.record(z.string(), z.unknown()),
+    authenticatorAttachment: z.enum(["platform", "cross-platform"]).optional(),
+    response: z.object({
+      clientDataJSON: z.string().min(1).max(4096),
+      authenticatorData: z.string().min(1).max(4096),
+      signature: z.string().min(1).max(1024),
+      userHandle: z.string().max(1024).optional(),
+    }),
+  }),
+});
+export type ApprovalProof = z.infer<typeof ApprovalProofSchema>;

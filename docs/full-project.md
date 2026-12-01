@@ -611,6 +611,7 @@ The main threat is an agent being steered by text it reads (PRD, repo files, web
 | ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | Prompt injection via PRD, repo, docs or web | Agents cannot merge, grant access, read secrets, create agents or change budgets; risky actions go through the user's Inbox |
 | Agent impersonating the lead                | Per-agent tokens; identity from token, never from a header                                                                  |
+| Agent approving its own work (Lite mode)    | Every approval needs the user's passkey with user verification; agents start only after a passkey exists (ADR 0011)        |
 | Writing outside the task                    | `PreToolUse` file-scope check against task `files` and locks                                                                |
 | Pushing to the default branch               | Provider protection + pre-push hook + hook check                                                                            |
 | Token theft from the workspace              | sbx: tokens never enter the VM. Lite: credential helper, no token in env or files                                           |
@@ -1079,7 +1080,10 @@ The daemon binds to 127.0.0.1 only; browser calls carry the per-start browser to
 | POST   | `/api/projects/:id/pause` / `resume`     | UI, CLI, Telegram | Stop or start a project's agents                      |
 | POST   | `/api/projects/:id/prd`                  | UI                | Upload PDF/Markdown or pasted text                    |
 | GET    | `/api/projects/:id/snapshot`             | UI                | Full projections once, on connect                     |
-| POST   | `/api/projects/:id/actions/:actionId`    | UI, Telegram      | Resolve an Inbox item (approve, edit, deny + payload) |
+| POST   | `/api/projects/:id/actions/:actionId`    | UI, Telegram      | Resolve an Inbox item (approve, edit, deny + payload); needs a passkey approval (ADR 0011) |
+| POST   | `/api/approvals/options`                 | UI                | A passkey challenge bound to one decision (ADR 0011)  |
+| GET/POST | `/api/passkeys`, `/api/passkeys/options` | UI              | List / register passkeys (ADR 0011)                   |
+| POST   | `/api/passkeys/reset`                    | CLI (local token) | Stop every agent, then remove every passkey (ADR 0011) |
 | POST   | `/api/projects/:id/agents/:agentId/stop` | UI                | Stop one agent                                        |
 | POST   | `/api/projects/:id/emergency-stop`       | UI, Telegram      | Stop all agents in the project                        |
 | POST   | `/api/projects/:id/tasks/:taskId/revert` | UI                | Open a revert PR/MR                                   |

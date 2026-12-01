@@ -2,7 +2,7 @@ import { parseArgs } from "node:util";
 import { HqError } from "@kdsah-hq/shared";
 
 export type CliCommand =
-  "open" | "list" | "pause" | "resume" | "stop" | "doctor" | "help" | "version";
+  "open" | "list" | "pause" | "resume" | "stop" | "doctor" | "passkeys-reset" | "help" | "version";
 
 export interface CliArgs {
   command: CliCommand;
@@ -30,6 +30,7 @@ Commands:
   resume <project>   Start a paused project again
   stop               Stop the daemon
   doctor             Check this machine's setup
+  passkeys reset     Forget every passkey (stops every agent first); add a new one in the browser
 
 Options:
   --port <n>         Port for a daemon this run starts (default 7420)
@@ -39,7 +40,7 @@ Options:
   -v, --version      Show the version
 `;
 
-const COMMANDS = new Set(["list", "pause", "resume", "stop", "doctor"]);
+const COMMANDS = new Set(["list", "pause", "resume", "stop", "doctor", "passkeys"]);
 
 /** Parses the command line (§1.17 CLI). Wrong usage throws `UsageError` (exit code 2). */
 export const parseCli = (argv: readonly string[]): CliArgs => {
@@ -69,6 +70,12 @@ export const parseCli = (argv: readonly string[]): CliArgs => {
   const [first, second, ...rest] = positionals;
   if (first !== undefined && !COMMANDS.has(first))
     throw new UsageError(`Unknown command: ${first}`);
+  if (first === "passkeys") {
+    if (second !== "reset" || rest.length > 0) {
+      throw new UsageError("Use: npx kdsah-hq passkeys reset");
+    }
+    return { command: "passkeys-reset" };
+  }
   const command = (first ?? "open") as CliCommand;
   if (
     command !== "open" &&

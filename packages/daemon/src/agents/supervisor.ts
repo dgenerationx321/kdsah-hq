@@ -71,6 +71,8 @@ export interface AgentSupervisor {
   startPolling(): void;
   /** Stops polling and waits for work already running, so nothing writes after shutdown. */
   stop(): Promise<void>;
+  /** Ends every running agent session in every wired project (passkey reset, ADR 0011). */
+  stopAll(): Promise<void>;
 }
 
 const opaqueIds: IdGen = { next: () => `hq_${randomBytes(9).toString("base64url")}` };
@@ -84,6 +86,11 @@ export const createAgentSupervisor = (deps: {
   registry: ProjectRegistry;
   wiring: AgentWiring;
   logger: Logger;
+  /**
+   * Agents start only once a passkey exists (ADR 0011): otherwise an agent could register its own
+   * and approve its own work. Absent: no such check (tests of the supervisor alone).
+   */
+  canStartAgents?: () => boolean;
 }): AgentSupervisor => {
   const { home, registry, wiring, logger } = deps;
   const tokens = new Map<string, string>();
@@ -162,6 +169,11 @@ export const createAgentSupervisor = (deps: {
     agentId: string,
     prompt?: string,
   ): Promise<void> => {
+    if (deps.canStartAgents?.() === false) {
+      throw new HqError("APPROVAL_REQUIRED", "Agents start only after you add a passkey", {
+        fix: "Open HQ in your browser and add a passkey (Windows Hello, Touch ID or a security key).",
+      });
+    }
     const project = registry.runtime(projectId);
     const runtime = runtimeFor(projectId);
     if (project.engine.state("agents")[agentId] === undefined) {
@@ -385,6 +397,17 @@ export const createAgentSupervisor = (deps: {
         }
       }, pollMs);
       poller.unref();
+    },
+    async stopAll() {
+      for (const projectId of wiredProjects()) {
+        const runtime = lookup(projectId);
+        if (runtime === undefined) continue;
+        for (const agent of Object.values(registry.runtime(projectId).engine.state("agents"))) {
+          await runtime.sessionHost.kill(agent.id).catch((error: unknown) => {
+            logger.warn({ err: error, projectId, agentId: agent.id }, "could not stop agent");
+          });
+        }
+      }
     },
     async stop() {
       stopping = true;
