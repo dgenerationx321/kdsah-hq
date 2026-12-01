@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { DomainSchema } from "../config/network-yaml.js";
 import { AgentIdSchema, OpaqueIdSchema, TaskIdSchema, TimestampSchema } from "../ids.js";
+import { sentenceFor } from "../errors.js";
 import { defineEvent } from "./common.js";
 
 /**
@@ -41,12 +42,9 @@ const VALUE_SCHEMA = {
 /** The requested value must fit its kind: a bare domain, a secret name or an account service. */
 const valueFitsKind = (event: { kind: AccessKind; value: string }, ctx: z.RefinementCtx): void => {
   const result = VALUE_SCHEMA[event.kind].safeParse(event.value);
-  if (!result.success) {
-    ctx.addIssue({
-      code: "custom",
-      path: ["value"],
-      message: result.error.issues[0]?.message ?? `is not a valid ${event.kind}`,
-    });
+  const issue = result.error?.issues[0];
+  if (issue !== undefined) {
+    ctx.addIssue({ code: "custom", path: ["value"], message: sentenceFor(issue) });
   }
 };
 
@@ -88,6 +86,13 @@ export const AccessGranted = defineEvent("access.granted", {
       message: `is required for scope ${event.scope}`,
     });
   }
+  if (event.scope !== "hour" && event.expiresAt !== undefined) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["expiresAt"],
+      message: `must be absent for scope ${event.scope}: only one-hour grants expire`,
+    });
+  }
   if (event.scope === "hour" && event.expiresAt === undefined) {
     ctx.addIssue({
       code: "custom",
@@ -107,6 +112,7 @@ export const AccountSignin = defineEvent("account.signin", {
   agentId: AgentIdSchema,
   accountId: OpaqueIdSchema,
   status: z.enum(["needed", "started", "done", "failed"]),
+  /** A plain status line written by HQ from redacted CLI output (login output may hold device codes). */
   detail: z.string().min(1).max(500).optional(),
 });
 

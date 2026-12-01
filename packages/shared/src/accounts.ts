@@ -29,9 +29,22 @@ export const ConnectAccountSchema = z
       .string()
       .min(1, { error: "must not be empty" })
       .max(60, { error: "must be at most 60 characters" }),
-    secret: z.string().min(1).max(10_000).optional(),
-    /** GitLab only: a self-hosted instance's base URL (§1.11). */
-    baseUrl: z.url({ protocol: /^https$/, error: "must be an https:// URL" }).optional(),
+    secret: z
+      .string()
+      .max(10_000, { error: "must be at most 10000 characters" })
+      .refine((v) => v.trim() !== "", { error: "must not be blank" })
+      .optional(),
+    /** GitLab only: a self-hosted instance's base URL (§1.11). Never carries credentials. */
+    baseUrl: z
+      .url({ protocol: /^https$/, error: "must be an https:// URL" })
+      .refine(
+        (v) => {
+          const url = new URL(v);
+          return url.username === "" && url.password === "" && url.search === "" && url.hash === "";
+        },
+        { error: "must not contain a user name, password, query or fragment" },
+      )
+      .optional(),
   })
   .superRefine((body, ctx) => {
     const kinds = ACCOUNT_KINDS[body.provider];

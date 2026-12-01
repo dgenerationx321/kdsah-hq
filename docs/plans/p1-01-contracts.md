@@ -37,3 +37,15 @@ input defaults and messages.
 events/events.test.ts, testing/event-fixtures.ts, mcp.ts, mcp.test.ts, accounts.ts, accounts.test.ts,
 index.ts}`, `packages/daemon/src/mcp/tools.ts`, `docs/adr/0007-access-events-and-mcp-inputs.md`,
 `docs/full-project.md`.
+
+## Review fixes (independent review, nothing blocking)
+
+1. `baseUrl` refuses user names, passwords, queries and fragments (a token could hide there).
+2. A value that does not fit its kind is reported with the formatter's plain sentence (`sentenceFor`
+   is exported from `errors.ts`); the account test asserts the whole sentence.
+3. `expiresAt` must be absent unless the scope is `hour`, so a stray expiry cannot end a permanent grant.
+4. Plan text aligned with ADR 0007 (`access.revoked`, denial via `action.resolved`).
+5. §1.5 `accounts` gets `base_url`; the global.db migration and per-project git tokens land with the
+   accounts API in P1-05.
+6. Plain-sentence messages for `secret` and `ask_user.options`; a blank secret is refused.
+7. ADR 0007's secrets wording made precise; `account.signin.detail` comes only from redacted output.

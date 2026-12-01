@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { ConnectAccountSchema } from "./accounts.js";
+import { describeZodIssues } from "./errors.js";
 
 const issue = (input: unknown): string => {
   const result = ConnectAccountSchema.safeParse(input);
   if (result.success) throw new Error("expected a validation error");
-  return result.error.issues.map((i) => `${i.path.join(".")} ${i.message}`).join("; ");
+  return describeZodIssues(result.error.issues).join("; ");
 };
 
 describe("ConnectAccountSchema", () => {
@@ -51,6 +52,24 @@ describe("ConnectAccountSchema", () => {
     expect(
       issue({ provider: "gitlab", kind: "pat", label: "x", secret: "s", baseUrl: "http://a.b" }),
     ).toMatch(/baseUrl must be an https:\/\/ URL/);
+  });
+
+  it("refuses credentials, queries and fragments in a base URL", () => {
+    for (const baseUrl of [
+      "https://user:glpat-xxx@git.example.com",
+      "https://git.example.com/?private_token=x",
+      "https://git.example.com/#x",
+    ]) {
+      expect(issue({ provider: "gitlab", kind: "pat", label: "x", secret: "s", baseUrl })).toMatch(
+        /baseUrl must not contain a user name, password, query or fragment/,
+      );
+    }
+  });
+
+  it("refuses a blank secret in plain words", () => {
+    expect(issue({ provider: "github", kind: "pat", label: "x", secret: "   " })).toMatch(
+      /secret must not be blank/,
+    );
   });
 
   it("refuses unknown fields", () => {

@@ -114,7 +114,12 @@ export const askUser = z.object({
     .max(2000, { error: "must be at most 2000 characters" }),
   /** Suggested answers the user can pick; they can always answer in their own words. */
   options: z
-    .array(z.string().min(1).max(100))
+    .array(
+      z
+        .string()
+        .min(1, { error: "must not be empty" })
+        .max(100, { error: "must be at most 100 characters" }),
+    )
     .max(6, { error: "must offer at most 6 options" })
     .default([]),
   taskId: TaskIdSchema.optional(),

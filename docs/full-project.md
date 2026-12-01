@@ -162,6 +162,7 @@ CREATE TABLE accounts (
   kind TEXT NOT NULL,              -- subscription | api_key | oauth | pat | bot_token
   label TEXT NOT NULL,
   secret_ref TEXT,                 -- pointer to OS keychain / sbx secret, never the secret
+  base_url TEXT,                   -- self-hosted GitLab only (ADR 0007)
   created_at TEXT NOT NULL
 );
 CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);

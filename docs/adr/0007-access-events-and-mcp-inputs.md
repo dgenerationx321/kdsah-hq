@@ -39,9 +39,13 @@ reason }` — `value` must fit its kind: a bare domain, a secret **name** (`^[A-
 
 - Grants and sign-in state are rebuildable from events; the Inbox, Settings → Network and the audit
   view (§1.13) read them from projections (P1-02, P1-10).
-- A secret's value can never be written into the event log through these events: the schema only
-  accepts a name.
+- The `value` field accepts only a name-shaped string for secrets, which keeps the request flow
+  from carrying secret values by design. It cannot tell an all-caps value from a name, and `reason`
+  and `detail` are free text, so HQ writes `account.signin.detail` only from redacted CLI output and
+  agents are told never to paste values (role file, Phase 2).
 
 ## Spec sections changed
 
-§1.5 (event types), §2.4 (note on the remaining tool inputs), §2.3 (accounts body).
+§1.5 (event types; `accounts.base_url` for self-hosted GitLab), §2.4 (note on the remaining tool
+inputs), §2.3 (accounts body). Follow-up for P1-05/P1-13: per-project git tokens (§1.4 "per project
+(fine-grained) or one global token") need a project link on accounts; added with the accounts API.

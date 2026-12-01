@@ -29,7 +29,7 @@ describe("access events (ADR 0007)", () => {
     ["domain", "https://api.razorpay.com", /value must be a bare lowercase domain/],
     ["domain", "api.razorpay.com/v1", /value must be a bare lowercase domain/],
     ["secret", "sk_live_123", /value must be a secret name like STRIPE_KEY/],
-    ["account", "bitbucket", /value/],
+    ["account", "bitbucket", /value must be one of anthropic, openai, github, gitlab, telegram/],
   ])("refuses a %s request for %s", (kind, value, pattern) => {
     expect(reasonFor({ ...requested, kind, value })).toMatch(pattern);
   });
@@ -49,6 +49,12 @@ describe("access events (ADR 0007)", () => {
     );
     expect(parseEvent({ ...withoutAgent, scope: "project", expiresAt: undefined }).type).toBe(
       "access.granted",
+    );
+  });
+
+  it("lets only one-hour grants expire", () => {
+    expect(reasonFor({ ...granted, scope: "agent" })).toMatch(
+      /expiresAt must be absent for scope agent: only one-hour grants expire/,
     );
   });
 
