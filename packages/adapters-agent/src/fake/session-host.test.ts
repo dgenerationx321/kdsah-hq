@@ -36,6 +36,21 @@ const workspace = (): string => {
 };
 
 const agent = { id: "meera" } as Agent;
+
+/** Alive as the session host sees it: a zombie (exited, not yet reaped) counts as gone. */
+const alive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+  if (process.platform !== "linux") return true;
+  try {
+    return !procStatIsExited(readFileSync(`/proc/${String(pid)}/stat`, "utf8"));
+  } catch {
+    return false; // gone between the two checks
+  }
+};
 const node = (code: string): string[] => [process.execPath, "-e", code];
 
 const waitFor = async (check: () => boolean, ms = 15_000): Promise<void> => {
@@ -118,6 +133,49 @@ describe("child-process session host", () => {
     const error: unknown = await host.start(agent, node(""), dir, {}).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(HqError);
     expect((error as HqError).code).toBe("CONFLICT");
+  });
+
+  it("kill ends every process the agent started, not only the agent", async () => {
+    const dir = workspace();
+    const host = createChildProcessSessionHost({ workspaceOf: () => dir });
+    // The agent starts a long-running child (like a shell or a dev server) and records its pid.
+    const script = [
+      "const { spawn } = require('child_process');",
+      "const c = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });",
+      "require('fs').writeFileSync('child.pid', String(c.pid));",
+      "setInterval(() => {}, 1000);",
+    ].join(";");
+    await host.start(agent, node(script), dir, {});
+    await waitFor(() => existsSync(join(dir, "child.pid")));
+    const childPid = Number(readFileSync(join(dir, "child.pid"), "utf8"));
+    try {
+      expect(alive(childPid)).toBe(true);
+      await host.kill("meera");
+      await waitFor(() => !alive(childPid), 10_000);
+      expect(await host.isAlive("meera")).toBe(false);
+    } finally {
+      try {
+        process.kill(childPid); // never leak it if the test fails (it would hold the folder)
+      } catch {
+        // already gone
+      }
+    }
+  });
+
+  it("kill forces an agent that ignores SIGTERM", async () => {
+    const dir = workspace();
+    const host = createChildProcessSessionHost({ workspaceOf: () => dir });
+    await host.start(
+      agent,
+      node(
+        "process.on('SIGTERM', () => {}); require('fs').writeFileSync('up', ''); setInterval(() => {}, 1000)",
+      ),
+      dir,
+      {},
+    );
+    await waitFor(() => existsSync(join(dir, "up")));
+    await host.kill("meera");
+    expect(await host.isAlive("meera")).toBe(false);
   });
 
   it("rejects a command that cannot start instead of crashing the daemon", async () => {
