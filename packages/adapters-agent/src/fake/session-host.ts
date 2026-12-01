@@ -235,9 +235,16 @@ export const createChildProcessSessionHost = (options: {
     kill: async (agentId) => {
       const pid = alive(agentId);
       if (pid === undefined) return;
-      if (!killTree(pid)) return; // already gone
-      const deadline = Date.now() + 10_000;
+      if (!killTree(pid)) return; // already gone (or the pid is no longer the agent)
+      const started = Date.now();
+      const deadline = started + 10_000;
+      let forced = false;
       while (isPidAlive(pid)) {
+        // A process that ignores SIGTERM gets SIGKILL after a grace period (Windows is already forced).
+        if (!forced && Date.now() - started > 3_000) {
+          forced = true;
+          killTree(pid, "SIGKILL");
+        }
         if (Date.now() > deadline) {
           throw new HqError(
             "INTERNAL",

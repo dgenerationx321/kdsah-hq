@@ -148,9 +148,33 @@ describe("child-process session host", () => {
     await host.start(agent, node(script), dir, {});
     await waitFor(() => existsSync(join(dir, "child.pid")));
     const childPid = Number(readFileSync(join(dir, "child.pid"), "utf8"));
-    expect(alive(childPid)).toBe(true);
+    try {
+      expect(alive(childPid)).toBe(true);
+      await host.kill("meera");
+      await waitFor(() => !alive(childPid), 10_000);
+      expect(await host.isAlive("meera")).toBe(false);
+    } finally {
+      try {
+        process.kill(childPid); // never leak it if the test fails (it would hold the folder)
+      } catch {
+        // already gone
+      }
+    }
+  });
+
+  it("kill forces an agent that ignores SIGTERM", async () => {
+    const dir = workspace();
+    const host = createChildProcessSessionHost({ workspaceOf: () => dir });
+    await host.start(
+      agent,
+      node(
+        "process.on('SIGTERM', () => {}); require('fs').writeFileSync('up', ''); setInterval(() => {}, 1000)",
+      ),
+      dir,
+      {},
+    );
+    await waitFor(() => existsSync(join(dir, "up")));
     await host.kill("meera");
-    await waitFor(() => !alive(childPid), 10_000);
     expect(await host.isAlive("meera")).toBe(false);
   });
 
