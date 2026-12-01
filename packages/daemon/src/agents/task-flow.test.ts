@@ -238,6 +238,51 @@ describe("agent sessions and recovery", () => {
   });
 });
 
+describe("recovery retry", () => {
+  it("a recovery that fails on start (provider unavailable) is retried by the poller until it works", async () => {
+    const s = await setup();
+    await s.daemon.stop(); // the agent never started: it has work and no session
+
+    // The provider fails its first three calls, as if a crashed process still held it.
+    let failures = 3;
+    const wiring: AgentWiring = {
+      ...s.wiring,
+      forProject: (projectId, tokens) => {
+        const runtime = s.wiring.forProject(projectId, tokens);
+        if (runtime === undefined) return undefined;
+        const listPullRequests = runtime.provider.listPullRequests.bind(runtime.provider);
+        return {
+          ...runtime,
+          provider: {
+            ...runtime.provider,
+            listPullRequests: () => {
+              if (failures > 0) {
+                failures -= 1;
+                return Promise.reject(new Error("provider briefly unavailable"));
+              }
+              return listPullRequests();
+            },
+          },
+        };
+      },
+    };
+    const again = await h.daemon(s.home, { port: s.port, agents: wiring });
+    expect(failures).toBeLessThan(3); // startup recovery already failed (and started no agent)
+    await until(
+      () => s.sessions.isAlive("meera"),
+      "the poller to retry recovery and start the agent",
+    );
+    await until(
+      () => openMergeItem(again, s.projectId) !== undefined,
+      "a merge item after the retried recovery",
+    );
+    const restarts = [...again.registry.runtime(s.projectId).store.since(0)].filter(
+      (e) => e.type === "agent.state" && e.restarted === true,
+    );
+    expect(restarts).toHaveLength(1);
+  });
+});
+
 describe("review of PR #13", () => {
   it("refuses to merge a head that was pushed after the checks, even if the provider already saw it", async () => {
     const s = await setup();

@@ -75,3 +75,5 @@ export const FakeAgentConfigSchema = z.strictObject({
 export type FakeAgentConfig = z.infer<typeof FakeAgentConfigSchema>;
 
 export const FAKE_DIR = ".fake-agent";
+/** Written by the fake agent with its pid when it finishes, inside FAKE_DIR. */
+export const EXITED_FILE = "exited";

@@ -40,9 +40,18 @@ export type PrStore = z.infer<typeof StoreSchema>;
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 const errno = (error: unknown): string | undefined => (error as NodeJS.ErrnoException).code;
 
-/** A lock untouched for this long belongs to a crashed process (live holders refresh it). */
-const STALE_MS = 30_000;
-const HEARTBEAT_MS = 5_000;
+/**
+ * A lock untouched for this long belongs to a crashed process: live holders refresh it every
+ * heartbeat, so a live lock is never this old unless five beats in a row were missed.
+ */
+const STALE_MS = 10_000;
+const HEARTBEAT_MS = 2_000;
+/**
+ * How long a waiter waits beyond the stale threshold. Waiting must outlast it: a process that crashed
+ * while holding the lock (a hard-killed daemon mid-poll) leaves a fresh lock, and the next process must
+ * be able to take it over rather than give up first.
+ */
+const WAIT_BEYOND_STALE_MS = 5_000;
 
 const storeError = (message: string, cause: unknown): HqError =>
   new HqError("STORAGE_FAILED", message, {
@@ -59,7 +68,13 @@ const storeError = (message: string, cause: unknown): HqError =>
  *   so two waiters cannot both remove locks and both write;
  * - only a missing store file reads as empty; any other read failure is an error, never a reset.
  */
-export const createPrStore = (bare: string) => {
+export const createPrStore = (
+  bare: string,
+  /** Tests shorten the stale threshold; the heartbeat stays well inside it. */
+  timing: { staleMs?: number } = {},
+) => {
+  const staleMs = timing.staleMs ?? STALE_MS;
+  const heartbeatMs = Math.min(HEARTBEAT_MS, Math.max(10, Math.floor(staleMs / 5)));
   const file = join(bare, "kdsah-prs.json");
   const lock = join(bare, "kdsah-prs.lock");
 
@@ -146,7 +161,7 @@ export const createPrStore = (bare: string) => {
   };
 
   const acquire = async (token: string): Promise<void> => {
-    const deadline = Date.now() + 15_000;
+    const deadline = Date.now() + staleMs + WAIT_BEYOND_STALE_MS;
     for (;;) {
       try {
         if (tryCreate(token)) return;
@@ -160,12 +175,13 @@ export const createPrStore = (bare: string) => {
       } catch {
         continue; // released meanwhile: try again at once
       }
-      if (age > STALE_MS) {
+      if (age > staleMs) {
         takeOverStale(holder, token);
         continue;
       }
       if (Date.now() > deadline) {
-        throw new HqError("CONFLICT", "The local PR store stayed locked for 15 seconds", {
+        const seconds = String(Math.round((staleMs + WAIT_BEYOND_STALE_MS) / 1000));
+        throw new HqError("CONFLICT", `The local PR store stayed locked for ${seconds} seconds`, {
           fix: `Delete ${lock} if no KDSah-HQ process is using it.`,
         });
       }
@@ -190,11 +206,20 @@ export const createPrStore = (bare: string) => {
         } catch {
           // the next beat tries again
         }
-      }, HEARTBEAT_MS);
+      }, heartbeatMs);
       heartbeat.unref();
       try {
         const { store, result } = await fn(read());
-        if (store !== undefined) write(store);
+        if (store !== undefined) {
+          // Our lock may have been taken over if this process stalled past the stale threshold;
+          // writing then could overwrite another process's change.
+          if (tokenIn(lock) !== token) {
+            throw new HqError("CONFLICT", "Lost the local PR store's lock before writing", {
+              fix: "Try again; another process took over the lock while this one was stalled.",
+            });
+          }
+          write(store);
+        }
         return result;
       } finally {
         clearInterval(heartbeat);

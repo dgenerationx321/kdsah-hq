@@ -3,6 +3,7 @@ import {
   createEventStore,
   createProjectionEngine,
   PHASE0_PROJECTIONS,
+  withSnapshotEvery,
   type Phase0Projections,
   type ProjectionEngine,
 } from "@kdsah-hq/core";
@@ -26,6 +27,8 @@ export const openProjectRuntime = (deps: {
   projectId: string;
   clock: Clock;
   logger: Logger;
+  /** Overrides every projection's snapshot interval (tests). */
+  snapshotEvery?: number;
 }): ProjectRuntime => {
   const { home, projectId, clock } = deps;
   for (const dir of [
@@ -40,7 +43,10 @@ export const openProjectRuntime = (deps: {
   try {
     const engine = createProjectionEngine({
       storage: db.storage,
-      registrations: PHASE0_PROJECTIONS,
+      registrations:
+        deps.snapshotEvery === undefined
+          ? PHASE0_PROJECTIONS
+          : withSnapshotEvery(deps.snapshotEvery),
       sink: createSqliteProjectionSink(db.db),
       logger,
     });

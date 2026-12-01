@@ -26,3 +26,23 @@ export const PHASE0_PROJECTIONS: {
 };
 
 export type Phase0Projections = typeof PHASE0_PROJECTIONS;
+
+/**
+ * The same projections with another snapshot interval (tests use a small one so snapshots are really
+ * written and loaded; production keeps each projection's own interval).
+ */
+export const withSnapshotEvery = (every: number): Phase0Projections => ({
+  tasks: { ...PHASE0_PROJECTIONS.tasks, projection: { ...tasksProjection, snapshotEvery: every } },
+  agents: {
+    ...PHASE0_PROJECTIONS.agents,
+    projection: { ...agentsProjection, snapshotEvery: every },
+  },
+  pullRequests: {
+    ...PHASE0_PROJECTIONS.pullRequests,
+    projection: { ...pullRequestsProjection, snapshotEvery: every },
+  },
+  actions: {
+    ...PHASE0_PROJECTIONS.actions,
+    projection: { ...actionsProjection, snapshotEvery: every },
+  },
+});

@@ -4,8 +4,8 @@ Spec: full-project.md §1.1, §1.2, §1.3, §1.4, §1.5, §1.17, §1.20, §1.21 
 Also consulted for the gate slice: §1.6 (AgentAdapter), §1.8 (hooks, MCP tools), §1.10 (role file schema),
 §1.11 (GitProvider, branch/PR rules), §2.1 (state machines), §2.4 (MCP schemas), §2.5 (recovery).
 
-Status: Approved 2026-11-30 (OQ-1 … OQ-9 defaults accepted)
-Stopped at / next step: P0-01 task plan written (docs/plans/p0-01-monorepo.md), waiting for approval.
+Status: Gate scenarios S1–S4 green in CI on all four OS jobs (P0-12, PR #14); awaiting the user's sign-off (CLAUDE.md "Current phase" is changed by the user)
+Stopped at / next step: all 12 tasks merged or in review; the user decides whether the Phase 0 gate has passed.
 
 ---
 
@@ -493,3 +493,30 @@ terminates. It is exported from the adapters-agent testing subpath and never use
   for its phase.
 - **MCP SDK Streamable HTTP inside Fastify.** Spike at the start of P0-09; fallback is a separate Node
   `http` handler mounted on the same port.
+
+## Results (2026-12-01)
+
+| Task                     | PR                                 | Notes                                                    |
+| ------------------------ | ---------------------------------- | -------------------------------------------------------- |
+| P0-01 Monorepo, CI       | #3 (#2 merged into the wrong base) | 4-OS CI incl. bare Linux; core purity lint rule          |
+| P0-02 shared schemas     | #4                                 | 32 events (ADR 0002), configs, ports                     |
+| P0-03 Event store        | #5                                 | SQLite WAL adapter, contract suite                       |
+| P0-04 Projections        | #6                                 | §2.1 enforced at append; property test (ADR 0003)        |
+| P0-05 Daemon lifecycle   | #7                                 | lock, Host check, auth bypass found and fixed (ADR 0004) |
+| P0-06 Registry + API     | #8                                 | WS stream exactly-once (ADR 0005)                        |
+| P0-07 CLI                | #9                                 | detached daemon, doctor, real-process tests              |
+| P0-08 Local git provider | #10                                | test-only (ADR 0001)                                     |
+| P0-09 Tokens, hooks, MCP | #11                                | stateless Team MCP, ACL table                            |
+| P0-10 Fake agent         | #12                                | idempotent resume, allowlisted env                       |
+| P0-11 Flow + recovery    | #13                                | reconcile, merge action, recovery (ADR 0006)             |
+| P0-12 Gate scenarios     | this PR                            | S1–S4 with real processes                                |
+
+Every PR had an independent review; all findings were fixed before merge (several real bugs: an auth
+bypass via percent-encoded paths, lock races, a WebSocket that blocked shutdown, a merge of an unchecked
+head, agent processes inheriting the daemon's secrets).
+
+Gate (`tests/scenario/gate.test.ts`), real daemon process + detached fake-agent processes + real git:
+S1 no crash · S2 daemon hard-killed after the push · S3 daemon and agent killed after the PR · S4
+daemon hard-killed while the PR is merged on the provider. Each checks: task done and PR merged; one
+`pr.opened`/`pr.merged`/`task.assigned`; snapshot + tail equals a full replay; every transition legal.
+Mutation check: with recovery disabled the gate fails.

@@ -7,6 +7,7 @@ import {
   openSync,
   readFileSync,
   readSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
@@ -14,7 +15,7 @@ import { uptime } from "node:os";
 import { join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { HqError, type SessionHost } from "@kdsah-hq/shared";
-import { FAKE_DIR } from "./script.js";
+import { EXITED_FILE, FAKE_DIR } from "./script.js";
 
 /**
  * The only parts of the daemon's environment an agent process gets: what a program needs to run
@@ -52,13 +53,38 @@ export const agentEnvironment = (extra: Record<string, string>): Record<string, 
   return { ...env, ...extra };
 };
 
+/**
+ * Whether a Linux `/proc/<pid>/stat` line describes a process that has already exited: a zombie (Z) or
+ * a dead one (X). The state follows the last ")" because the command name may contain spaces or ")".
+ */
+export const procStatIsExited = (stat: string): boolean => {
+  const state = stat
+    .slice(stat.lastIndexOf(")") + 1)
+    .trim()
+    .charAt(0);
+  return state === "Z" || state === "X";
+};
+
+/**
+ * An orphaned agent (its daemon was killed) is reparented to PID 1; in a container whose PID 1 does
+ * not reap children it stays a zombie after it exits, and signal 0 still succeeds for it.
+ */
+const isExitedOnLinux = (pid: number): boolean => {
+  if (process.platform !== "linux") return false;
+  try {
+    return procStatIsExited(readFileSync(`/proc/${String(pid)}/stat`, "utf8"));
+  } catch {
+    return false; // no /proc: rely on the signal check
+  }
+};
+
 const isPidAlive = (pid: number): boolean => {
   try {
     process.kill(pid, 0);
-    return true;
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === "EPERM";
   }
+  return !isExitedOnLinux(pid);
 };
 
 interface PidRecord {
@@ -79,6 +105,19 @@ export const createChildProcessSessionHost = (options: {
   const pidFile = (agentId: string): string => join(options.workspaceOf(agentId), FAKE_DIR, "pid");
   const logFile = (agentId: string): string =>
     join(options.workspaceOf(agentId), FAKE_DIR, "output.log");
+
+  const exitedFile = (agentId: string): string =>
+    join(options.workspaceOf(agentId), FAKE_DIR, EXITED_FILE);
+
+  /** The pid the agent reported when it finished, if it did. */
+  const exitedPid = (agentId: string): number | undefined => {
+    try {
+      const pid = Number(readFileSync(exitedFile(agentId), "utf8").trim());
+      return Number.isInteger(pid) ? pid : undefined;
+    } catch {
+      return undefined;
+    }
+  };
 
   const readPid = (agentId: string): PidRecord | undefined => {
     try {
@@ -104,6 +143,7 @@ export const createChildProcessSessionHost = (options: {
     if (record === undefined) return undefined;
     const bootedAt = Date.now() - uptime() * 1000;
     if (record.startedAt < bootedAt) return undefined; // from before the last boot: pid was reused
+    if (exitedPid(agentId) === record.pid) return undefined; // finished: a live pid now is someone else
     return isPidAlive(record.pid) ? record.pid : undefined;
   };
 
@@ -124,6 +164,7 @@ export const createChildProcessSessionHost = (options: {
           return;
         }
         mkdirSync(join(cwd, FAKE_DIR), { recursive: true });
+        rmSync(exitedFile(agent.id), { force: true });
         const log = openSync(logFile(agent.id), "a");
         const child = spawn(command, args, {
           cwd,

@@ -17,6 +17,7 @@ import type { HqHome } from "../home.js";
 import type { ProjectRegistry } from "../projects/registry.js";
 import type { ProjectRuntime } from "../projects/runtime.js";
 import { provisionWorkspace } from "../workspace/plain.js";
+import { validateSessionEnv } from "./session-env.js";
 import { mintAgentToken } from "./tokens.js";
 
 /** What a project's agents run on: injected (fakes in tests, real CLIs and providers in Phase 1). */
@@ -29,6 +30,8 @@ export interface AgentRuntime {
   gateRunner: GateRunner;
   /** Gates a PR must pass after the checks; none in Phase 0 (OQ-2). */
   requiredGates?: readonly GateKind[];
+  /** Extra environment for agent sessions (never secrets; agents get an allowlisted env otherwise). */
+  sessionEnv?: Record<string, string>;
 }
 
 export interface AgentWiring {
@@ -47,7 +50,11 @@ export interface AgentSupervisor {
   startAgent(projectId: string, agentId: string, prompt?: string): Promise<void>;
   /** One pass: PRs from the provider, then checks and gates for tasks that are due. */
   reconcile(projectId: string): Promise<void>;
-  /** Daemon start (§2.5): reconcile, then restart or return work as the recovery plan says. */
+  /**
+   * Daemon start (§2.5): reconcile, then restart or return work as the recovery plan says. If it
+   * fails (e.g. the provider is briefly unavailable) the project stays pending and every poll retries
+   * recovery instead of a plain reconcile, until it succeeds.
+   */
   recover(projectId: string): Promise<void>;
   /** The user's merge decision (§1.9), atomic with respect to polls and other decisions. */
   resolveMerge(
@@ -78,6 +85,27 @@ export const createAgentSupervisor = (deps: {
   const queues = new Map<string, Promise<unknown>>();
   let poller: NodeJS.Timeout | undefined;
   let stopping = false;
+  /**
+   * Projects whose recovery failed, with the attempt count and when the next retry is due. Retries back
+   * off exponentially (poll interval doubling, at most a minute), so a lasting fault neither floods the
+   * log nor appends a restart event on every poll.
+   */
+  const pendingRecovery = new Map<string, { attempts: number; nextAt: number }>();
+  const pollMs = wiring.pollMs ?? 2_000;
+  const recoveryFailed = (projectId: string): void => {
+    const attempts = (pendingRecovery.get(projectId)?.attempts ?? 0) + 1;
+    const delay = Math.min(pollMs * 2 ** (attempts - 1), 60_000);
+    pendingRecovery.set(projectId, { attempts, nextAt: Date.now() + delay });
+  };
+  const runRecovery = async (projectId: string): Promise<void> => {
+    try {
+      await recoverNow(projectId);
+    } catch (error) {
+      recoveryFailed(projectId);
+      throw error;
+    }
+    pendingRecovery.delete(projectId);
+  };
 
   const key = (projectId: string, agentId: string): string => `${projectId}/${agentId}`;
 
@@ -103,6 +131,7 @@ export const createAgentSupervisor = (deps: {
     if (runtime === undefined) {
       throw new HqError("NOT_FOUND", `Agents of project ${projectId} are not run by this daemon`);
     }
+    if (runtime.sessionEnv !== undefined) validateSessionEnv(runtime.sessionEnv);
     return runtime;
   };
 
@@ -157,6 +186,7 @@ export const createAgentSupervisor = (deps: {
     });
     await runtime.sessionHost.kill(agentId);
     await runtime.sessionHost.start(agent, runtime.adapter.launchCommand(agent), workspace, {
+      ...runtime.sessionEnv,
       ...(prompt === undefined ? {} : { HQ_RESUME_PROMPT: prompt }),
     });
     logger.info({ projectId, agentId }, "agent session started");
@@ -313,18 +343,27 @@ export const createAgentSupervisor = (deps: {
     startAgent: (projectId, agentId, prompt) =>
       queued(projectId, () => startAgentNow(projectId, agentId, prompt)),
     reconcile: (projectId) => queued(projectId, () => reconcileNow(projectId)),
-    recover: (projectId) => queued(projectId, () => recoverNow(projectId)),
+    recover: (projectId) => queued(projectId, () => runRecovery(projectId)),
     resolveMerge: (projectId, actionId, decision) =>
       queued(projectId, () => resolveMergeNow(projectId, actionId, decision)),
     startPolling() {
       poller ??= setInterval(() => {
         for (const projectId of wiredProjects()) {
-          void queued(projectId, () => reconcileNow(projectId)).catch((error: unknown) => {
-            if (!stopping)
-              logger.warn({ err: error, projectId }, "PR reconcile failed; will retry");
+          const recovering = pendingRecovery.has(projectId);
+          void queued(projectId, async () => {
+            const pending = pendingRecovery.get(projectId);
+            if (pending === undefined) return reconcileNow(projectId);
+            if (Date.now() < pending.nextAt) return; // backing off
+            await runRecovery(projectId);
+            logger.info({ projectId }, "recovery completed on retry");
+          }).catch((error: unknown) => {
+            if (!stopping) {
+              const what = recovering ? "recovery" : "PR reconcile";
+              logger.warn({ err: error, projectId }, `${what} failed; will retry`);
+            }
           });
         }
-      }, wiring.pollMs ?? 2_000);
+      }, pollMs);
       poller.unref();
     },
     async stop() {

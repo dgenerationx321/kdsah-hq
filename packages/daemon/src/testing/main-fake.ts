@@ -26,6 +26,10 @@ const ConfigSchema = z.strictObject({
   bare: z.string().min(1),
   defaultBranch: z.string().default("main"),
   pollMs: z.number().int().positive().default(250),
+  /** Small values make the gate really write and load projection snapshots. */
+  snapshotEvery: z.number().int().positive().optional(),
+  /** Extra environment for agent processes (e.g. KDSAH_FAKE_PAUSE). */
+  agentEnv: z.record(z.string(), z.string()).default({}),
   /** Script per agent id. */
   scripts: z.record(z.string(), FakeScriptSchema),
 });
@@ -63,6 +67,7 @@ const main = async (): Promise<void> => {
       }),
       remote: config.bare,
       gateRunner: passThroughGateRunner,
+      sessionEnv: config.agentEnv,
     }),
   };
 
@@ -71,6 +76,7 @@ const main = async (): Promise<void> => {
     version: "0.0.0-test",
     port: config.port,
     agents: wiring,
+    ...(config.snapshotEvery === undefined ? {} : { snapshotEvery: config.snapshotEvery }),
   });
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
     process.once(signal, () => {

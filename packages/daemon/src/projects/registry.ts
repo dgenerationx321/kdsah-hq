@@ -70,6 +70,7 @@ export const createProjectRegistry = (deps: {
   globalDb: GlobalDb;
   clock: Clock;
   logger: Logger;
+  snapshotEvery?: number;
 }): ProjectRegistry => {
   const { home, globalDb, clock, logger } = deps;
   const db = globalDb.db;
@@ -92,7 +93,13 @@ export const createProjectRegistry = (deps: {
     requireRow(id);
     let open = runtimes.get(id);
     if (open === undefined) {
-      open = openProjectRuntime({ home, projectId: id, clock, logger });
+      open = openProjectRuntime({
+        home,
+        projectId: id,
+        clock,
+        logger,
+        ...(deps.snapshotEvery === undefined ? {} : { snapshotEvery: deps.snapshotEvery }),
+      });
       runtimes.set(id, open);
     }
     return open;
