@@ -67,8 +67,9 @@ Work non-stop, task after task, without waiting for my OK:
 2. Implement, then run pnpm lint && pnpm typecheck && pnpm test (+ test:scenario).
 3. Open the PR, then get an independent review of the diff (a fresh-context reviewer, not
    your own re-read) and fix what it finds.
-4. Merge only when CI is green on all four jobs (Ubuntu, macOS, Windows, bare Linux) and the
-   review has nothing blocking. Delete the branch, mark the plan Done, start the next task.
+4. Merge only when CI is green on the three PR jobs (Ubuntu, Windows, bare Linux) and the
+   review has nothing blocking. macOS runs by hand (workflow `macos`) at every phase gate and
+   before releases (ADR 0013). Delete the branch, mark the plan Done, start the next task.
 5. Summarise each merged task in a few lines: what, decisions/ADRs, test results.
 
 Stop and ask me before:

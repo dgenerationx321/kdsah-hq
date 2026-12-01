@@ -60,7 +60,7 @@ All session hosts live in `adapters-agent/src/session/`; the daemon owns the ter
 ## Tests
 
 - One contract suite (`session/contract.ts`) run against every host that can run here: fake (all OS),
-  pty (all OS), tmux (where tmux exists; CI installs it on Ubuntu and macOS; skipped with the reason on
+  pty (all OS), tmux (where tmux exists; CI installs it on Ubuntu, and the manual `macos` workflow on macOS (ADR 0013); skipped with the reason on
   Windows and bare Linux). It proves: start → alive → output arrives; a second start → `CONFLICT`;
   only the allowed environment reaches the agent (a daemon variable does not); `write` refuses any
   text but the nudge and delivers the nudge to the program's input (tmux/pty); `kill` ends the agent
