@@ -22,7 +22,16 @@ Date: 2026-12-01 · Status: Accepted · Phase plan: docs/plans/phase-1.md (P1-02
 3. Replay (snapshot + tail, or from zero) applies the same pruning, so the in-memory state is
    identical either way. When a table must be rewritten from events (format change or damaged
    snapshot), rows settled during that replay are passed to `replaceAll` together with the open rows.
-4. Only projections with a table may settle rows. `messages` settles a row when it is delivered.
+4. Only projections with a table may settle rows. `messages` settles a row when it is delivered, and
+   at once when it is addressed to `user` or `hq` (it is never delivered to an agent session), so
+   memory holds only the agents' queue.
+5. A settled row is no longer in memory, so the projection cannot see that its id is taken. The table
+   is the record of settled rows and enforces it inside the append transaction: the messages sink only
+   updates a stored message while it is still open, and refuses (`ILLEGAL_TRANSITION`, the append is
+   rolled back) a new message whose id belongs to a settled one. A table rewrite keeps the last value
+   per id, so an old log can never block a rebuild.
+6. Pruning checks only rows that changed in that append (and nothing when the projection's state did
+   not change), so appends that do not touch messages cost nothing extra.
 
 ## Consequences
 
@@ -30,7 +39,8 @@ Date: 2026-12-01 · Status: Accepted · Phase plan: docs/plans/phase-1.md (P1-02
 - A second `message.delivered` for a delivered message is reported as "does not exist or was already
   delivered" (the row is no longer in memory); it stays illegal.
 - Thread and history reads (`check_inbox` context, UI) query the `messages` table; P1-03 adds the
-  index it needs (`messages(to_id, delivered_at)` / `thread_id`).
+  index it needs (`messages(to_id, delivered_at)` / `thread_id`). The project snapshot's `messages`
+  is the open queue only; a paged history endpoint over the table comes with the UI's message feed.
 
 ## Spec sections changed
 

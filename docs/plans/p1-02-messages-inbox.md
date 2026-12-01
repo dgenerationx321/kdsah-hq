@@ -49,3 +49,12 @@ projection-sink.test.ts}`, `packages/daemon/src/http/routes/projects.ts`, rename
    only append `message.delivered` for `lead` messages when the caller is the lead, with a test.
 3. Two requests can no longer share one Inbox item, so a denial always reaches exactly one request.
 4. `access.revoked { expired }` is refused for a grant without an expiry or before its expiry time.
+
+## Second review (fix delta, one blocking finding — fixed)
+
+5. **Blocking:** a delivered (settled) message's id could be reused, overwriting history and able to
+   break a later rebuild. The messages sink now refuses it inside the append transaction (mutation-
+   checked test); table rewrites keep the last value per id.
+6. Messages to `user`/`hq` are settled at once, so memory holds only the agents' queue; pruning checks
+   only rows that changed (no cost for appends that do not touch messages).
+7. The snapshot's `messages` is the open queue; a paged history endpoint comes with the message feed.

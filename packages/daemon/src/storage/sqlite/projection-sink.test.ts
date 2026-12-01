@@ -144,6 +144,35 @@ describe("SQLite projection tables", () => {
     expect(rows(second.db, "tasks")).toEqual([expect.objectContaining({ status: "checks" })]);
   });
 
+  it("refuse a message id that was already used by a delivered message", () => {
+    const { db, store } = start("message-reuse.db");
+    store.appendMany(
+      [
+        ev("message.sent", { messageId: "msg_000001", toId: "meera" }),
+        ev("message.delivered", { messageId: "msg_000001", agentId: "meera" }),
+      ],
+      { actor: "hq" },
+    );
+    const before = { messages: rows(db, "messages"), events: rows(db, "events").length };
+    expect(() =>
+      store.append(ev("message.sent", { messageId: "msg_000001", toId: "ravi" }), { actor: "hq" }),
+    ).toThrow(/Message msg_000001 already exists/);
+    expect(rows(db, "messages")).toEqual(before.messages);
+    expect(rows(db, "events")).toHaveLength(before.events);
+  });
+
+  it("settle messages to the user at once: in the table, never in the agents' queue", () => {
+    const { db, engine, store } = start("message-user.db");
+    store.append(ev("message.sent", { messageId: "msg_000009", toId: "user" }), { actor: "hq" });
+    expect(rows(db, "messages")).toEqual([
+      expect.objectContaining({ id: "msg_000009", to_id: "user" }),
+    ]);
+    expect(engine.state("messages")).toEqual({});
+    expect(() =>
+      store.append(ev("message.sent", { messageId: "msg_000009", toId: "user" }), { actor: "hq" }),
+    ).toThrow(/already exists/);
+  });
+
   it("keep delivered messages when the messages table is rewritten after a format change", () => {
     const messagesEvery = (version: number): HqProjections => ({
       ...HQ_PROJECTIONS,

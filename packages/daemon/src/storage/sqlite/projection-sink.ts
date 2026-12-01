@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import type {
   ActionRow,
@@ -9,7 +9,7 @@ import type {
   PullRequestRow,
   TaskRow,
 } from "@kdsah-hq/core";
-import { SIZE_WEIGHT } from "@kdsah-hq/shared";
+import { HqError, SIZE_WEIGHT } from "@kdsah-hq/shared";
 import { withSqliteErrors } from "./errors.js";
 import { actionItems, agents, messages, pullRequests, tasks } from "./schema.js";
 
@@ -173,10 +173,20 @@ export const createSqliteProjectionSink = (
       withSqliteErrors("updating the messages table", () => {
         for (const row of upserts) {
           const values = messageValues(row);
-          db.insert(messages)
+          // A delivered (settled) message left memory, so only the table can tell that its id is
+          // taken (ADR 0008): an update applies only while the stored message is still undelivered.
+          const result = db
+            .insert(messages)
             .values(values)
-            .onConflictDoUpdate({ target: messages.id, set: values })
+            .onConflictDoUpdate({
+              target: messages.id,
+              set: values,
+              setWhere: sql`${messages.deliveredAt} IS NULL AND ${messages.toId} NOT IN ('user', 'hq')`,
+            })
             .run();
+          if (result.changes === 0) {
+            throw new HqError("ILLEGAL_TRANSITION", `Message ${row.id} already exists`);
+          }
         }
         for (const id of deletes) db.delete(messages).where(eq(messages.id, id)).run();
       });
@@ -184,7 +194,9 @@ export const createSqliteProjectionSink = (
     replaceAll: (rows) => {
       withSqliteErrors("rewriting the messages table", () => {
         db.delete(messages).run();
-        for (const row of rows) db.insert(messages).values(messageValues(row)).run();
+        // Last value per id, so a log written before uniqueness was enforced cannot block a rebuild.
+        const byId = new Map(rows.map((row) => [row.id, row]));
+        for (const row of byId.values()) db.insert(messages).values(messageValues(row)).run();
       });
     },
   },

@@ -38,12 +38,15 @@ export const HQ_PROJECTIONS: {
   // v2: rows carry checkedSha.
   pullRequests: { projection: pullRequestsProjection, initial: {}, version: 2 },
   actions: { projection: actionsProjection, initial: {}, version: 1 },
-  // Delivered messages are settled: history in the messages table, only the queue in memory (ADR 0008).
+  // Delivered messages, and messages to the user or HQ (never delivered to an agent), are settled:
+  // history in the messages table, only the agents' queue in memory (ADR 0008).
   messages: {
     projection: messagesProjection,
     initial: {},
     version: 1,
-    settled: settledWhen<MessageRow>((row) => row.deliveredAt !== undefined),
+    settled: settledWhen<MessageRow>(
+      (row) => row.deliveredAt !== undefined || row.toId === "user" || row.toId === "hq",
+    ),
   },
   accessRequests: { projection: accessRequestsProjection, initial: {}, version: 1 },
   grants: { projection: grantsProjection, initial: {}, version: 1 },
