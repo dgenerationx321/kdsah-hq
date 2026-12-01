@@ -77,7 +77,7 @@ export interface AgentSupervisor {
    * Passkey reset (ADR 0011): in each wired project's queue, ends every agent session, marks the
    * agent offline and replaces its token hash, so no old token works any more.
    */
-  stopAll(): Promise<void>;
+  stopAll(): Promise<{ allStopped: boolean }>;
   /**
    * Whether any agent session is alive, asked of the session hosts themselves. A project whose
    * host cannot answer counts as alive: the answer guards passkey registration, so it fails safe.
@@ -174,6 +174,21 @@ export const createAgentSupervisor = (deps: {
     if (events.length > 0) project.store.appendMany(events, { actor: "hq" });
   };
 
+  /** Marks an agent offline under a fresh hash nobody holds, so its token stops working (§1.6). */
+  const revoke = (project: ProjectRuntime, projectId: string, agentId: string): void => {
+    tokens.delete(key(projectId, agentId));
+    project.store.append(
+      {
+        type: "agent.state",
+        agentId: agentId as never,
+        status: "offline",
+        reason: "user",
+        tokenHash: mintAgentToken().tokenHash,
+      },
+      { actor: "hq" },
+    );
+  };
+
   const startAgentNow = async (
     projectId: string,
     agentId: string,
@@ -205,24 +220,30 @@ export const createAgentSupervisor = (deps: {
     const row = project.engine.state("agents")[agentId];
     if (row === undefined) throw new HqError("INTERNAL", `Agent ${agentId} vanished`);
     const agent: Agent = { ...row };
-    const workspace = await provisionWorkspace({
-      home,
-      projectId,
-      agent,
-      remote: runtime.remote,
-      adapter: runtime.adapter,
-    });
-    await runtime.sessionHost.kill(agentId);
-    // Again right before the session starts: a passkey reset may have run while provisioning.
-    if (deps.canStartAgents?.() === false) {
-      throw new HqError("APPROVAL_REQUIRED", "Agents start only after you add a passkey", {
-        fix: "Open HQ in your browser and add a passkey (Windows Hello, Touch ID or a security key).",
+    try {
+      const workspace = await provisionWorkspace({
+        home,
+        projectId,
+        agent,
+        remote: runtime.remote,
+        adapter: runtime.adapter,
       });
+      await runtime.sessionHost.kill(agentId);
+      // Again right before the session starts: a passkey reset may have run while provisioning.
+      if (deps.canStartAgents?.() === false) {
+        throw new HqError("APPROVAL_REQUIRED", "Agents start only after you add a passkey", {
+          fix: "Open HQ in your browser and add a passkey (Windows Hello, Touch ID or a security key).",
+        });
+      }
+      await runtime.sessionHost.start(agent, runtime.adapter.launchCommand(agent), workspace, {
+        ...runtime.sessionEnv,
+        ...(prompt === undefined ? {} : { HQ_RESUME_PROMPT: prompt }),
+      });
+    } catch (error: unknown) {
+      // No session: the token minted for it must not stay valid (it may already be on disk).
+      revoke(project, projectId, agentId);
+      throw error;
     }
-    await runtime.sessionHost.start(agent, runtime.adapter.launchCommand(agent), workspace, {
-      ...runtime.sessionEnv,
-      ...(prompt === undefined ? {} : { HQ_RESUME_PROMPT: prompt }),
-    });
     logger.info({ projectId, agentId }, "agent session started");
   };
 
@@ -380,23 +401,17 @@ export const createAgentSupervisor = (deps: {
   const stopProjectNow = async (projectId: string): Promise<void> => {
     const project = registry.runtime(projectId);
     const runtime = runtimeFor(projectId);
+    const failed: string[] = [];
     for (const agent of Object.values(project.engine.state("agents"))) {
-      tokens.delete(key(projectId, agent.id));
+      // Revoked first, so the agent cannot act while its session is being ended.
+      if (agent.status !== "stopped") revoke(project, projectId, agent.id);
       await runtime.sessionHost.kill(agent.id).catch((error: unknown) => {
+        failed.push(agent.id);
         logger.warn({ err: error, projectId, agentId: agent.id }, "could not stop agent");
       });
-      if (agent.status === "stopped") continue;
-      // A fresh hash nobody holds: the agent's old token stops working at once (§1.6).
-      project.store.append(
-        {
-          type: "agent.state",
-          agentId: agent.id,
-          status: "offline",
-          reason: "user",
-          tokenHash: mintAgentToken().tokenHash,
-        },
-        { actor: "hq" },
-      );
+    }
+    if (failed.length > 0) {
+      throw new HqError("INTERNAL", `Could not stop ${failed.join(", ")} in ${projectId}`);
     }
   };
 
@@ -449,11 +464,14 @@ export const createAgentSupervisor = (deps: {
       const results = await Promise.allSettled(
         wiredProjects().map((projectId) => queued(projectId, () => stopProjectNow(projectId))),
       );
+      let allStopped = true;
       for (const r of results) {
         if (r.status === "rejected") {
+          allStopped = false;
           logger.warn({ err: r.reason as unknown }, "could not stop a project's agents");
         }
       }
+      return { allStopped };
     },
     async agentsAlive() {
       for (const projectId of wiredProjects()) {

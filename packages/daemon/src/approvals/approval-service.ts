@@ -18,6 +18,7 @@ import type { PasskeyRow, PasskeyStore } from "./passkey-store.js";
 export const RP_ID = "localhost";
 const CHALLENGE_TTL_MS = 5 * 60_000;
 const MAX_PENDING = 256;
+const MAX_REGISTRATIONS = 32;
 
 /**
  * What one approval confirms: exactly one decision on one Inbox item — with a hash of its payload and,
@@ -86,8 +87,34 @@ const required = (what: string): HqError =>
 
 const TransportsSchema = z.array(z.string().max(32)).max(16);
 
+interface PinnedKey {
+  credentialId: string;
+  publicKey: string;
+  transports: string[];
+  fingerprint: string;
+}
+
+/** Stored transports, or none when the column holds anything unexpected. */
+const parseTransports = (raw: string | null): string[] => {
+  if (raw === null) return [];
+  try {
+    const parsed = TransportsSchema.safeParse(JSON.parse(raw));
+    return parsed.success ? parsed.data : [];
+  } catch {
+    return [];
+  }
+};
+
 /** The fields that make a passkey a passkey: any change outside HQ is tampering. */
 const fingerprint = (r: PasskeyRow): string => `${r.id}\u0000${r.credentialId}\u0000${r.publicKey}`;
+
+/** What HQ remembers of a passkey it registered. */
+const pin = (r: PasskeyRow): PinnedKey => ({
+  credentialId: r.credentialId,
+  publicKey: r.publicKey,
+  transports: parseTransports(r.transports),
+  fingerprint: fingerprint(r),
+});
 
 /**
  * Passkey approvals (OQ-13, ADR 0011). Every approval point is confirmed with a WebAuthn assertion
@@ -106,8 +133,11 @@ export const createApprovalService = (deps: {
   const { store, clock, logger } = deps;
   const origin = (): string => `http://${RP_ID}:${String(deps.port())}`;
   const now = (): number => clock.now().getTime();
-  /** The passkeys HQ knows: loaded at start, changed only by register and reset. */
-  let pinned = new Map<string, string>(store.all().map((r) => [r.id, fingerprint(r)]));
+  /**
+   * The passkeys HQ knows, keyed by credential id: loaded at start, changed only by register and
+   * reset. Verification uses the public key pinned here, never one read back from the database.
+   */
+  let pinned = new Map<string, PinnedKey>(store.all().map((r) => [r.credentialId, pin(r)]));
   let alarm = false;
   const pending = new Map<
     string,
@@ -122,7 +152,8 @@ export const createApprovalService = (deps: {
     if (alarm) return;
     const rows = store.all();
     const same =
-      rows.length === pinned.size && rows.every((r) => pinned.get(r.id) === fingerprint(r));
+      rows.length === pinned.size &&
+      rows.every((r) => pinned.get(r.credentialId)?.fingerprint === fingerprint(r));
     if (!same) {
       alarm = true;
       logger?.error(
@@ -139,11 +170,18 @@ export const createApprovalService = (deps: {
         fix: "Stop the agents, check this machine, then run npx kdsah-hq passkeys reset and add your passkey again.",
       },
     );
+  const evictOldest = (map: Map<string, unknown>, max: number) => {
+    while (map.size > max) map.delete(map.keys().next().value ?? "");
+  };
   const prune = () => {
     for (const [id, p] of pending) if (p.expiresAt < now()) pending.delete(id);
     for (const [id, r] of registrations) if (r.expiresAt < now()) registrations.delete(id);
-    while (pending.size > MAX_PENDING) pending.delete(pending.keys().next().value ?? "");
+    evictOldest(pending, MAX_PENDING);
+    evictOldest(registrations, MAX_REGISTRATIONS);
   };
+  /** The registration rule: with a passkey, only an approved slot; without one, no agent alive. */
+  const ruleHolds = (approved: boolean, agentsAlive: boolean): boolean =>
+    service.hasPasskey() ? approved : !agentsAlive;
 
   const service: ApprovalService = {
     hasPasskey: () => pinned.size > 0,
@@ -155,7 +193,7 @@ export const createApprovalService = (deps: {
     list: () =>
       store
         .all()
-        .filter((r) => pinned.has(r.id))
+        .filter((r) => pinned.has(r.credentialId))
         .map((r) => ({
           id: r.id,
           name: r.name,
@@ -186,7 +224,7 @@ export const createApprovalService = (deps: {
         userDisplayName: "KDSah-HQ",
         attestationType: "none",
         authenticatorSelection: { userVerification: "required", residentKey: "preferred" },
-        excludeCredentials: store.all().map((r) => ({ id: r.credentialId })),
+        excludeCredentials: [...pinned.keys()].map((id) => ({ id })),
       });
       const registrationId = newOpaqueId("reg");
       registrations.set(registrationId, {
@@ -194,6 +232,7 @@ export const createApprovalService = (deps: {
         expiresAt: now() + CHALLENGE_TTL_MS,
         approved,
       });
+      evictOldest(registrations, MAX_REGISTRATIONS);
       return { registrationId, options };
     },
 
@@ -204,13 +243,13 @@ export const createApprovalService = (deps: {
       if (slot === undefined || slot.expiresAt < now()) {
         throw new HqError("APPROVAL_REQUIRED", "Ask for new passkey options first; these expired");
       }
-      // The rule again, now: someone may have registered meanwhile, or an agent may have started.
-      if (service.hasPasskey() ? !slot.approved : agentsAlive) {
-        throw new HqError(
+      const changed = () =>
+        new HqError(
           "CONFLICT",
           "The passkey rule changed since these options were issued; start again",
         );
-      }
+      // The rule again, now: someone may have registered meanwhile, or an agent may have started.
+      if (!ruleHolds(slot.approved, agentsAlive)) throw changed();
       const result = await verifyRegistrationResponse({
         response,
         expectedChallenge: slot.challenge,
@@ -224,6 +263,9 @@ export const createApprovalService = (deps: {
       });
       if (!result.verified)
         throw new HqError("VALIDATION_FAILED", "The passkey could not be verified");
+      // And once more after the await: another registration may have finished while this one verified.
+      if (service.tampered()) throw tamperError();
+      if (!ruleHolds(slot.approved, agentsAlive)) throw changed();
       const { credential } = result.registrationInfo;
       const row: PasskeyRow = {
         id: newOpaqueId("pk"),
@@ -237,14 +279,20 @@ export const createApprovalService = (deps: {
         lastUsedAt: null,
       };
       store.add(row);
-      pinned = new Map(pinned).set(row.id, fingerprint(row));
+      pinned = new Map(pinned).set(row.credentialId, pin(row));
+      logger?.warn({ passkeyId: row.id, name: row.name }, "passkey added");
       return { id: row.id, name: row.name, createdAt: row.createdAt };
     },
 
     async approvalOptions(binding) {
       if (service.tampered()) throw tamperError();
+      if (!service.hasPasskey()) {
+        throw new HqError("APPROVAL_REQUIRED", "No passkey is registered yet", {
+          fix: "Open HQ in your browser and add a passkey (Windows Hello, Touch ID or a security key).",
+        });
+      }
       prune();
-      // One open challenge per decision: asking again replaces it, so nobody can flood them out.
+      // One open challenge per decision: asking again replaces it.
       const key = bindingKey(binding);
       for (const [id, p] of pending) if (bindingKey(p.binding) === key) pending.delete(id);
       const challengeId = newOpaqueId("apr");
@@ -252,16 +300,17 @@ export const createApprovalService = (deps: {
         rpID: RP_ID,
         challenge: randomBytes(32).toString("base64url"),
         userVerification: "required",
-        allowCredentials: store
-          .all()
-          .filter((r) => pinned.has(r.id))
-          .map((r) => ({ id: r.credentialId })),
+        allowCredentials: [...pinned.values()].map((p) => ({
+          id: p.credentialId,
+          ...(p.transports.length === 0 ? {} : { transports: p.transports }),
+        })),
       });
       pending.set(challengeId, {
         challenge: options.challenge,
         binding,
         expiresAt: now() + CHALLENGE_TTL_MS,
       });
+      evictOldest(pending, MAX_PENDING);
       return { challengeId, options };
     },
 
@@ -278,11 +327,14 @@ export const createApprovalService = (deps: {
       ) {
         throw required(what);
       }
-      const row = store.byCredentialId(proof.response.id);
-      if (row === undefined || !pinned.has(row.id)) throw required(what);
-      const transports = TransportsSchema.safeParse(
-        row.transports === null ? [] : (JSON.parse(row.transports) as unknown),
-      );
+      const key = pinned.get(proof.response.id);
+      if (key === undefined) throw required(what);
+      // Only the signature counter comes from the database; a missing row is tampering.
+      const row = store.byCredentialId(key.credentialId);
+      if (row === undefined) {
+        checkTampering();
+        throw tamperError();
+      }
       const { authenticatorAttachment, response: assertion, ...rest } = proof.response;
       const { userHandle, ...signed } = assertion;
       const response: AuthenticationResponseJSON = {
@@ -297,10 +349,10 @@ export const createApprovalService = (deps: {
         expectedRPID: RP_ID,
         requireUserVerification: true,
         credential: {
-          id: row.credentialId,
-          publicKey: new Uint8Array(Buffer.from(row.publicKey, "base64url")),
+          id: key.credentialId,
+          publicKey: new Uint8Array(Buffer.from(key.publicKey, "base64url")),
           counter: row.counter,
-          ...(transports.success ? { transports: transports.data } : {}),
+          ...(key.transports.length === 0 ? {} : { transports: key.transports }),
         },
       }).catch((error: unknown) => {
         logger?.debug({ err: error }, "passkey approval failed verification");
@@ -316,6 +368,7 @@ export const createApprovalService = (deps: {
       alarm = false;
       pending.clear();
       registrations.clear();
+      logger?.warn("every passkey was removed (passkeys reset)");
     },
   };
   return service;

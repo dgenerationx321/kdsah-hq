@@ -26,7 +26,7 @@ describe("passkey approvals over HTTP", () => {
   };
 
   it("refuses every way an agent with the local token could approve a merge", async () => {
-    const w = await createAgentWorld(h);
+    const w = await createAgentWorld(h, { agents: fakeWiring({ alive: false }).wiring });
     const actionId = openMerge(w);
     const url = `/api/projects/${w.project.id}/actions/${actionId}`;
 
@@ -92,7 +92,7 @@ describe("passkey approvals over HTTP", () => {
   });
 
   it("asks for a challenge only for an open item, and binds what the decision carries", async () => {
-    const w = await createAgentWorld(h);
+    const w = await createAgentWorld(h, { agents: fakeWiring({ alive: false }).wiring });
     const missing = await h.api(w.daemon, "/api/approvals/options", {
       body: { projectId: w.project.id, actionId: "act_nope", decision: "approve" },
     });
@@ -148,7 +148,7 @@ describe("passkey approvals over HTTP", () => {
     const fake = fakeWiring({ alive: false });
     const w = await createAgentWorld(h, { agents: fake.wiring });
     const reset = await h.api(w.daemon, "/api/passkeys/reset", { body: {} });
-    expect(await reset.json()).toEqual({ reset: true, agentsStopped: true });
+    expect(await reset.json()).toEqual({ reset: true, agentsStopped: true, stopFailed: false });
     expect(fake.killed).toEqual(expect.arrayContaining(["meera", "ravi", "leela"]));
     const agents = w.runtime.engine.state("agents");
     expect(agents.meera?.status).toBe("offline");

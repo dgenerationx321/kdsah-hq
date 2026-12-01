@@ -40,6 +40,7 @@ export type RegisterProjectConflict = z.infer<typeof RegisterProjectConflictSche
 
 /** A decision on an Inbox item. */
 export const ResolveDecisionSchema = z.enum(["approve", "edit", "deny", "answer"]);
+export type ResolveDecision = z.infer<typeof ResolveDecisionSchema>;
 
 /** `POST /api/projects/:id/actions/:actionId` — resolve an Inbox item. */
 export const ResolveActionBodySchema = z.strictObject({

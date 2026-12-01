@@ -30,7 +30,7 @@ const setup = () => {
     clock: { now: () => new Date() },
     port: () => PORT,
   });
-  return { service, store, auth: createTestAuthenticator({ origin: ORIGIN }) };
+  return { service, store, db, auth: createTestAuthenticator({ origin: ORIGIN }) };
 };
 
 const code = (e: unknown) => (e instanceof HqError ? e.code : String(e));
@@ -234,12 +234,47 @@ describe("passkey approvals (ADR 0011)", () => {
     await service.verify(await confirm(service, auth, merge), merge);
   });
 
-  it("does not treat a counter update or a removed row as normal", async () => {
+  it("a counter touch is not tampering; an outside removal is", async () => {
     const { service, auth, store } = await registered();
     await service.verify(await confirm(service, auth, merge), merge); // touch: allowed
     expect(service.tampered()).toBe(false);
     store.clear();
     expect(service.tampered()).toBe(true);
+  });
+
+  it("raises the alarm when a known row's public key is swapped, even with the same id", async () => {
+    const { service, db } = await registered();
+    db.sqlite.prepare("UPDATE passkeys SET public_key = 'AAAA'").run();
+    expect(service.tampered()).toBe(true);
+  });
+
+  it("verifies against the pinned key, and ignores a corrupt transports column", async () => {
+    const { service, auth, db } = await registered();
+    db.sqlite.prepare("UPDATE passkeys SET transports = 'not json'").run();
+    // transports is outside the fingerprint: no alarm, and no crash either.
+    await service.verify(await confirm(service, auth, merge), merge);
+  });
+
+  it("refuses an approval challenge while no passkey exists", async () => {
+    const { service } = setup();
+    expect(await fails(service.approvalOptions(merge))).toBe("APPROVAL_REQUIRED");
+  });
+
+  it("keeps a bounded number of open registrations", async () => {
+    const { service, auth } = setup();
+    const first = await service.registrationOptions({ agentsAlive: false });
+    for (let i = 0; i < 40; i++) await service.registrationOptions({ agentsAlive: false });
+    // The oldest slot was evicted.
+    expect(
+      await fails(
+        service.register({
+          registrationId: first.registrationId,
+          response: auth.register(first.options),
+          name: "x",
+          agentsAlive: false,
+        }),
+      ),
+    ).toBe("APPROVAL_REQUIRED");
   });
 });
 

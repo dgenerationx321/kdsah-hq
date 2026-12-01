@@ -43,3 +43,16 @@ The user chose an honest Lite mode with a tamper alarm, and Telegram notifying o
   message correct when no agents were running.
 - Docs: ADR 0011 consequences rewritten honestly; §1.6 trust row, §1.13, §1.18 and §2.3 (actions are
   UI-only) updated.
+
+## Second review (fresh-context re-review of the fixes)
+
+- Reset removes passkeys before stopping agents; stops revoke first, then kill; failures are reported
+  (`stopFailed`, CLI exits 1).
+- A start refused at its last check (or failing to provision/start) revokes the token it minted.
+- Register re-checks the rule after the verification await; registrations capped (32).
+- Verification uses the pinned public key; corrupt `transports` no longer crashes; no challenge
+  without a passkey; the decision is checked against the item's kind before the confirmation is spent.
+- ADR 0011 now states the alarm covers changes while the daemon runs, and lists the restart and
+  detached-process-after-reset cases under what Lite does not stop.
+- Tests: moved PR head (route and supervisor), refused start leaves no valid token, reset order,
+  public-key swap, corrupt transports, registration cap.

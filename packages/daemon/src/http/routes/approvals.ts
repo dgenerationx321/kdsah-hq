@@ -108,8 +108,14 @@ export const registerApprovalRoutes = (
 
   // Recovery when every passkey is lost: stop every agent first, so none can register its own.
   app.post("/api/passkeys/reset", { config: { auth: "local" } }, async () => {
-    await supervisor?.stopAll();
+    // Passkeys first: from now on no agent can start (canStartAgents is false) while the stop runs,
+    // and no first passkey can be added while any session is still alive.
     approvals.reset();
-    return { reset: true, agentsStopped: supervisor !== undefined };
+    const stopped = await supervisor?.stopAll();
+    return {
+      reset: true,
+      agentsStopped: stopped !== undefined,
+      stopFailed: stopped?.allStopped === false,
+    };
   });
 };

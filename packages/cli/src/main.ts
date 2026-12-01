@@ -9,7 +9,11 @@ import { formatProjects, listProjects, resolveProject } from "./commands/project
 import { ensureDaemon, findRunningDaemon, stopDaemon, type DaemonDeps } from "./daemon.js";
 import type { CliIo } from "./io.js";
 
-const PasskeyResetSchema = z.object({ reset: z.literal(true), agentsStopped: z.boolean() });
+const PasskeyResetSchema = z.object({
+  reset: z.literal(true),
+  agentsStopped: z.boolean(),
+  stopFailed: z.boolean(),
+});
 
 export interface CliDeps {
   io: CliIo;
@@ -98,13 +102,18 @@ export const runCli = async (argv: readonly string[], deps: CliDeps): Promise<nu
         if (info === undefined)
           throw new HqError("NOT_FOUND", NO_DAEMON, { fix: "Start it with: npx kdsah-hq" });
         // The daemon stops every agent first, so none can register a passkey of its own (ADR 0011).
-        const { agentsStopped } = await callOk(PasskeyResetSchema, info, "/api/passkeys/reset", {
+        const result = await callOk(PasskeyResetSchema, info, "/api/passkeys/reset", {
           method: "POST",
         });
+        if (result.stopFailed) {
+          io.err("Every passkey was removed, but some agents could not be confirmed stopped.");
+          io.err("Run npx kdsah-hq stop, check for leftover agent processes, then add a passkey.");
+          return 1;
+        }
         io.out(
-          agentsStopped
+          result.agentsStopped
             ? "Every passkey was removed and every agent stopped."
-            : "Every passkey was removed (no agents were running).",
+            : "Every passkey was removed (no agents were connected).",
         );
         io.out("Open HQ in your browser and add a new passkey before starting agents again.");
         return 0;

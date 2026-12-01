@@ -4,12 +4,45 @@ import {
   HqError,
   hqErrorFromZod,
   ResolveActionBodySchema,
+  type ActionRow,
+  type ResolveDecision,
 } from "@kdsah-hq/shared";
 import { answerQuestion } from "../../actions/question.js";
 import type { AgentSupervisor } from "../../agents/supervisor.js";
 import type { ApprovalService } from "../../approvals/approval-service.js";
 import { actionBinding, openAction } from "../../approvals/binding.js";
 import type { ProjectRegistry } from "../../projects/registry.js";
+
+type Prepared =
+  { kind: "merge"; decision: "approve" | "deny" } | { kind: "question"; text: string };
+
+/** The decision checked against the item's kind, before any passkey confirmation is spent. */
+const prepare = (action: ActionRow, decision: ResolveDecision, payload: unknown): Prepared => {
+  switch (action.kind) {
+    case "merge":
+      if (decision !== "approve" && decision !== "deny") {
+        throw new HqError("VALIDATION_FAILED", "A merge item can only be approved or denied");
+      }
+      return { kind: "merge", decision };
+    case "question": {
+      if (decision !== "answer") {
+        throw new HqError("VALIDATION_FAILED", "A question can only be answered", {
+          fix: 'Send { "decision": "answer", "payload": { "text": "…" } }.',
+        });
+      }
+      const answer = AnswerPayloadSchema.safeParse(payload);
+      if (!answer.success) {
+        throw hqErrorFromZod("VALIDATION_FAILED", "The answer is not valid", answer.error);
+      }
+      return { kind: "question", text: answer.data.text };
+    }
+    default:
+      throw new HqError(
+        "CONFLICT",
+        `Inbox items of kind ${action.kind} cannot be resolved here yet`,
+      );
+  }
+};
 
 /**
  * `POST /api/projects/:id/actions/:actionId` (§2.3): resolve an Inbox item, by its kind.
@@ -36,45 +69,28 @@ export const registerActionRoutes = (
       const runtime = registry.runtime(project.id);
       const action = openAction(runtime, request.params.actionId);
       const { decision, payload } = parsed.data;
+      // Check the decision fits the item before the passkey confirmation is used up.
+      const run = prepare(action, decision, payload);
+      if (run.kind === "merge" && supervisor?.isWired(project.id) !== true) {
+        throw new HqError("CONFLICT", "No agents or git provider are connected for this project");
+      }
       // Every approval point needs the user's passkey for exactly this decision, payload and (for a
       // merge) PR head (ADR 0011).
       const binding = actionBinding(project.id, runtime, action, decision, payload);
       await approvals.verify(parsed.data.approval, binding);
 
-      switch (action.kind) {
+      switch (run.kind) {
         case "merge": {
-          if (supervisor?.isWired(project.id) !== true) {
-            throw new HqError(
-              "CONFLICT",
-              "No agents or git provider are connected for this project",
-            );
-          }
-          if (decision !== "approve" && decision !== "deny") {
-            throw new HqError("VALIDATION_FAILED", "A merge item can only be approved or denied");
-          }
+          if (supervisor === undefined) throw new HqError("INTERNAL", "No supervisor");
           return reply.send(
-            await supervisor.resolveMerge(project.id, action.id, decision, binding.head),
+            await supervisor.resolveMerge(project.id, action.id, run.decision, binding.head),
           );
         }
         case "question": {
-          if (decision !== "answer") {
-            throw new HqError("VALIDATION_FAILED", "A question can only be answered", {
-              fix: 'Send { "decision": "answer", "payload": { "text": "…" } }.',
-            });
-          }
-          const answer = AnswerPayloadSchema.safeParse(payload);
-          if (!answer.success) {
-            throw hqErrorFromZod("VALIDATION_FAILED", "The answer is not valid", answer.error);
-          }
-          const { agentId } = answerQuestion(runtime, action, answer.data.text);
+          const { agentId } = answerQuestion(runtime, action, run.text);
           supervisor?.wake(project.id, agentId);
           return reply.send(runtime.engine.state("actions")[action.id]);
         }
-        default:
-          throw new HqError(
-            "CONFLICT",
-            `Inbox items of kind ${action.kind} cannot be resolved here yet`,
-          );
       }
     },
   );

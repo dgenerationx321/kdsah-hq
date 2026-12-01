@@ -30,13 +30,19 @@ review the same day) · Phase plan: docs/plans/phase-1.md (P1-17)
    start only once a passkey exists** (checked when a start is queued and again right before the
    session starts). Every later passkey needs an approval from an existing one. Each registration has
    its own slot, and the rule is checked again when the passkey is saved.
-4. **Recovery:** `npx kdsah-hq passkeys reset` (local CLI only), in each project's work queue, ends
-   every agent session, marks the agent offline and replaces its token hash (its old token stops
-   working), then removes every passkey; the user adds a new one before agents start again.
-5. **Tamper alarm:** the daemon pins the passkey list in memory at start and changes it only through
-   registration and reset. If global.db's list ever differs (a row added, changed or removed outside
-   HQ), **every approval is frozen** with a plain error and the fix (`passkeys reset`), and the event is
-   logged. Phase 3's UI and notifier surface the alarm.
+4. **Recovery:** `npx kdsah-hq passkeys reset` (local CLI only) first removes every passkey — so no
+   agent can start from then on — then, in each project's work queue, revokes every agent's token
+   (offline, fresh hash) and ends its session. A start refused at its last check revokes the token it
+   minted. If a session cannot be confirmed stopped, the CLI says so and exits non-zero. The user adds
+   a new passkey before agents start again; every passkey addition and reset is logged as a warning.
+5. **Tamper alarm:** the daemon pins the passkey list (credential ids and public keys) in memory at
+   start and changes it only through registration and reset; verification uses the pinned public key,
+   reading only the signature counter from the database. If global.db's list differs while the daemon
+   runs (a row added, changed or removed outside HQ), **every approval is frozen** with a plain error
+   and the fix (`passkeys reset`), and the event is logged. Phase 3's UI and notifier surface the
+   alarm. The pin lives in the daemon's memory, so it covers changes **while the daemon runs** only:
+   a pin stored elsewhere (e.g. keyed by a keychain secret) would not help, because the same OS user
+   can read that secret too.
 6. **No debugger:** the CLI starts the daemon with `--disable-sigusr1` (where Node supports it), so a
    same-user process cannot open the inspector by signal; the daemon warns on stderr if an inspector is
    open anyway.
@@ -49,11 +55,16 @@ review the same day) · Phase plan: docs/plans/phase-1.md (P1-17)
 
 ## Consequences
 
-- **What this stops:** an agent that holds the local token, calls the API, forges a passkey and
-  inserts it into global.db, replays or retargets a confirmation, or races a reset — each is refused or
-  raises the tamper alarm. Confirmations cannot be reused for other content or another PR head.
+- **What this stops:** an agent that holds the local token and calls the API, forges a passkey,
+  inserts or swaps a passkey row while the daemon runs, replays or retargets a confirmation, or starts
+  a session across a reset — each is refused or raises the tamper alarm. Confirmations cannot be
+  reused for other content or another PR head.
 - **What it does not stop (honest Lite):** code running as the user can still patch HQ's installed
-  files and restart it, or trick the user into confirming while they are at the device. **Lite mode is
+  files and restart it; stop the daemon, edit global.db and start it again (the new daemon pins what
+  it finds); keep a process running outside HQ's sessions and, after a `passkeys reset`, register the
+  first passkey before the user does; or trick the user into confirming while they are at the device.
+  The passkey list (Settings, `GET /api/passkeys`) shows every passkey with its creation time, so an
+  unexpected one is visible; reset again if one appears. **Lite mode is
   for your own trusted agents and repositories; sbx is the hard boundary for untrusted work.** The Lite
   warning in the UI says this in plain words (§1.6, §1.13).
 - A machine without a platform authenticator needs a security key, or sbx mode.
