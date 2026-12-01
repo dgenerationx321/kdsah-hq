@@ -8,7 +8,8 @@ export const makeTempDir = (): { dir: string; cleanup: () => void } => {
   return {
     dir,
     cleanup: () => {
-      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+      // Windows keeps a folder busy for a while after a process using it was killed.
+      rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
     },
   };
 };
