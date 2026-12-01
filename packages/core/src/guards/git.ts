@@ -1,4 +1,14 @@
-import { CONFIG_READ, GLOBAL_WITH_VALUE, KNOWN_SUBCOMMANDS, SAFE_CONFIG } from "./git-policy.js";
+import {
+  ALT_REPO,
+  CONFIG_READ,
+  EDITOR_CONFIG,
+  GLOBAL_WITH_VALUE,
+  KNOWN_SUBCOMMANDS,
+  NOOP_EDITOR,
+  SAFE_CONFIG,
+} from "./git-policy.js";
+import { checkPush } from "./git-push.js";
+import { looksLikeUrl } from "./git-words.js";
 import { baseName, type SimpleCommand } from "./shell.js";
 
 /** Why a git command is refused, as a rule id and a plain sentence for the agent. */
@@ -10,7 +20,9 @@ export interface GitViolation {
     | "hook-bypass"
     | "unknown-push-target"
     | "git-config"
-    | "network";
+    | "network"
+    | "protected-config"
+    | "unparsed-command";
   reason: string;
 }
 
@@ -23,10 +35,17 @@ export interface GitState {
   upstream?: string;
 }
 
+export interface GitInvocation {
+  sub: string;
+  args: string[];
+  config: string[];
+  configEnv: boolean;
+  /** `--git-dir`, `--work-tree`, `--exec-path` or `--namespace` was given. */
+  altRepo: boolean;
+}
+
 /** The git subcommand and its arguments, or undefined when `cmd` is not git. */
-export const gitInvocation = (
-  cmd: SimpleCommand,
-): { sub: string; args: string[]; config: string[]; configEnv: boolean } | undefined => {
+export const gitInvocation = (cmd: SimpleCommand): GitInvocation | undefined => {
   const [prog, ...rest] = cmd.argv;
   if (
     prog === undefined ||
@@ -38,10 +57,12 @@ export const gitInvocation = (
   }
   const config: string[] = [];
   let configEnv = false;
+  let altRepo = false;
   let i = 0;
   while (i < rest.length) {
     const a = rest[i] ?? "";
     if (a.startsWith("--config-env")) configEnv = true;
+    if (ALT_REPO.has(a.split("=")[0] ?? "")) altRepo = true;
     if (GLOBAL_WITH_VALUE.has(a)) {
       if (a === "-c") config.push(rest[i + 1] ?? "");
       i += 2;
@@ -55,12 +76,11 @@ export const gitInvocation = (
     break;
   }
   const sub = rest[i];
-  return sub === undefined ? undefined : { sub, args: rest.slice(i + 1), config, configEnv };
+  return sub === undefined
+    ? undefined
+    : { sub, args: rest.slice(i + 1), config, configEnv, altRepo };
 };
 
-const refName = (ref: string): string => ref.replace(/^refs\/heads\//, "").replace(/^heads\//, "");
-const looksLikeUrl = (s: string): boolean =>
-  /^[a-z][a-z0-9+.-]*:\/\//i.test(s) || /^[^@/\s]+@[^:/\s]+:/.test(s) || s.includes("::");
 const hasNoVerify = (args: readonly string[]): boolean =>
   args.some((a) => a.startsWith("--no-veri"));
 
@@ -68,116 +88,6 @@ const configViolation = (key: string | undefined, how: string): GitViolation => 
   rule: /^core\.hookspath$/i.test(key ?? "") ? "hook-bypass" : "git-config",
   reason: `${how} ${key ?? "(unknown)"} is not allowed (it can run code, reach the network or skip hooks); only name, colour and display settings may change`,
 });
-
-const checkPush = (
-  cmd: SimpleCommand,
-  args: readonly string[],
-  state: GitState,
-): GitViolation | undefined => {
-  const { defaultBranch } = state;
-  const positional: string[] = [];
-  for (let i = 0; i < args.length; i += 1) {
-    const a = args[i] ?? "";
-    if (a === "--force" || a.startsWith("--force-with-lease") || a === "--force-if-includes") {
-      return {
-        rule: "force-push",
-        reason: "Force pushes are not allowed; push a new commit instead",
-      };
-    }
-    if (/^-[a-zA-Z]+$/.test(a) && a.includes("f")) {
-      return {
-        rule: "force-push",
-        reason: "Force pushes are not allowed; push a new commit instead",
-      };
-    }
-    if (a === "--mirror" || a === "--all" || a === "--branches") {
-      return {
-        rule: "default-branch-push",
-        reason: `${a} would push every branch, including ${defaultBranch}; push your task branch only`,
-      };
-    }
-    if (a === "--delete" || a === "--prune" || (/^-[a-zA-Z]+$/.test(a) && a.includes("d"))) {
-      return { rule: "ref-deletion", reason: "Deleting branches on the remote is not allowed" };
-    }
-    if (a.startsWith("--repo") || a.startsWith("--receive-pack") || a.startsWith("--exec")) {
-      return {
-        rule: "unknown-push-target",
-        reason: `${a} is not allowed; push to origin with your task branch`,
-      };
-    }
-    if (a === "-o" || a === "--push-option") {
-      i += 1;
-      continue;
-    }
-    if (a.startsWith("-")) continue;
-    positional.push(a);
-  }
-
-  const remote = positional[0];
-  if (
-    remote !== undefined &&
-    (remote.includes("$") || looksLikeUrl(remote) || remote.includes("/"))
-  ) {
-    return {
-      rule: "unknown-push-target",
-      reason: "Push only to the project's remote by name (origin)",
-    };
-  }
-  const globbed = new Set(cmd.globs);
-  const specs = positional.slice(1);
-  // No refspec (or only HEAD/@): git pushes the current branch, to its upstream or a same-named branch.
-  if (specs.length === 0 || specs.every((s) => s === "HEAD" || s === "@")) {
-    if (state.currentBranch === undefined) {
-      return {
-        rule: "unknown-push-target",
-        reason:
-          "HQ cannot tell which branch this pushes; name your task branch (git push origin <branch>)",
-      };
-    }
-    if (
-      state.currentBranch === defaultBranch ||
-      (specs.length === 0 && state.upstream === defaultBranch)
-    ) {
-      return {
-        rule: "default-branch-push",
-        reason: `This would push to ${defaultBranch}; code reaches it only through a pull request`,
-      };
-    }
-    return undefined;
-  }
-  for (const spec of specs) {
-    if (spec.includes("$") || globbed.has(spec)) {
-      return {
-        rule: "unknown-push-target",
-        reason: `HQ cannot tell where "${spec}" pushes to; name your task branch`,
-      };
-    }
-    if (spec.startsWith("+")) {
-      return {
-        rule: "force-push",
-        reason: "A +refspec is a force push; push a new commit instead",
-      };
-    }
-    if (spec.startsWith(":")) {
-      return { rule: "ref-deletion", reason: "Deleting branches on the remote is not allowed" };
-    }
-    const colon = spec.indexOf(":");
-    const src = colon < 0 ? spec : spec.slice(0, colon);
-    const dst = colon < 0 ? spec : spec.slice(colon + 1);
-    const target =
-      colon < 0 && (src === "HEAD" || src === "@") ? state.currentBranch : refName(dst);
-    if (target === undefined) {
-      return { rule: "unknown-push-target", reason: "HQ cannot tell which branch this pushes" };
-    }
-    if (target === defaultBranch) {
-      return {
-        rule: "default-branch-push",
-        reason: `Code reaches ${defaultBranch} only through a pull request; push your task branch instead`,
-      };
-    }
-  }
-  return undefined;
-};
 
 /**
  * Checks one git command for what §1.8 / §1.11 forbid an agent (ADR 0009): pushing to the default
@@ -194,7 +104,19 @@ export const checkGit = (cmd: SimpleCommand, state: GitState): GitViolation | un
       reason: "--config-env can change any git setting; it is not allowed",
     };
   }
-  const unsafe = git.config.find((c) => !SAFE_CONFIG.test(c.split("=")[0] ?? ""));
+  if (git.altRepo) {
+    return {
+      rule: "git-config",
+      reason: "--git-dir, --work-tree and --exec-path point git elsewhere; they are not allowed",
+    };
+  }
+  const safeValue = (c: string): boolean => {
+    const eq = c.indexOf("=");
+    const key = eq < 0 ? c : c.slice(0, eq);
+    const value = eq < 0 ? "" : c.slice(eq + 1);
+    return SAFE_CONFIG.test(key) || (EDITOR_CONFIG.test(key) && NOOP_EDITOR.test(value));
+  };
+  const unsafe = git.config.find((c) => !safeValue(c));
   if (unsafe !== undefined) return configViolation(unsafe.split("=")[0], "git -c");
   if (!KNOWN_SUBCOMMANDS.has(git.sub)) {
     return {
@@ -207,7 +129,8 @@ export const checkGit = (cmd: SimpleCommand, state: GitState): GitViolation | un
       if (git.args.some((a) => CONFIG_READ.has(a))) return undefined;
       const names = git.args.filter((a) => !a.startsWith("-"));
       if (names.length === 1) return undefined; // `git config key` reads
-      if (names[0] === undefined || !SAFE_CONFIG.test(names[0])) {
+      const noopEditor = EDITOR_CONFIG.test(names[0] ?? "") && NOOP_EDITOR.test(names[1] ?? "");
+      if (names[0] === undefined || (!SAFE_CONFIG.test(names[0]) && !noopEditor)) {
         return configViolation(names[0], "Changing git setting");
       }
       return undefined;
@@ -221,11 +144,21 @@ export const checkGit = (cmd: SimpleCommand, state: GitState): GitViolation | un
         return { rule: "git-config", reason: "Changing the clone's remotes is not allowed" };
       }
       return undefined;
+    case "submodule":
+      if (git.args.includes("foreach")) {
+        return {
+          rule: "git-config",
+          reason: "git submodule foreach runs commands HQ cannot check",
+        };
+      }
+      if (git.args.some((a) => looksLikeUrl(a))) {
+        return { rule: "network", reason: "Fetch only from the project's remote (origin)" };
+      }
+      return undefined;
     case "clone":
     case "fetch":
     case "pull":
     case "ls-remote":
-    case "submodule":
       if (hasNoVerify(git.args)) {
         return {
           rule: "hook-bypass",
@@ -236,6 +169,42 @@ export const checkGit = (cmd: SimpleCommand, state: GitState): GitViolation | un
         return { rule: "network", reason: "Fetch only from the project's remote (origin)" };
       }
       return undefined;
+    case "rebase":
+      if (git.args.some((a) => a === "-x" || a.startsWith("--exec") || /^-x./.test(a))) {
+        return { rule: "git-config", reason: "git rebase --exec runs commands HQ cannot check" };
+      }
+      break;
+    case "bisect":
+      if (git.args[0] === "run") {
+        return { rule: "git-config", reason: "git bisect run runs commands HQ cannot check" };
+      }
+      break;
+    case "grep":
+      if (git.args.some((a) => a.startsWith("-O") || a.startsWith("--open-files-in-pager"))) {
+        return { rule: "git-config", reason: "git grep -O runs a program HQ cannot check" };
+      }
+      break;
+    case "clean":
+      if (git.args.some((a) => /^-[a-zA-Z]*[xX]/.test(a))) {
+        return {
+          rule: "protected-config",
+          reason: "git clean -x would delete the files HQ manages; leave out -x/-X",
+        };
+      }
+      break;
+    case "stash":
+      if (git.args.some((a) => a === "--all" || /^-[a-zA-Z]*a/.test(a))) {
+        return {
+          rule: "protected-config",
+          reason: "git stash --all would remove the files HQ manages; leave out --all",
+        };
+      }
+      break;
+    case "apply":
+      return {
+        rule: "unparsed-command",
+        reason: "HQ cannot see which files a patch file changes; edit the files directly",
+      };
     default:
       break;
   }
@@ -248,6 +217,12 @@ export const checkGit = (cmd: SimpleCommand, state: GitState): GitViolation | un
         reason: "--no-verify skips the git hooks that protect the repository",
       };
     }
+  }
+  if (git.sub === "push" && cmd.unknownArgs) {
+    return {
+      rule: "unknown-push-target",
+      reason: "HQ cannot see all of this push's arguments (xargs)",
+    };
   }
   return git.sub === "push" ? checkPush(cmd, git.args, state) : undefined;
 };

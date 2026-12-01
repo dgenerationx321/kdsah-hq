@@ -12,7 +12,16 @@ const isLocalHost = (host: string): boolean => {
 };
 
 /** Checks a URL (or `host[:port]/path`) the call would reach. */
-export const checkUrl = (raw: string, cwd: string, ctx: GuardContext): GuardDecision => {
+/**
+ * Checks a URL (or `host[:port]/path`) the call would reach. `strict`: the word is a network
+ * program's target, so something that looks like a URL but does not parse is refused.
+ */
+export const checkUrl = (
+  raw: string,
+  cwd: string,
+  ctx: GuardContext,
+  strict = false,
+): GuardDecision => {
   if (raw.includes("$")) return deny("network", `HQ cannot tell which site "${raw}" reaches`);
   const hasScheme = /^[a-z][a-z0-9+.-]*:/i.test(raw);
   if (/^file:/i.test(raw)) {
@@ -28,7 +37,11 @@ export const checkUrl = (raw: string, cwd: string, ctx: GuardContext): GuardDeci
   try {
     url = new URL(hasScheme ? raw : `http://${raw}`);
   } catch {
-    return ALLOW; // not a URL (a flag value, a file name)
+    // Not a URL (a flag value, a file name) — unless it looks like one (`http://ev[i]l.com`).
+    const looksLikeUrl = raw.includes("://") || /^[^\s/]+\.[a-z]{2,}(:\d+)?(\/|$)/i.test(raw);
+    return strict && looksLikeUrl
+      ? deny("network", `HQ could not read the address "${raw}"`)
+      : ALLOW;
   }
   if (hasScheme && !/^(https?|wss?|ftp):$/i.test(url.protocol)) {
     return deny("network", `${url.protocol} links are not allowed`);

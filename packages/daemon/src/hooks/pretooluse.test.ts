@@ -1,3 +1,4 @@
+import { mkdirSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createAgentWorld } from "../testing/agent-world.js";
@@ -90,6 +91,34 @@ describe("PreToolUse hook (§1.8)", () => {
     });
     expect(((await api.json()) as Deny).hookSpecificOutput?.permissionDecisionReason).toMatch(
       /MCP tools/,
+    );
+  });
+});
+
+describe("links are judged by where they lead (ADR 0009)", () => {
+  it("refuses a read through a link into HQ's folder and a write through a link into .claude", async () => {
+    const w = await createAgentWorld(h);
+    const ws = w.workspaceOf("meera");
+    mkdirSync(join(ws, "src"), { recursive: true });
+    mkdirSync(join(ws, ".claude"), { recursive: true });
+    // A junction needs no admin rights on Windows; elsewhere it is a plain directory symlink.
+    symlinkSync(w.home.root, join(ws, "src", "h"), "junction");
+    symlinkSync(join(ws, ".claude"), join(ws, "src", "c"), "junction");
+
+    const read = await w.hook("meera", "PreToolUse", w.tokens.meera, {
+      tool_name: "Read",
+      cwd: ws,
+      tool_input: { file_path: join(ws, "src", "h", "daemon.json") },
+    });
+    expect(((await read.json()) as Deny).hookSpecificOutput?.permissionDecision).toBe("deny");
+
+    const write = await w.hook("meera", "PreToolUse", w.tokens.meera, {
+      tool_name: "Write",
+      cwd: ws,
+      tool_input: { file_path: join(ws, "src", "c", "settings.json") },
+    });
+    expect(((await write.json()) as Deny).hookSpecificOutput?.permissionDecisionReason).toMatch(
+      /managed by HQ/,
     );
   });
 });

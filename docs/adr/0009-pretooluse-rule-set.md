@@ -57,15 +57,43 @@ CLIs have enforcement details that decide how the answer is given.
 5. The network check uses the base allowlist layer (§1.7: the CLI's AI provider, the git host, package
    registries) until P1-10 adds the stack, role, project and grant layers.
 
+6. Wrapper programs and package runners (`timeout`, `env`, `xargs`, `pnpm exec`, `npx`, `uv run`…)
+   are read with an exact option table each; an unknown option is refused (it might take a value and
+   hide the real command). `xargs` feeding a reading, writing, network or git command is refused.
+   Commands that run other commands out of sight (`tmux`, `script`, `strace`, `git rebase -x`,
+   `git bisect run`, `git submodule foreach`, `sed … e`, `patch`, `git apply`) are refused (Lite
+   denylist where they are tools, everywhere where they are git or sed features).
+7. The daemon judges Read/Write paths where they really lead (`realpath` of the longest existing part)
+   and gives the guard real paths for its own folders, so links and other names for the same files
+   (`/proc/self/root`, 8.3 short names, volume GUIDs, the macOS data volume) are judged by their target.
+   Variables set on the line are expanded; a `$` the shell would not expand is plain text.
+
+## What the guard guarantees, and what it does not
+
+The guard is the first of three layers, not a sandbox. It reliably refuses what an agent does through
+its tools in the ordinary ways — editing files outside its task, pushing to the default branch,
+reading credentials, calling HQ's API — and tells it why, so a confused or steered agent is stopped
+and corrected. It cannot read code that a program runs on its own: an interpreter
+(`node -e "…execSync(…)"`), a build script or a test can do anything the OS user can do. Therefore:
+
+- **The default branch** is protected by the provider's branch protection (offered at setup, §1.11),
+  with the clone's git hooks (P1-07) as the second layer. The guard alone is not the guarantee.
+- **Secrets and the network** are hard boundaries only in **sbx mode** (§1.6, §1.7: the VM never holds
+  the secrets, the network policy is deny-by-default). In **Lite mode** an agent runs as the user's OS
+  account; the guard, the git hooks and the proxy are best effort, which the UI shows as a warning.
+- **HQ's own token** (`~/.kdsah-hq/daemon.json`) is readable by any process of the same OS user. In
+  Lite mode a determined agent could use it to call HQ's API as the user. How far HQ should go to
+  close this is a product decision (docs/open-questions.md, OQ-13).
+
 ## Consequences
 
 - A refusal always tells the agent what to do instead (`request_access`, push the task branch, ask the
   lead to widen the task), so agents can correct themselves.
-- Shell writes are checked best effort (redirections, common file commands, `dd`, `-t`, archives, git
-  checkout/restore, interpreter code naming HQ-managed files); code run by an interpreter or a build
-  script can still write anywhere the OS allows, so P1-07 keeps the git hooks outside the workspace
-  (read-only, via `core.hooksPath`) and the commit-time check
-  in the clone's git hooks (P1-07) covers what a shell can hide.
+- Shell writes are checked best effort (redirections, common file commands, `dd`, `-t`, archives,
+  links, `find -delete`, git checkout/restore, interpreter code naming HQ-managed files). Code run by
+  an interpreter or a build script can still write anywhere the OS allows, so P1-07 keeps the git
+  hooks outside the workspace (read-only, via `core.hooksPath`) and the commit-time check in them
+  covers what a shell can hide.
 
 ## Spec sections changed
 

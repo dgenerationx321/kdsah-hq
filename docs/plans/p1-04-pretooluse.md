@@ -90,3 +90,27 @@ scripts only from the workspace; `trap`/`coproc`/`$'…'` refused; `curl --resol
 refused; package-manager URLs checked. False positives fixed: in-workspace `.env` reads and text
 mentioning secrets allowed, `rm -rf node_modules dist` allowed, macOS/Git Bash `/tmp` allowed, Codex
 `exec_command {cmd}` / `local_shell {action.command}` read. Files split to stay under ~300 lines.
+
+## Second adversarial review (15 bypass groups, 10 false positives — fixed or documented)
+
+All confirmed inputs are regression cases in `regressions.test.ts`; the daemon resolves Read/Write
+paths through links (test with real junctions/symlinks, mutation-checked). Fixed: `cd` that fails or
+runs in a subshell (every folder the line visits is checked), `cd -`/`pushd ±N`/`CDPATH`; links (both
+ends of `ln` judged as writes, daemon realpath); `/proc` links, macOS data volume, 8.3 names, volume
+GUIDs; `eval` behind wrappers; substitutions inside `$((…))`; `xargs` arguments; wrapper options by
+exact table (unknown options refused); package runners unwrapped (`pnpm exec`, `npx -c`, `uv run`,
+`cross-env`…); `tmux`/`script`/`strace` (Lite); `git rebase -x`, `bisect run`, `submodule foreach`,
+`grep -O`; `EDITOR`/`PAGER`/proxy/registry variables; push options by exact list (git accepts
+abbreviations) and `*` refspecs; values glued to flags (`-d@file`); variables set on the line
+expanded; more credential files; `sed w/e`, `find -delete`, `patch`, `git apply`, `checkout <rev>
+<path>`, `clean -x`, `stash --all`; curl URL patterns and unparsable URLs; `--registry`/`--index-url`;
+`--git-dir`/`--exec-path`; Codex `workdir` and `write_stdin`; interactive shells and REPLs.
+False positives fixed: curl `-H`/`-i`, single-quoted `$` (`grep 'TODO$'`), `sed -i -e`, BSD
+`sed -i ''`, `perl -pi -e`, `GIT_EDITOR=true`/`core.editor=true`, safe `NODE_OPTIONS`, `PATH` additions
+inside the workspace or tool folders, sourcing tool setup scripts (`~/.nvm/nvm.sh`).
+
+**Design limit (documented in ADR 0009, product question OQ-13):** code a program runs by itself
+(`node -e "…execSync(…)"`, build scripts, tests) cannot be read by any command guard. The guard is the
+first of three layers; the default branch's real guarantee is provider branch protection, and secrets
+and network are hard boundaries only in sbx mode. In Lite mode an agent shares the user's OS account
+and could read HQ's local token — OQ-13 asks how far HQ should go to close that.

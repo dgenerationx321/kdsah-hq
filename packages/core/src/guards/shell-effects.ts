@@ -1,130 +1,28 @@
 import type { GuardContext } from "./checks.js";
 import { gitInvocation } from "./git.js";
 import { baseName, type SimpleCommand } from "./shell.js";
+import {
+  COPY_LIKE,
+  NET_PROGS,
+  NET_READ_OPTS,
+  NET_REDIRECTS,
+  NET_VALUE_OPTS,
+  NET_WRITE_OPTS,
+  set,
+  WRITE_ALL_ARGS,
+} from "./shell-programs.js";
+
+export {
+  DECLARERS,
+  INTERPRETERS,
+  LITE_DENY,
+  NET_PROGS,
+  PKG_PROGS,
+  READ_PROGS,
+  SHELLS,
+} from "./shell-programs.js";
 
 /** What a shell command does to files and the network, read from its arguments (ADR 0009). */
-
-/** Programs that leave the Lite sandbox's reach or tamper with the machine (§1.6, §1.8). */
-export const LITE_DENY = new Set([
-  "sudo",
-  "su",
-  "doas",
-  "ssh",
-  "scp",
-  "sftp",
-  "rsync",
-  "nc",
-  "ncat",
-  "netcat",
-  "telnet",
-  "socat",
-  "ftp",
-  "mount",
-  "umount",
-  "chown",
-  "crontab",
-  "launchctl",
-  "systemctl",
-  "reg",
-  "schtasks",
-  "powershell",
-  "pwsh",
-  "cmd",
-  "osascript",
-  "dig",
-  "nslookup",
-  "host",
-  "busybox",
-  "nmap",
-]);
-export const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh", "fish"]);
-export const NET_PROGS = new Set(["curl", "wget", "http", "https", "xh", "aria2c", "httpie"]);
-export const PKG_PROGS = new Set(["npm", "pnpm", "yarn", "npx", "pip", "pip3", "uv", "bun"]);
-/** Flags that send a request somewhere other than the URL on the command line. */
-export const NET_REDIRECT_FLAGS =
-  /^(--resolve|--connect-to|-K|--config|-x|--proxy|--preproxy|--doh-url|-i|--input-file|-e|--execute)(=|$)/;
-export const INTERPRETERS = new Set([
-  "python",
-  "python3",
-  "node",
-  "deno",
-  "bun",
-  "perl",
-  "ruby",
-  "php",
-  "awk",
-  "gawk",
-  "mawk",
-  "lua",
-  "tclsh",
-]);
-/** Environment variables that change what a command (git above all) really does. */
-export const DANGEROUS_ENV =
-  /^(GIT_[A-Z_]*|LD_[A-Z_]+|DYLD_[A-Z_]+|BASH_ENV|ENV|PATH|NODE_OPTIONS|PERL5OPT|PERL5LIB|PYTHONSTARTUP|PYTHONPATH|RUBYOPT|SHELLOPTS|PROMPT_COMMAND|IFS|SSH_ASKPASS|CURL_HOME|WGETRC|HOME)$/;
-export const DECLARERS = new Set([
-  "export",
-  "declare",
-  "typeset",
-  "readonly",
-  "local",
-  "alias",
-  "unset",
-  "set",
-]);
-const WRITE_ALL_ARGS = new Set([
-  "rm",
-  "rmdir",
-  "touch",
-  "truncate",
-  "unlink",
-  "shred",
-  "chmod",
-  "chgrp",
-  "chown",
-  "tee",
-]);
-const COPY_LIKE = new Set(["cp", "mv", "install", "ln"]);
-export const READ_PROGS = new Set([
-  "cat",
-  "head",
-  "tail",
-  "less",
-  "more",
-  "bat",
-  "base64",
-  "xxd",
-  "od",
-  "hexdump",
-  "strings",
-  "sort",
-  "uniq",
-  "wc",
-  "diff",
-  "cmp",
-  "file",
-  "source",
-  ".",
-  "grep",
-  "egrep",
-  "fgrep",
-  "rg",
-  "ag",
-  "awk",
-  "sed",
-  "cut",
-  "tr",
-  "jq",
-  "yq",
-  "gzip",
-  "zip",
-  "tar",
-  "cp",
-  "mv",
-  "nl",
-  "tac",
-  "rev",
-  "iconv",
-]);
 
 export const programOf = (cmd: SimpleCommand, ctx: GuardContext): string => {
   const raw = cmd.argv[0] === undefined ? "" : baseName(cmd.argv[0]);
@@ -134,6 +32,105 @@ export const programOf = (cmd: SimpleCommand, ctx: GuardContext): string => {
 
 export const nonFlags = (args: readonly string[]): string[] =>
   args.filter((a) => !a.startsWith("-"));
+
+/** A network program's URLs, files it reads and writes, and any refused option it uses. */
+export const netArgs = (
+  prog: string,
+  args: readonly string[],
+): { urls: string[]; reads: string[]; writes: string[]; refused?: string; globbing: boolean } => {
+  const values = NET_VALUE_OPTS[prog] ?? set();
+  const redirects = NET_REDIRECTS[prog] ?? set();
+  const urls: string[] = [];
+  const reads: string[] = [];
+  const writes: string[] = [];
+  let refused: string | undefined;
+  let globbing = prog === "curl";
+  for (let i = 0; i < args.length; i += 1) {
+    const a = args[i] ?? "";
+    if (a === "-g" || a === "--globoff") globbing = false;
+    if (!a.startsWith("-") || a === "-") {
+      urls.push(a);
+      continue;
+    }
+    const eq = a.indexOf("=");
+    const name =
+      a.startsWith("--") && eq > 0
+        ? a.slice(0, eq)
+        : a.slice(0, a.startsWith("--") ? undefined : 2);
+    if (redirects.has(name)) refused ??= name;
+    if (!values.has(name)) continue;
+    const attached = a.startsWith("--")
+      ? eq > 0
+        ? a.slice(eq + 1)
+        : undefined
+      : a.length > 2
+        ? a.slice(2)
+        : undefined;
+    const value = attached ?? args[i + 1];
+    if (attached === undefined) i += 1;
+    if (value === undefined) continue;
+    if (name === "--url") urls.push(value);
+    if (NET_READ_OPTS.has(name)) reads.push(value);
+    if (NET_WRITE_OPTS.has(name) && value !== "-") writes.push(value);
+    if (name === "-P" || name === "--directory-prefix") writes.push(`${value}/x`);
+    // `-d @file`, `-F name=@file`, `--data-binary @file` read the file.
+    const at = value.indexOf("@");
+    if (at >= 0 && (at === 0 || value[at - 1] === "=" || value[at - 1] === "<"))
+      reads.push(value.slice(at + 1));
+    if (value.startsWith("<")) reads.push(value.slice(1));
+  }
+  return refused === undefined
+    ? { urls, reads, writes, globbing }
+    : { urls, reads, writes, refused, globbing };
+};
+
+/** sed / perl -i: the script(s) and the files edited in place. */
+export const sedArgs = (
+  prog: string,
+  args: readonly string[],
+): { scripts: string[]; files: string[]; inPlace: boolean } => {
+  const scripts: string[] = [];
+  const files: string[] = [];
+  let inPlace = false;
+  let explicitScript = false;
+  for (let i = 0; i < args.length; i += 1) {
+    const a = args[i] ?? "";
+    if (a === "-e" || a === "--expression" || (prog === "sed" && a === "-f")) {
+      explicitScript = true;
+      if (a !== "-f") scripts.push(args[i + 1] ?? "");
+      i += 1;
+      continue;
+    }
+    if (a.startsWith("--expression=")) {
+      explicitScript = true;
+      scripts.push(a.slice(13));
+      continue;
+    }
+    if (a.startsWith("--in-place") || /^-[a-zA-Z]*i/.test(a)) {
+      inPlace = true;
+      if (prog === "perl" && a.endsWith("e")) {
+        explicitScript = true;
+        scripts.push(args[i + 1] ?? "");
+        i += 1;
+      } else if (args[i + 1] === "" && (a === "-i" || a.endsWith("i"))) i += 1; // BSD sed: -i ''
+      continue;
+    }
+    if (prog === "perl" && /^-[a-zA-Z]*e$/.test(a)) {
+      explicitScript = true;
+      scripts.push(args[i + 1] ?? "");
+      i += 1;
+      continue;
+    }
+    if (a.startsWith("-")) continue;
+    if (!explicitScript && scripts.length === 0) {
+      scripts.push(a);
+      explicitScript = true;
+      continue;
+    }
+    files.push(a);
+  }
+  return { scripts, files, inPlace };
+};
 
 /** The paths a shell command writes, and folders it writes into (judged as `folder/x`). */
 export const writesOf = (cmd: SimpleCommand, prog: string): string[] => {
@@ -151,8 +148,9 @@ export const writesOf = (cmd: SimpleCommand, prog: string): string[] => {
       return [];
     });
   if (WRITE_ALL_ARGS.has(prog)) {
+    // Both ends of a link are judged as writes: a link may point HQ's files into the task's folder.
     out.push(
-      ...plain.filter((a) => !(prog === "chmod" && /^[ugoa]*[+-=][rwxXst]*$|^\d{3,4}$/.test(a))),
+      ...plain.filter((a) => !(prog === "chmod" && /^[ugoa]*[+\-=][rwxXst]*$|^\d{3,4}$/.test(a))),
     );
     out.push(
       ...args
@@ -168,16 +166,10 @@ export const writesOf = (cmd: SimpleCommand, prog: string): string[] => {
   }
   if (prog === "dd") out.push(...args.filter((a) => a.startsWith("of=")).map((a) => a.slice(3)));
   if (prog === "sed" || prog === "perl") {
-    const inPlace = args.some((a) => /^-[a-zA-Z]*i/.test(a) || a.startsWith("--in-place"));
-    if (inPlace) {
-      const script = args.some(
-        (a) => a === "-e" || a === "--expression" || a.startsWith("--expression="),
-      );
-      out.push(...(script ? plain : plain.slice(1)));
-    }
+    const sed = sedArgs(prog, args);
+    if (sed.inPlace) out.push(...sed.files);
   }
-  if (NET_PROGS.has(prog))
-    out.push(...valueOf(["-o", "--output", "-O", "--output-document"]).filter((p) => p !== "-"));
+  if (NET_PROGS.has(prog)) out.push(...netArgs(prog, args).writes);
   if (prog === "tar" && args.some((a) => /^-?[a-zA-Z]*x/.test(a) || a === "--extract")) {
     const dir = valueOf(["-C", "--directory"]);
     out.push(dir.length > 0 ? `${dir[0] ?? ""}/x` : "./x");
@@ -186,19 +178,39 @@ export const writesOf = (cmd: SimpleCommand, prog: string): string[] => {
     const dir = valueOf(["-d"]);
     out.push(dir.length > 0 ? `${dir[0] ?? ""}/x` : "./x");
   }
+  if (
+    prog === "find" &&
+    args.some((a) => a === "-delete" || a.startsWith("-fprint") || a === "-fls")
+  ) {
+    const firstExpr = args.findIndex((a) => a.startsWith("-") || a === "(" || a === "!");
+    const roots = firstExpr < 0 ? args : args.slice(0, firstExpr);
+    out.push(...(roots.length === 0 ? ["."] : roots).map((r) => `${r}/x`));
+    out.push(...valueOf(["-fprint", "-fprint0", "-fprintf", "-fls"]));
+  }
   const git = gitInvocation(cmd);
   if (git !== undefined && ["checkout", "restore", "rm", "mv"].includes(git.sub)) {
     const dash = git.args.indexOf("--");
+    const positional = nonFlags(git.args);
     const paths =
-      dash >= 0 ? git.args.slice(dash + 1) : git.sub === "checkout" ? [] : nonFlags(git.args);
-    out.push(...paths.filter((p) => !(git.sub === "restore" && p.startsWith("--"))));
+      dash >= 0
+        ? git.args.slice(dash + 1)
+        : git.sub === "checkout"
+          ? positional.slice(1) // `git checkout <rev> <path>…`; one word alone switches branch
+          : positional;
+    out.push(...paths);
   }
   return out;
 };
 
-/** The paths a command names that may be read. */
+/** The paths a command names that may be read, including values glued to short flags (`-F/x`). */
 export const namedOf = (cmd: SimpleCommand): string[] => [
-  ...cmd.argv.slice(1).flatMap((x) => (x.includes("=") ? [x, x.slice(x.indexOf("=") + 1)] : [x])),
+  ...cmd.argv.slice(1).flatMap((x) => {
+    const parts = [x];
+    if (x.includes("=")) parts.push(x.slice(x.indexOf("=") + 1));
+    const glued = /^-[a-zA-Z](.+)$/.exec(x)?.[1];
+    if (glued !== undefined) parts.push(glued.replace(/^[@=<]/, ""));
+    return parts.map((p) => p.replace(/^@/, ""));
+  }),
   ...cmd.redirects.map((r) => r.target),
 ];
 

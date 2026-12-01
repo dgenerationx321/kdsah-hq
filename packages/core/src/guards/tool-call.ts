@@ -6,7 +6,7 @@
 export type ToolCall =
   | { kind: "write"; tool: string; paths: string[] }
   | { kind: "read"; tool: string; paths: string[]; recursive?: boolean; globs?: string[] }
-  | { kind: "shell"; tool: string; command: string }
+  | { kind: "shell"; tool: string; command: string; cwd?: string }
   | { kind: "web"; tool: string; url?: string }
   | { kind: "other"; tool: string };
 
@@ -43,6 +43,8 @@ const commandOf = (value: unknown): string | undefined => {
 
 const WRITE_TOOLS = new Set(["Write", "Edit", "MultiEdit"]);
 const SHELL_TOOLS = new Set(["Bash", "shell", "local_shell", "exec_command", "container.exec"]);
+/** Tools that type into a running shell session (Codex): the text is checked as a command. */
+const STDIN_TOOLS = new Set(["write_stdin"]);
 
 /** Normalises a hook's `tool_name` + `tool_input`; unknown inputs fall back to safe kinds. */
 export const normaliseToolCall = (tool: string, rawInput: unknown): ToolCall => {
@@ -81,7 +83,13 @@ export const normaliseToolCall = (tool: string, rawInput: unknown): ToolCall => 
     const action =
       typeof input.action === "object" && input.action !== null ? (input.action as Input) : {};
     const command = commandOf(input.command) ?? commandOf(input.cmd) ?? commandOf(action.command);
-    return { kind: "shell", tool, command: command ?? "" };
+    const cwd = str(input, "workdir") ?? str(action, "workdir") ?? str(input, "cwd");
+    return cwd === undefined
+      ? { kind: "shell", tool, command: command ?? "" }
+      : { kind: "shell", tool, command: command ?? "", cwd };
+  }
+  if (STDIN_TOOLS.has(tool)) {
+    return { kind: "shell", tool, command: str(input, "chars") ?? str(input, "input") ?? "" };
   }
   if (tool === "WebFetch") {
     const url = str(input, "url");

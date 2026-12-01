@@ -1,11 +1,13 @@
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { realpathSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import {
   baseAllowlist,
   evaluatePreToolUse,
   normaliseToolCall,
   type GuardContext,
   type GuardDecision,
+  type ToolCall,
 } from "@kdsah-hq/core";
 import { runGit } from "@kdsah-hq/adapters-git";
 import type { HqEvent } from "@kdsah-hq/shared";
@@ -66,8 +68,46 @@ const gitStateOf = async (
   };
 };
 
+/**
+ * Where a path really leads on disk: the longest part of it that exists is resolved through links
+ * (`realpath`), and the rest is appended. Undefined when nothing could be resolved.
+ */
+const realLocation = (path: string, cwd: string): string | undefined => {
+  let head = resolve(cwd, path);
+  const tail: string[] = [];
+  for (let i = 0; i < 64; i += 1) {
+    try {
+      const real = realpathSync.native(head);
+      return tail.length === 0 ? real : join(real, ...tail.reverse());
+    } catch {
+      const parent = dirname(head);
+      if (parent === head) return undefined;
+      tail.push(basename(head));
+      head = parent;
+    }
+  }
+  return undefined;
+};
+
+/**
+ * Adds, for each file a Read/Write call names, the place it really leads to — so a symlink or another
+ * name for HQ's folder (`/proc/self/root`, an 8.3 short name, a volume GUID) is judged by its target
+ * (ADR 0009). Both the given and the real path must pass.
+ */
+const withRealPaths = (call: ToolCall, cwd: string): ToolCall => {
+  if (call.kind !== "read" && call.kind !== "write") return call;
+  // Each path is judged where it really leads; the guard's own folders are real paths too, so a
+  // folder reached through an alias (macOS /var → /private/var, an 8.3 name) still matches.
+  return { ...call, paths: call.paths.map((p) => realLocation(p, cwd) ?? p) };
+};
+
+/** A folder's real path (as `realLocation`), or the folder itself when nothing resolves. */
+const real = (path: string): string => realLocation(path, "/") ?? path;
+
 /** Scratch folders: the OS temp folder plus the spellings shells use (`/tmp`, macOS `/private/tmp`). */
-const TEMP_DIRS = [...new Set([tmpdir(), "/tmp", "/private/tmp", "/var/tmp"])];
+const TEMP_DIRS = [
+  ...new Set([tmpdir(), "/tmp", "/private/tmp", "/var/tmp"].flatMap((d) => [d, real(d)])),
+];
 
 /** The deny answer both Claude Code and Codex enforce (stdout JSON; "allow" is an empty answer). */
 const denyBody = (reason: string) => ({
@@ -89,22 +129,24 @@ export const decidePreToolUse = async (
   env: GuardEnv,
 ): Promise<{ body: object; events: HqEvent[] }> => {
   const { agent, runtime, projectId } = caller;
-  const workspace = join(env.home.agentsDir(projectId), agent.id);
+  const workspace = real(join(env.home.agentsDir(projectId), agent.id));
   const task = currentTask(caller);
   const tool = payload.tool_name;
-  const call = tool === undefined ? undefined : normaliseToolCall(tool, payload.tool_input);
+  const cwd = payload.cwd === undefined ? workspace : real(payload.cwd);
+  const given = tool === undefined ? undefined : normaliseToolCall(tool, payload.tool_input);
+  const call = given === undefined ? undefined : withRealPaths(given, cwd);
   const defaultBranch = defaultBranchOf(runtime);
   const ctx: GuardContext = {
     role: agent.role,
     sandbox: agent.sandboxMode,
     workspace,
-    cwd: payload.cwd ?? workspace,
+    cwd,
     paths: {
-      home: homedir(),
+      home: real(homedir()),
       windows: process.platform === "win32",
       caseInsensitive: process.platform === "win32" || process.platform === "darwin",
     },
-    hqHome: env.home.root,
+    hqHome: real(env.home.root),
     tempDirs: TEMP_DIRS,
     daemonPort: env.port(),
     git: await gitStateOf(

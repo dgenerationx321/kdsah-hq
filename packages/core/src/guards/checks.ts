@@ -94,11 +94,18 @@ const SECRET_NAMES = [
   /\.(pem|key|p12|pfx|jks|keystore)$/,
   /^id_(rsa|dsa|ecdsa|ed25519)(\.pub)?$/,
   /^\.(npmrc|pypirc|netrc|git-credentials|htpasswd)$/,
-  /^credentials(\.json)?$/,
+  /^credentials(\.json|\.toml)?$/,
+  /^\.credentials\.json$/,
+  /^auth\.json$/,
+  /^\.(pgpass|vault-token|yarnrc\.yml|my\.cnf|s3cfg|boto|dockercfg)$/,
+  /_history$/,
+  /^\.?(bash|zsh|fish|python|node_repl|psql|mysql)_?history$/,
+  /^(hub|hosts\.yml)$/,
+  /^settings-security\.xml$/,
 ];
 const SECRET_EXAMPLES = /^\.env\.(example|sample|template|dist)$/;
 const SECRET_DIRS =
-  /(^|\/)\.(ssh|aws|gnupg|azure|kube|docker)(\/|$)|(^|\/)\.config\/(gh|gcloud|glab-cli)(\/|$)/;
+  /(^|\/)\.(ssh|aws|gnupg|azure|kube|docker|claude|codex|cargo|terraform\.d|m2|password-store|local\/share\/keyrings)(\/|$)|(^|\/)\.config\/(gh|gcloud|glab-cli|hub|op|doctl|heroku)(\/|$)|(^|\/)Library\/(Keychains|Application Support\/Code\/User\/globalStorage)(\/|$)/;
 /** Names a glob could match that would be secrets (`cat ~/.e*`). */
 const SECRET_SAMPLES = [
   ".env",
@@ -148,12 +155,17 @@ export const checkRead = (
   cwd: string,
   ctx: GuardContext,
   strict = false,
+  /** The word was quoted: `$` and `~` in it are plain text, not variables. */
+  literal = false,
 ): GuardDecision => {
   const value = raw.startsWith("@") ? raw.slice(1) : raw;
   if (value === "" || value.startsWith("-")) return ALLOW;
-  const abs = unresolvable(value) ? undefined : absolutePath(value, cwd, ctx.paths);
+  const dynamicPath = !literal && unresolvable(value);
+  const abs = dynamicPath ? undefined : absolutePath(value, cwd, ctx.paths, literal);
   if (abs === undefined) {
-    return strict
+    // A `$VAR` path is refused only where a program reads it; a literal path HQ will not
+    // interpret (UNC share, \\?\Volume{…}, 8.3 short name, /proc link) is always refused.
+    return strict || !dynamicPath
       ? deny("secret-file", `HQ cannot tell which file "${value}" is; name it directly`)
       : ALLOW;
   }

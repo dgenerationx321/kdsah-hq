@@ -6,6 +6,7 @@ import {
   checkWrite,
   deny,
   firstDeny,
+  isInsideWorkspace,
   type GuardContext,
   type GuardDecision,
 } from "./checks.js";
@@ -27,7 +28,7 @@ export const evaluatePreToolUse = (ctx: GuardContext, call: ToolCall): GuardDeci
       }
       return firstDeny(call.paths.map((p) => checkWrite(p, ctx.cwd, ctx, false)));
     case "read": {
-      const reads = firstDeny(call.paths.map((p) => checkRead(p, ctx.cwd, ctx, true)));
+      const reads = firstDeny(call.paths.map((p) => checkRead(p, ctx.cwd, ctx, true, true)));
       if (reads.decision === "deny") return reads;
       if (call.recursive === true) {
         const roots = call.paths.length === 0 ? ["."] : call.paths;
@@ -36,8 +37,14 @@ export const evaluatePreToolUse = (ctx: GuardContext, call: ToolCall): GuardDeci
       }
       return firstDeny((call.globs ?? []).map((g) => checkGlob(g, ctx.cwd, ctx)));
     }
-    case "shell":
-      return checkShell(call.command, ctx);
+    case "shell": {
+      if (call.cwd === undefined) return checkShell(call.command, ctx);
+      // A working folder given with the command must be inside the workspace.
+      if (!isInsideWorkspace(call.cwd, ctx.cwd, ctx)) {
+        return deny("outside-workspace", `Commands run in your workspace, not in ${call.cwd}`);
+      }
+      return checkShell(call.command, ctx, call.cwd);
+    }
     case "web":
       return call.url === undefined ? ALLOW : checkUrl(call.url, ctx.cwd, ctx);
     case "other":

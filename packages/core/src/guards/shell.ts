@@ -10,6 +10,8 @@
 export { ShellParseError } from "./shell-error.js";
 import { ShellParseError } from "./shell-error.js";
 import { tokenize, type Word } from "./shell-tokens.js";
+import { baseName } from "./shell-words.js";
+import { unwrap } from "./shell-wrappers.js";
 
 export interface Redirect {
   op: string;
@@ -30,83 +32,21 @@ export interface SimpleCommand {
   stdin: string[];
   /** The command reads a script from standard input (`… | sh`, `bash -s`, `bash < file`). */
   readsScriptFromStdin: boolean;
+  /** Arguments with a `$` the shell would expand (single-quoted `$` is plain text). */
+  dynamic: string[];
+  /** More arguments come from elsewhere (`xargs` reads them from its input). */
+  unknownArgs: boolean;
 }
 
 const MAX_DEPTH = 8;
 const MAX_LENGTH = 100_000;
 
 const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh", "fish"]);
-const WRAPPERS = new Set([
-  "sudo",
-  "doas",
-  "time",
-  "nohup",
-  "command",
-  "builtin",
-  "exec",
-  "nice",
-  "env",
-  "xargs",
-  "stdbuf",
-  "timeout",
-  "setsid",
-  "watch",
-  "ionice",
-  "chronic",
-  "unbuffer",
-]);
 const LEADING_KEYWORDS = new Set(["if", "then", "else", "elif", "do", "while", "until", "!", "{"]);
 const CLOSING_KEYWORDS = new Set(["fi", "done", "}"]);
 const REFUSED_FIRST = new Set(["case", "function", "eval", "coproc", "trap"]);
 
-export const baseName = (p: string): string => p.replace(/\\/g, "/").split("/").at(-1) ?? p;
-
-const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
-
-interface Unwrapped {
-  argv: string[];
-  wrappers: string[];
-  assignments: string[];
-  splitString?: string;
-}
-
-/** Removes assignments and wrapper programs (`sudo -u x`, `env -i`, `nice -n 5`, …). */
-const unwrap = (argv: string[]): Unwrapped => {
-  const wrappers: string[] = [];
-  const assignments: string[] = [];
-  let rest = [...argv];
-  let splitString: string | undefined;
-  for (;;) {
-    while (rest.length > 0 && ASSIGNMENT.test(rest[0] ?? "")) {
-      assignments.push(rest[0] ?? "");
-      rest = rest.slice(1);
-    }
-    const head = rest[0];
-    if (head === undefined || !WRAPPERS.has(baseName(head))) break;
-    const wrapper = baseName(head);
-    wrappers.push(wrapper);
-    rest = rest.slice(1);
-    while (rest.length > 0 && (rest[0] ?? "").startsWith("-")) {
-      const opt = rest[0] ?? "";
-      rest = rest.slice(1);
-      if (wrapper === "env" && (opt === "-S" || opt === "--split-string")) {
-        splitString = rest[0];
-        rest = rest.slice(1);
-        continue;
-      }
-      if (wrapper === "env" && opt.startsWith("-S") && opt.length > 2) {
-        splitString = opt.slice(2);
-        continue;
-      }
-      if (/^-(u|g|n|s|k|I|L|P|E|d|c|C)$/.test(opt) && rest.length > 0) rest = rest.slice(1);
-      if (opt === "--") break;
-    }
-    if (wrapper === "timeout" && rest.length > 0) rest = rest.slice(1); // the duration
-  }
-  return splitString === undefined
-    ? { argv: rest, wrappers, assignments }
-    : { argv: rest, wrappers, assignments, splitString };
-};
+export { baseName } from "./shell-words.js";
 
 const quoteAll = (argv: string[]): string =>
   argv.map((x) => `'${x.replace(/'/g, "'\\''")}'`).join(" ");
@@ -143,12 +83,17 @@ export const parseShell = (input: string, depth = 0): SimpleCommand[] => {
         globs: items.filter((w) => w.glob).map((w) => w.v),
         stdin: [],
         readsScriptFromStdin: false,
+        dynamic: items.filter((w) => w.dynamic).map((w) => w.v),
+        unknownArgs: false,
       });
       list = [];
     }
     if (list.length > 0 || redirects.length > 0) {
       const unwrapped = unwrap(list.map((w) => w.v));
       const prog = unwrapped.argv[0] === undefined ? "" : baseName(unwrapped.argv[0]);
+      if (REFUSED_FIRST.has(prog)) {
+        throw new ShellParseError(`cannot check a shell "${prog}" construct`);
+      }
       const shellReadsStdin =
         SHELLS.has(prog) &&
         (unwrapped.argv.includes("-s") ||
@@ -161,9 +106,7 @@ export const parseShell = (input: string, depth = 0): SimpleCommand[] => {
           commands.push(...parseShell(script, depth + 1));
         }
       }
-      if (unwrapped.splitString !== undefined) {
-        commands.push(...parseShell(unwrapped.splitString, depth + 1));
-      }
+      for (const script of unwrapped.scripts) commands.push(...parseShell(script, depth + 1));
       if (prog === "find") {
         const at = unwrapped.argv.findIndex((x) => /^-(exec|execdir|ok|okdir)$/.test(x));
         if (at > 0) {
@@ -180,6 +123,8 @@ export const parseShell = (input: string, depth = 0): SimpleCommand[] => {
         globs: list.filter((w) => w.glob).map((w) => w.v),
         stdin,
         readsScriptFromStdin: shellReadsStdin,
+        dynamic: list.filter((w) => w.dynamic).map((w) => w.v),
+        unknownArgs: unwrapped.unknownArgs,
       });
     }
     words = [];

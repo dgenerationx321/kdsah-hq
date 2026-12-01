@@ -5,7 +5,10 @@ import { ShellParseError } from "./shell-error.js";
 export interface Word {
   t: "word";
   v: string;
+  /** Contains an unquoted `*`, `?`, `[` or `{` (the shell would expand it). */
   glob: boolean;
+  /** Contains a `$` the shell would expand (unquoted or in double quotes); single-quoted `$` is text. */
+  dynamic: boolean;
 }
 interface Heredoc {
   t: "heredoc";
@@ -51,12 +54,14 @@ const readDoubleQuoted = (
   s: string,
   start: number,
   subs?: string[],
-): { value: string; end: number } => {
+): { value: string; end: number; dollar: boolean } => {
   let value = "";
+  let dollar = false;
   let i = start;
   while (i < s.length) {
     const c = s[i] ?? "";
-    if (c === '"') return { value, end: i + 1 };
+    if (c === '"') return { value, end: i + 1, dollar };
+    if (c === "$") dollar = true;
     if (c === "\\") {
       const next = s[i + 1] ?? "";
       if ('"\\$`'.includes(next)) value += next;
@@ -66,8 +71,9 @@ const readDoubleQuoted = (
     }
     if (c === "$" && s[i + 1] === "(") {
       if (s[i + 2] === "(") {
-        const { end } = readParenBody(s, i + 3);
+        const { body, end } = readParenBody(s, i + 3);
         if (s[end] !== ")") throw new ShellParseError("unbalanced arithmetic expansion");
+        if (subs !== undefined) collectSubstitutions(body, subs);
         value += "$((…))";
         i = end + 1;
         continue;
@@ -118,15 +124,19 @@ export const tokenize = (s: string, subs: string[]): Token[] => {
   const pending: Heredoc[] = [];
   let word: string | undefined;
   let glob = false;
+  let dynamic = false;
   let i = 0;
-  const append = (text: string, unquoted = false) => {
+  const append = (text: string, unquoted = false, expands = false) => {
     if (unquoted && /[*?[{]/.test(text)) glob = true;
+    if (unquoted && word === undefined && text.startsWith("~")) dynamic = true; // tilde expansion
+    if (expands || (unquoted && text.includes("$"))) dynamic = true;
     word = (word ?? "") + text;
   };
   const flush = () => {
-    if (word !== undefined) tokens.push({ t: "word", v: word, glob });
+    if (word !== undefined) tokens.push({ t: "word", v: word, glob, dynamic });
     word = undefined;
     glob = false;
+    dynamic = false;
   };
   const readHeredocBodies = () => {
     for (const h of pending.splice(0)) {
@@ -181,22 +191,23 @@ export const tokenize = (s: string, subs: string[]): Token[] => {
       throw new ShellParseError("$'…' quoting is not supported; use plain quotes");
     }
     if (c === '"') {
-      const { value, end } = readDoubleQuoted(s, i + 1, subs);
-      append(value);
+      const { value, end, dollar } = readDoubleQuoted(s, i + 1, subs);
+      append(value, false, dollar);
       i = end;
       continue;
     }
     if (c === "$" && s[i + 1] === "(") {
       if (s[i + 2] === "(") {
-        const { end } = readParenBody(s, i + 3);
+        const { body, end } = readParenBody(s, i + 3);
         if (s[end] !== ")") throw new ShellParseError("unbalanced arithmetic expansion");
-        append("$((…))");
+        collectSubstitutions(body, subs);
+        append("$((…))", false, true);
         i = end + 1;
         continue;
       }
       const { body, end } = readParenBody(s, i + 2);
       subs.push(body);
-      append("$(…)");
+      append("$(…)", false, true);
       i = end;
       continue;
     }
@@ -204,7 +215,7 @@ export const tokenize = (s: string, subs: string[]): Token[] => {
       const close = s.indexOf("`", i + 1);
       if (close < 0) throw new ShellParseError("unterminated backtick");
       subs.push(s.slice(i + 1, close));
-      append("$(…)");
+      append("$(…)", false, true);
       i = close + 1;
       continue;
     }
@@ -212,7 +223,7 @@ export const tokenize = (s: string, subs: string[]): Token[] => {
       flush();
       const { body, end } = readParenBody(s, i + 2);
       subs.push(body);
-      tokens.push({ t: "word", v: "$(…)", glob: false });
+      tokens.push({ t: "word", v: "$(…)", glob: false, dynamic: true });
       i = end;
       continue;
     }
@@ -224,6 +235,7 @@ export const tokenize = (s: string, subs: string[]): Token[] => {
       else {
         word = undefined;
         glob = false;
+        dynamic = false;
       }
       const m = /^(?:&>>|&>|>>|>\||>&|>|<<<|<<-|<<|<>|<&|<)/.exec(s.slice(i));
       const raw = m?.[0] ?? c;

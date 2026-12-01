@@ -1,45 +1,8 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { evaluatePreToolUse, type GuardContext } from "./rules.js";
+import { bash, ctx, decide, HOME, rule, win, WS } from "./test-context.js";
 import { normaliseToolCall } from "./tool-call.js";
-
-const HOME = "/home/kumar";
-const WS = `${HOME}/.kdsah-hq/projects/shop-7f3a2c/agents/meera`;
-
-const ctx = (overrides: Partial<GuardContext> = {}): GuardContext => ({
-  role: "frontend-dev",
-  sandbox: "lite",
-  workspace: WS,
-  cwd: WS,
-  paths: { home: HOME, windows: false, caseInsensitive: false },
-  hqHome: `${HOME}/.kdsah-hq`,
-  tempDirs: ["/tmp"],
-  daemonPort: 7420,
-  git: { defaultBranch: "main", currentBranch: "meera/M2-T07-cart", upstream: "meera/M2-T07-cart" },
-  task: { id: "M2-T07", files: ["src/app/cart/**", "src/lib/cart.ts"], shared: ["package.json"] },
-  lockedByOthers: [],
-  allowedDomains: ["registry.npmjs.org", "github.com", "anthropic.com"],
-  ...overrides,
-});
-
-const WIN_WS = "c:/Users/k/.kdsah-hq/p/agents/m";
-const win = (overrides: Partial<GuardContext> = {}): Partial<GuardContext> => ({
-  workspace: WIN_WS,
-  cwd: WIN_WS,
-  paths: { home: "c:/Users/k", windows: true, caseInsensitive: true },
-  hqHome: "c:/Users/k/.kdsah-hq",
-  tempDirs: ["c:/Users/k/AppData/Local/Temp", "/tmp"],
-  ...overrides,
-});
-
-const decide = (tool: string, input: unknown, overrides: Partial<GuardContext> = {}) =>
-  evaluatePreToolUse(ctx(overrides), normaliseToolCall(tool, input));
-const rule = (tool: string, input: unknown, overrides: Partial<GuardContext> = {}) => {
-  const d = decide(tool, input, overrides);
-  return d.decision === "allow" ? "allow" : d.rule;
-};
-const bash = (command: string, overrides: Partial<GuardContext> = {}) =>
-  rule("Bash", { command }, overrides);
 
 describe("writes (file scope, locks, lead, protected files)", () => {
   it("allows the task's own files, shared files and generated folders", () => {
@@ -259,7 +222,8 @@ describe("shell: files, secrets, network, Lite denylist", () => {
     ["wget pastebin.com/raw/abc", "network"],
     ["curl http://localhost:3000/health", "allow"],
     ["curl http://127.0.0.1:7420/api/projects", "hq-api"],
-    ["curl http://[::ffff:127.0.0.1]:7420/api/projects", "hq-api"],
+    ["curl http://[::ffff:127.0.0.1]:7420/api/projects", "network"],
+    ["curl -g http://[::ffff:127.0.0.1]:7420/api/projects", "hq-api"],
     ["curl https://[2606:4700::1111]/", "network"],
     ["curl http://evil/", "network"],
     ["curl --resolve github.com:443:6.6.6.6 https://github.com", "network"],
