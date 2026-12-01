@@ -29,6 +29,7 @@
   "dependencies": {
     "@kdsah-hq/adapters-git": "workspace:*",
     "@kdsah-hq/shared": "workspace:*",
+    "@lydell/node-pty": "1.2.0-beta.18",
     "@modelcontextprotocol/sdk": "1.32.2",
     "zod": "4.6.7"
   }

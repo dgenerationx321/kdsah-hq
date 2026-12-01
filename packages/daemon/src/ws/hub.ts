@@ -10,6 +10,19 @@ import {
 import { WS_PROTOCOL } from "../http/auth.js";
 import type { ProjectRegistry } from "../projects/registry.js";
 
+/** A terminal subscription: the history first, then each new chunk (ADR 0012). */
+export interface TerminalStreams {
+  /** undefined: the project runs no agents (the subscription is ignored). */
+  subscribe(
+    projectId: string,
+    agentId: string,
+    fn: (chunk: string) => void,
+  ): Promise<{ history: string; unsubscribe: () => void }> | undefined;
+}
+
+/** Terminals one socket may follow at once. */
+const MAX_TERMINALS = 16;
+
 export interface WsHubOptions {
   /** How long live events are gathered before one `events` message (§2.3: ~50 ms). */
   batchMs?: number;
@@ -42,6 +55,7 @@ export const registerWsHub = async (
   app: FastifyInstance,
   registry: ProjectRegistry,
   options: WsHubOptions = {},
+  terminals?: TerminalStreams,
 ): Promise<void> => {
   const batchMs = options.batchMs ?? 50;
   const maxBuffered = options.maxBufferedBytes ?? 4 * 1024 * 1024;
@@ -120,6 +134,63 @@ export const registerWsHub = async (
         sendEvents(batch);
       };
 
+      /**
+       * Followed terminals: output is gathered per agent and sent every ~batchMs, like events.
+       * `undefined` while the subscription is still being set up.
+       */
+      const followed = new Map<
+        string,
+        { stop?: () => void; buffer: string; timer?: NodeJS.Timeout | undefined } | undefined
+      >();
+      const flushTerm = (agentId: string): void => {
+        const entry = followed.get(agentId);
+        if (entry === undefined) return;
+        entry.timer = undefined;
+        if (entry.buffer === "") return;
+        const data = entry.buffer;
+        entry.buffer = "";
+        send({ t: "term", agentId, data });
+      };
+      const unfollow = (agentId: string): void => {
+        const entry = followed.get(agentId);
+        followed.delete(agentId);
+        if (entry === undefined) return;
+        entry.stop?.();
+        if (entry.timer !== undefined) clearTimeout(entry.timer);
+      };
+      const follow = (agentId: string): void => {
+        if (terminals === undefined || followed.has(agentId)) return;
+        if (runtime.engine.state("agents")[agentId] === undefined) return; // not this project's
+        if (followed.size >= MAX_TERMINALS) {
+          socket.close(CLOSE_POLICY, `At most ${String(MAX_TERMINALS)} terminals at once`);
+          return;
+        }
+        const pendingSub = terminals.subscribe(runtime.projectId, agentId, (chunk) => {
+          const entry = followed.get(agentId);
+          if (entry === undefined) return;
+          entry.buffer += chunk;
+          entry.timer ??= setTimeout(() => {
+            flushTerm(agentId);
+          }, batchMs);
+        });
+        if (pendingSub === undefined) return;
+        followed.set(agentId, undefined);
+        pendingSub
+          .then(({ history, unsubscribe: stop }) => {
+            // Unsubscribed, or the socket closed, while the history was being prepared.
+            if (!followed.has(agentId) || socket.readyState !== socket.OPEN) {
+              stop();
+              return;
+            }
+            followed.set(agentId, { stop, buffer: "" });
+            send({ t: "term", agentId, data: history });
+          })
+          .catch((error: unknown) => {
+            followed.delete(agentId);
+            request.log.warn({ err: error, agentId }, "could not open the agent's terminal");
+          });
+      };
+
       const unsubscribe = runtime.store.subscribe((event) => {
         pending.push(event);
         if (lastSentId === undefined && pending.length > maxPending) {
@@ -169,19 +240,26 @@ export const registerWsHub = async (
           socket.close(CLOSE_POLICY, "Unknown message");
           return;
         }
-        // Terminal subscriptions (sub-term / unsub-term) are accepted; terminals arrive in Phase 1.
-        if (parsed.data.t === "resume-from") {
-          const from = parsed.data.eventId;
-          replays = replays
-            .then(() => replayFrom(from))
-            .catch((error: unknown) => {
-              request.log.error({ err: error }, "websocket replay failed");
-              socket.close(1011, "Replay failed");
-            });
+        if (parsed.data.t === "sub-term") {
+          follow(parsed.data.agentId);
+          return;
         }
+        if (parsed.data.t === "unsub-term") {
+          unfollow(parsed.data.agentId);
+          return;
+        }
+        // resume-from
+        const from = parsed.data.eventId;
+        replays = replays
+          .then(() => replayFrom(from))
+          .catch((error: unknown) => {
+            request.log.error({ err: error }, "websocket replay failed");
+            socket.close(1011, "Replay failed");
+          });
       });
 
       socket.on("close", () => {
+        for (const agentId of [...followed.keys()]) unfollow(agentId);
         unsubscribe();
         if (timer !== undefined) clearTimeout(timer);
       });

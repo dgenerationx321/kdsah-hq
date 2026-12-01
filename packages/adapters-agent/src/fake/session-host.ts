@@ -2,91 +2,23 @@ import { spawn } from "node:child_process";
 import {
   appendFileSync,
   closeSync,
-  existsSync,
   mkdirSync,
   openSync,
   readFileSync,
-  readSync,
   rmSync,
-  statSync,
   writeFileSync,
 } from "node:fs";
 import { uptime } from "node:os";
 import { join } from "node:path";
-import { StringDecoder } from "node:string_decoder";
 import { HqError, type SessionHost } from "@kdsah-hq/shared";
-import { killTree } from "../process/kill-tree.js";
+import { endProcessTree, isPidAlive } from "../process/pid.js";
+import { agentEnvironment } from "../session/env.js";
+import { readTail, tailFile } from "../session/log-file.js";
+import { assertWakeNudge } from "../session/nudge.js";
 import { EXITED_FILE, FAKE_DIR } from "./script.js";
 
-/**
- * The only parts of the daemon's environment an agent process gets: what a program needs to run
- * (PATH, home and temp folders, Windows system paths, locale). Secrets never reach an agent's
- * environment (CLAUDE.md); anything else must be passed explicitly by the caller.
- */
-const ALLOWED_ENV = [
-  "PATH",
-  "Path",
-  "PATHEXT",
-  "HOME",
-  "USERPROFILE",
-  "HOMEDRIVE",
-  "HOMEPATH",
-  "TMP",
-  "TEMP",
-  "TMPDIR",
-  "SystemRoot",
-  "SYSTEMROOT",
-  "SystemDrive",
-  "WINDIR",
-  "ComSpec",
-  "APPDATA",
-  "LOCALAPPDATA",
-  "LANG",
-  "LC_ALL",
-];
-
-export const agentEnvironment = (extra: Record<string, string>): Record<string, string> => {
-  const env: Record<string, string> = {};
-  for (const key of ALLOWED_ENV) {
-    const value = process.env[key];
-    if (value !== undefined) env[key] = value;
-  }
-  return { ...env, ...extra };
-};
-
-/**
- * Whether a Linux `/proc/<pid>/stat` line describes a process that has already exited: a zombie (Z) or
- * a dead one (X). The state follows the last ")" because the command name may contain spaces or ")".
- */
-export const procStatIsExited = (stat: string): boolean => {
-  const state = stat
-    .slice(stat.lastIndexOf(")") + 1)
-    .trim()
-    .charAt(0);
-  return state === "Z" || state === "X";
-};
-
-/**
- * An orphaned agent (its daemon was killed) is reparented to PID 1; in a container whose PID 1 does
- * not reap children it stays a zombie after it exits, and signal 0 still succeeds for it.
- */
-const isExitedOnLinux = (pid: number): boolean => {
-  if (process.platform !== "linux") return false;
-  try {
-    return procStatIsExited(readFileSync(`/proc/${String(pid)}/stat`, "utf8"));
-  } catch {
-    return false; // no /proc: rely on the signal check
-  }
-};
-
-const isPidAlive = (pid: number): boolean => {
-  try {
-    process.kill(pid, 0);
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "EPERM";
-  }
-  return !isExitedOnLinux(pid);
-};
+export { agentEnvironment } from "../session/env.js";
+export { procStatIsExited } from "../process/pid.js";
 
 interface PidRecord {
   pid: number;
@@ -149,6 +81,8 @@ export const createChildProcessSessionHost = (options: {
   };
 
   return {
+    kind: "process",
+    survivesRestart: true,
     start: (agent, cmd, cwd, env) =>
       new Promise<void>((resolve, reject) => {
         const [command, ...args] = cmd;
@@ -194,37 +128,13 @@ export const createChildProcessSessionHost = (options: {
       }),
 
     write: (agentId, text) => {
+      assertWakeNudge(agentId, text);
       appendFileSync(join(options.workspaceOf(agentId), FAKE_DIR, "nudges"), `${text}\n`);
     },
 
-    onOutput: (agentId, fn) => {
-      let offset = existsSync(logFile(agentId)) ? statSync(logFile(agentId)).size : 0;
-      // Decodes across polls, so a multibyte character split between two reads stays intact.
-      let decoder = new StringDecoder("utf8");
-      const timer = setInterval(() => {
-        if (!existsSync(logFile(agentId))) return;
-        const size = statSync(logFile(agentId)).size;
-        if (size < offset) {
-          offset = 0; // log recreated or truncated
-          decoder = new StringDecoder("utf8");
-        }
-        if (size === offset) return;
-        const fd = openSync(logFile(agentId), "r");
-        try {
-          const buffer = Buffer.alloc(size - offset);
-          readSync(fd, buffer, 0, buffer.length, offset);
-          offset = size;
-          const text = decoder.write(buffer);
-          if (text !== "") fn(text);
-        } finally {
-          closeSync(fd);
-        }
-      }, 100);
-      timer.unref();
-      return () => {
-        clearInterval(timer);
-      };
-    },
+    onOutput: (agentId, fn) => tailFile(logFile(agentId), fn),
+
+    recentOutput: (agentId, maxBytes) => Promise.resolve(readTail(logFile(agentId), maxBytes)),
 
     isAlive: (agentId) => Promise.resolve(alive(agentId) !== undefined),
 
@@ -235,27 +145,7 @@ export const createChildProcessSessionHost = (options: {
     kill: async (agentId) => {
       const pid = alive(agentId);
       if (pid === undefined) return;
-      if (!killTree(pid)) return; // already gone (or the pid is no longer the agent)
-      const started = Date.now();
-      const deadline = started + 10_000;
-      let forced = false;
-      while (isPidAlive(pid)) {
-        // A process that ignores SIGTERM gets SIGKILL after a grace period (Windows is already forced).
-        if (!forced && Date.now() - started > 3_000) {
-          forced = true;
-          killTree(pid, "SIGKILL");
-        }
-        if (Date.now() > deadline) {
-          throw new HqError(
-            "INTERNAL",
-            `Agent ${agentId}'s session did not stop within 10 seconds`,
-            {
-              fix: `End process ${String(pid)} by hand.`,
-            },
-          );
-        }
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      }
+      await endProcessTree(pid, `Agent ${agentId}'s session`);
     },
   };
 };

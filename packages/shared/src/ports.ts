@@ -227,10 +227,19 @@ export interface SandboxAdapter {
   destroy(agent: Agent): Promise<void>;
 }
 
+export type SessionHostKind = "tmux" | "pty" | "process";
+
+/** Where an agent's terminal session runs (§1.6, §2.2, ADR 0012). */
 export interface SessionHost {
+  readonly kind: SessionHostKind;
+  /** Whether sessions keep running when the daemon stops (tmux: yes; node-pty: no). */
+  readonly survivesRestart: boolean;
   start(agent: Agent, cmd: string[], cwd: string, env: Record<string, string>): Promise<void>;
+  /** Only the fixed wake nudge (`WAKE_NUDGE`); any other text throws VALIDATION_FAILED. */
   write(agentId: string, text: string): void;
   onOutput(agentId: string, fn: (chunk: string) => void): () => void;
+  /** The tail of the session's output log (at most `maxBytes`, from a line start); "" if none. */
+  recentOutput(agentId: string, maxBytes: number): Promise<string>;
   isAlive(agentId: string): Promise<boolean>;
   kill(agentId: string): Promise<void>;
 }

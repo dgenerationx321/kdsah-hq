@@ -7,7 +7,7 @@ import type { HqHome } from "../home.js";
 import { registerHookRoutes } from "../hooks/route.js";
 import { registerMcpRoutes } from "../mcp/route.js";
 import type { ProjectRegistry } from "../projects/registry.js";
-import { registerWsHub, type WsHubOptions } from "../ws/hub.js";
+import { registerWsHub, type TerminalStreams, type WsHubOptions } from "../ws/hub.js";
 import type { CheckEnv } from "../setup/checks.js";
 import { registerAuth, type DaemonTokens } from "./auth.js";
 import { registerErrorHandling } from "./errors.js";
@@ -36,6 +36,8 @@ export interface ServerDeps {
   checkEnv?: () => CheckEnv;
   /** Runs agents and the PR flow for wired projects (absent: no agents run). */
   supervisor?: AgentSupervisor;
+  /** Agents' terminal streams for the WebSocket (ADR 0012). */
+  terminals?: TerminalStreams;
 }
 
 /** The daemon's HTTP + WebSocket API (§2.3). Routes are added task by task. */
@@ -51,7 +53,10 @@ export const buildServer = async (deps: ServerDeps): Promise<FastifyInstance> =>
   });
   registerErrorHandling(app);
   registerAuth(app, deps.tokens, deps.port);
-  registerProjectRoutes(app, deps.registry);
+  registerProjectRoutes(app, deps.registry, (projectId) => {
+    const host = deps.supervisor?.sessionHostFor(projectId);
+    return host === undefined ? null : { kind: host.kind, survivesRestart: host.survivesRestart };
+  });
   registerDaemonRoutes(app, deps.onShutdown);
   registerSetupRoutes(app, deps.checkEnv);
   registerHookRoutes(app, deps.registry, { home: deps.home, port: deps.port });
@@ -66,6 +71,6 @@ export const buildServer = async (deps: ServerDeps): Promise<FastifyInstance> =>
     supervisor: deps.supervisor,
   });
   registerAccountRoutes(app, deps.accounts, deps.registry);
-  await registerWsHub(app, deps.registry, deps.ws);
+  await registerWsHub(app, deps.registry, deps.ws, deps.terminals);
   return app;
 };

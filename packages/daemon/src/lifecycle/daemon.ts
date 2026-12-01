@@ -7,6 +7,8 @@ import { createPasskeyStore } from "../approvals/passkey-store.js";
 import { randomToken } from "../crypto.js";
 import { ensureHome, type HqHome } from "../home.js";
 import { buildServer } from "../http/server.js";
+import { createTerminalMirrors } from "../terminals/mirrors.js";
+import type { TerminalStreams } from "../ws/hub.js";
 import { DailyFileStream } from "../log/daily-file-stream.js";
 import { createLogger, type DaemonLogger } from "../log/logger.js";
 import { createSecretRegistry, type SecretRegistry } from "../log/secret-registry.js";
@@ -178,6 +180,10 @@ export const startDaemon = async (options: StartDaemonOptions): Promise<RunningD
       registry.closeAll();
     });
 
+    const mirrors = createTerminalMirrors(logger.port);
+    undo.push(() => {
+      mirrors.closeAll();
+    });
     const supervisor =
       options.agents === undefined
         ? undefined
@@ -187,8 +193,20 @@ export const startDaemon = async (options: StartDaemonOptions): Promise<RunningD
             wiring: options.agents,
             logger: logger.port,
             canStartAgents: () => approvals.hasPasskey(),
+            mirrors,
           });
     undo.push(() => supervisor?.stop());
+    const terminals: TerminalStreams | undefined =
+      supervisor === undefined
+        ? undefined
+        : {
+            subscribe: (projectId, agentId, fn) => {
+              const host = supervisor.sessionHostFor(projectId);
+              return host === undefined
+                ? undefined
+                : mirrors.subscribe(projectId, agentId, host, fn);
+            },
+          };
 
     const tokens = { local: randomToken(), browser: randomToken() };
     secrets.add(tokens.local);
@@ -210,6 +228,7 @@ export const startDaemon = async (options: StartDaemonOptions): Promise<RunningD
       ...(options.ws === undefined ? {} : { ws: options.ws }),
       ...(options.checkEnv === undefined ? {} : { checkEnv: options.checkEnv }),
       ...(supervisor === undefined ? {} : { supervisor }),
+      ...(terminals === undefined ? {} : { terminals }),
     });
     undo.push(() => app.close());
     boundPort = await listen(app, options.port ?? DEFAULT_PORT);

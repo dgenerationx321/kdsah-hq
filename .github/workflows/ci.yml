@@ -28,6 +28,11 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # tmux session-host tests (P1-06) run where tmux exists: Ubuntu and macOS.
+      - if: matrix.os == 'ubuntu-latest'
+        run: sudo apt-get install -y --no-install-recommends tmux
+      - if: matrix.os == 'macos-latest'
+        run: command -v tmux || brew install tmux
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test

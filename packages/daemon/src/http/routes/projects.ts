@@ -22,7 +22,12 @@ interface IdParams {
 }
 
 /** Project routes (§2.3): list, register, pause/resume, snapshot. */
-export const registerProjectRoutes = (app: FastifyInstance, registry: ProjectRegistry): void => {
+export const registerProjectRoutes = (
+  app: FastifyInstance,
+  registry: ProjectRegistry,
+  /** Where a project's agents run, for the snapshot (ADR 0012); null when none are run. */
+  sessionsOf: (projectId: string) => ProjectSnapshot["sessions"] = () => null,
+): void => {
   app.get("/api/projects", (_request, reply) => reply.send(registry.list()));
 
   app.post("/api/projects", async (request, reply) => {
@@ -75,6 +80,7 @@ export const registerProjectRoutes = (app: FastifyInstance, registry: ProjectReg
       messages: { ...runtime.engine.state("messages") },
       accessRequests: { ...runtime.engine.state("accessRequests") },
       grants: { ...runtime.engine.state("grants") },
+      sessions: sessionsOf(project.id),
     };
     return reply.send(body);
   });
