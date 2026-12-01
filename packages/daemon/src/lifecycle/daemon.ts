@@ -159,6 +159,7 @@ export const startDaemon = async (options: StartDaemonOptions): Promise<RunningD
       store: createPasskeyStore(globalDb),
       clock,
       port: () => boundPortForApprovals,
+      logger: logger.port,
     });
     const accounts = createAccountRepository({
       globalDb,

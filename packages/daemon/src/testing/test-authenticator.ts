@@ -1,11 +1,11 @@
 import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto";
 import { isoCBOR } from "@simplewebauthn/server/helpers";
 import type {
-  AuthenticationResponseJSON,
   PublicKeyCredentialCreationOptionsJSON,
   PublicKeyCredentialRequestOptionsJSON,
   RegistrationResponseJSON,
 } from "@simplewebauthn/server";
+import type { ApprovalProof } from "@kdsah-hq/shared";
 
 const b64u = (b: Uint8Array): string => Buffer.from(b).toString("base64url");
 const sha256 = (b: Uint8Array | string): Buffer => createHash("sha256").update(b).digest();
@@ -80,7 +80,7 @@ export const createTestAuthenticator = (options: { origin: string; rpId?: string
     assert(
       request: PublicKeyCredentialRequestOptionsJSON,
       opts: { userVerified?: boolean; origin?: string } = {},
-    ): AuthenticationResponseJSON {
+    ): ApprovalProof["response"] {
       const data = authData(opts.userVerified === false ? UP : UP | UV, false);
       const client = clientData("webauthn.get", request.challenge, opts.origin);
       const signature = sign("sha256", Buffer.concat([data, sha256(client)]), privateKey);

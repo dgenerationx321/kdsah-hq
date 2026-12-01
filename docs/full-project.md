@@ -61,7 +61,7 @@ A single local daemon hosts the API, the Team MCP server and the hook receiver; 
 flowchart TB
   subgraph Clients
     UI[Browser UI<br/>Office, HUD, dashboard]
-    TG[Telegram bot<br/>Alerts, quick approvals]
+    TG[Telegram bot<br/>Alerts with links]
     CLI[CLI<br/>npx kdsah-hq, setup wizard]
   end
   subgraph Daemon["Daemon · 127.0.0.1:7420 · one per machine"]
@@ -260,6 +260,7 @@ interface AgentAdapter {
 | Network      | Deny-by-default policy, per-agent allowlist                                           | Not isolated; shown as a warning in the UI             |
 | Secrets      | sbx proxy injects them; never inside the VM                                           | OS keychain; passed only to HQ, never to the agent env |
 | Enforcement  | Hooks + VM boundary                                                                   | Hooks only (file scope, command denylist)              |
+| Trust        | Hard boundary: for untrusted repos, PRDs and skills                                   | For your own trusted agents and repos (ADR 0011)       |
 
 **Session host.** tmux on macOS and Linux, so agents survive a daemon restart; node-pty on Windows, where agents stop with the daemon and the UI says so. Terminal output is mirrored into `@xterm/headless` so a reopened drawer shows history instantly.
 
@@ -611,7 +612,7 @@ The main threat is an agent being steered by text it reads (PRD, repo files, web
 | ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | Prompt injection via PRD, repo, docs or web | Agents cannot merge, grant access, read secrets, create agents or change budgets; risky actions go through the user's Inbox |
 | Agent impersonating the lead                | Per-agent tokens; identity from token, never from a header                                                                  |
-| Agent approving its own work (Lite mode)    | Every approval needs the user's passkey with user verification; agents start only after a passkey exists (ADR 0011)        |
+| Agent approving its own work (Lite mode)    | Every approval needs the user's passkey with user verification, bound to the decision, payload and PR head; agents start only after a passkey exists; a passkey list changed outside HQ freezes approvals. Code running as the user can still patch HQ itself, so Lite is for trusted work and sbx is the hard boundary (ADR 0011) |
 | Writing outside the task                    | `PreToolUse` file-scope check against task `files` and locks                                                                |
 | Pushing to the default branch               | Provider protection + pre-push hook + hook check                                                                            |
 | Token theft from the workspace              | sbx: tokens never enter the VM. Lite: credential helper, no token in env or files                                           |
@@ -620,7 +621,7 @@ The main threat is an agent being steered by text it reads (PRD, repo files, web
 | Data exfiltration over network              | sbx deny-by-default with per-agent allowlist; Lite mode shows a persistent warning                                          |
 | Secrets committed by an agent               | Gitleaks in the Security gate plus a pre-commit scan in every clone                                                         |
 | Local UI hijack                             | Daemon binds to 127.0.0.1, browser token per start, origin check on WebSocket                                               |
-| Telegram approval spoofing                  | Bot paired to one chat id with a one-time code; secrets, network grants and merges never approvable from Telegram           |
+| Telegram approval spoofing                  | Bot paired to one chat id with a one-time code; Telegram only notifies and links to the browser, where the passkey approves (ADR 0011) |
 
 An audit view in the Timeline lists every permission grant, secret access request, merge and emergency stop. `SECURITY.md` documents the model and how to report vulnerabilities.
 
@@ -772,14 +773,14 @@ npx kdsah-hq --port 8420      # custom port
 
 ## 1.18 Notifications: Telegram
 
-Telegram lets the user follow and approve low-risk items from a phone without exposing the local daemon to the internet.
+Telegram lets the user follow HQ from a phone without exposing the local daemon to the internet. It notifies only: approvals happen in the browser with the user's passkey (ADR 0011).
 
 - The user creates their own bot with BotFather and pastes the bot token in Settings (stored in the keychain).
 - Pairing: HQ shows a one-time code; the user sends it to the bot; only that chat id is accepted afterwards.
 - The daemon uses long polling, so no public URL or port forwarding is needed. Notifications stop while the daemon is off.
 - Sent: Needs you items, milestone done, gate failures after max rounds, budget warnings, rate-limit pauses, watchdog escalations.
-- Inline buttons: approve or reject a plan, team proposal or milestone; pause or resume a project; emergency stop.
-- Never from Telegram: granting secrets, network access, or merging. Those need the local UI.
+- Each Needs you message carries a link that opens the item in the local UI, where the passkey confirms it.
+- Inline buttons: pause or resume a project; emergency stop. No approval of any kind is accepted from Telegram.
 - Per-event toggles and quiet hours in Settings.
 
 ## 1.19 Open source, licensing and release
@@ -901,7 +902,7 @@ Gate: a sample e-commerce PRD goes from upload to two merged milestones with exa
 - [ ] Screens: Lobby, Home, PRD, Plan, Team, Inbox, PRs and gates, Timeline, Cost, Settings (incl. Network)
 - [ ] Office: layout generator, sprites, pathfinding, event → animation map, HUD, drawers, hotkeys
 - [ ] Setup wizard UI per OS
-- [ ] Telegram bot with pairing and inline approvals
+- [ ] Telegram bot with pairing, notifications with links, pause/resume and emergency stop
 
 Gate: performance budgets met with 20 simulated agents, and first-time users finish setup on each OS without help in usability tests.
 
@@ -1080,8 +1081,8 @@ The daemon binds to 127.0.0.1 only; browser calls carry the per-start browser to
 | POST   | `/api/projects/:id/pause` / `resume`     | UI, CLI, Telegram | Stop or start a project's agents                      |
 | POST   | `/api/projects/:id/prd`                  | UI                | Upload PDF/Markdown or pasted text                    |
 | GET    | `/api/projects/:id/snapshot`             | UI                | Full projections once, on connect                     |
-| POST   | `/api/projects/:id/actions/:actionId`    | UI, Telegram      | Resolve an Inbox item (approve, edit, deny + payload); needs a passkey approval (ADR 0011) |
-| POST   | `/api/approvals/options`                 | UI                | A passkey challenge bound to one decision (ADR 0011)  |
+| POST   | `/api/projects/:id/actions/:actionId`    | UI                | Resolve an Inbox item (approve, edit, deny + payload); needs a passkey approval (ADR 0011) |
+| POST   | `/api/approvals/options`                 | UI                | A passkey challenge bound to one decision, its payload and the PR head (ADR 0011) |
 | GET/POST | `/api/passkeys`, `/api/passkeys/options` | UI              | List / register passkeys (ADR 0011)                   |
 | POST   | `/api/passkeys/reset`                    | CLI (local token) | Stop every agent, then remove every passkey (ADR 0011) |
 | POST   | `/api/projects/:id/agents/:agentId/stop` | UI                | Stop one agent                                        |

@@ -14,11 +14,11 @@ type Harness = ReturnType<typeof createHarness>;
  */
 export const addPasskey = async (h: Harness, daemon: RunningDaemon): Promise<TestAuthenticator> => {
   const auth = createTestAuthenticator({ origin: `http://localhost:${String(daemon.port)}` });
-  const options = (await (
+  const { registrationId, options } = (await (
     await h.api(daemon, "/api/passkeys/options", { body: {} })
-  ).json()) as PublicKeyCredentialCreationOptionsJSON;
+  ).json()) as { registrationId: string; options: PublicKeyCredentialCreationOptionsJSON };
   const res = await h.api(daemon, "/api/passkeys", {
-    body: { name: "Test passkey", response: auth.register(options) },
+    body: { registrationId, name: "Test passkey", response: auth.register(options) },
   });
   if (res.status !== 201) throw new Error(`passkey registration failed: ${await res.text()}`);
   return auth;
@@ -33,11 +33,15 @@ export const resolveAction = async (
   actionId: string,
   body: { decision: "approve" | "edit" | "deny" | "answer"; payload?: unknown },
 ): Promise<Response> => {
-  const { challengeId, options } = (await (
-    await h.api(daemon, "/api/approvals/options", {
-      body: { projectId, actionId, decision: body.decision },
-    })
-  ).json()) as { challengeId: string; options: PublicKeyCredentialRequestOptionsJSON };
+  const asked = await h.api(daemon, "/api/approvals/options", {
+    body: { projectId, actionId, ...body },
+  });
+  // No challenge for a missing or resolved item: that answer is the result.
+  if (!asked.ok) return asked;
+  const { challengeId, options } = (await asked.json()) as {
+    challengeId: string;
+    options: PublicKeyCredentialRequestOptionsJSON;
+  };
   return h.api(daemon, `/api/projects/${projectId}/actions/${actionId}`, {
     body: { ...body, approval: { challengeId, response: auth.assert(options) } },
   });

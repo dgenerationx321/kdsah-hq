@@ -98,8 +98,14 @@ export const runCli = async (argv: readonly string[], deps: CliDeps): Promise<nu
         if (info === undefined)
           throw new HqError("NOT_FOUND", NO_DAEMON, { fix: "Start it with: npx kdsah-hq" });
         // The daemon stops every agent first, so none can register a passkey of its own (ADR 0011).
-        await callOk(PasskeyResetSchema, info, "/api/passkeys/reset", { method: "POST" });
-        io.out("Every passkey was removed and every agent stopped.");
+        const { agentsStopped } = await callOk(PasskeyResetSchema, info, "/api/passkeys/reset", {
+          method: "POST",
+        });
+        io.out(
+          agentsStopped
+            ? "Every passkey was removed and every agent stopped."
+            : "Every passkey was removed (no agents were running).",
+        );
         io.out("Open HQ in your browser and add a new passkey before starting agents again.");
         return 0;
       }

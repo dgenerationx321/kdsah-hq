@@ -8,6 +8,7 @@ import {
 import { answerQuestion } from "../../actions/question.js";
 import type { AgentSupervisor } from "../../agents/supervisor.js";
 import type { ApprovalService } from "../../approvals/approval-service.js";
+import { actionBinding, openAction } from "../../approvals/binding.js";
 import type { ProjectRegistry } from "../../projects/registry.js";
 
 /**
@@ -33,21 +34,12 @@ export const registerActionRoutes = (
       }
       const project = registry.get(request.params.id);
       const runtime = registry.runtime(project.id);
-      const action = runtime.engine.state("actions")[request.params.actionId];
-      if (action === undefined) {
-        throw new HqError("NOT_FOUND", `Inbox item ${request.params.actionId} does not exist`);
-      }
-      if (action.status !== "open") {
-        throw new HqError("CONFLICT", `Inbox item ${action.id} is already resolved`);
-      }
+      const action = openAction(runtime, request.params.actionId);
       const { decision, payload } = parsed.data;
-      // Every approval point needs the user's passkey for exactly this decision (ADR 0011).
-      await approvals.verify(parsed.data.approval as never, {
-        kind: "action",
-        projectId: project.id,
-        actionId: action.id,
-        decision,
-      });
+      // Every approval point needs the user's passkey for exactly this decision, payload and (for a
+      // merge) PR head (ADR 0011).
+      const binding = actionBinding(project.id, runtime, action, decision, payload);
+      await approvals.verify(parsed.data.approval, binding);
 
       switch (action.kind) {
         case "merge": {
@@ -60,7 +52,9 @@ export const registerActionRoutes = (
           if (decision !== "approve" && decision !== "deny") {
             throw new HqError("VALIDATION_FAILED", "A merge item can only be approved or denied");
           }
-          return reply.send(await supervisor.resolveMerge(project.id, action.id, decision));
+          return reply.send(
+            await supervisor.resolveMerge(project.id, action.id, decision, binding.head),
+          );
         }
         case "question": {
           if (decision !== "answer") {

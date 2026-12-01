@@ -5,7 +5,7 @@ OQ-13 (decided by the user: passkey approvals), ADR 0009 (guard limits), ADR 001
 Goal: no agent can approve its own work, even one that reads every file HQ writes.
 Branch: `feat/p1-passkey-approvals`
 Status: In review (autonomous mode)
-Stopped at / next step: PR, independent review, CI; then P1-06.
+Stopped at / next step: review fixes done (below); CI, merge, then P1-06.
 
 ## Design
 
@@ -25,3 +25,21 @@ Stopped at / next step: PR, independent review, CI; then P1-06.
   service tests (bound, single-use, no UV, wrong origin, unknown key, second passkey, reset); HTTP tests
   (an "agent" with the local token and a forged passkey cannot approve; agent tokens cannot ask; reset is
   local-only; agents do not start without a passkey); the Phase 0 gate approves with a passkey.
+
+## Review fixes (independent security review, user decisions)
+
+The user chose an honest Lite mode with a tamper alarm, and Telegram notifying only (OQ-13, ADR 0011).
+
+- Reset runs in each project's queue, marks every agent offline with a fresh token hash (old tokens
+  stop working); `startAgentNow` checks for a passkey again right before the session starts.
+- "Is an agent alive" comes from the session hosts (`supervisor.agentsAlive()`), failing safe.
+- Per-request registration slots (`registrationId`); `register` re-checks the rule.
+- Bindings cover a canonical payload hash and the checked PR head (`approvals/binding.ts`); the merge
+  is refused if the head moved; options are issued only for an open item; one challenge per decision.
+- Tamper alarm: passkeys pinned in memory; any change outside HQ freezes every approval (`FORBIDDEN`,
+  fix: `passkeys reset`).
+- Daemon started with `--disable-sigusr1`; stderr warning if an inspector is open.
+- No `as never` casts; registration response validated with zod; verify failures debug-logged; CLI
+  message correct when no agents were running.
+- Docs: ADR 0011 consequences rewritten honestly; §1.6 trust row, §1.13, §1.18 and §2.3 (actions are
+  UI-only) updated.

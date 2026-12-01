@@ -6,7 +6,7 @@ Also consulted: §1.5 (event types, accounts table), §1.12 (pre-push hook, hand
 What exists: docs/plans/phase-0.md (Phase 0 gate signed off by the user on 2026-12-01).
 
 Status: In progress (autonomous mode)
-Stopped at / next step: P1-01…P1-04 merged (#16, #18, #19, #20); P1-05 in progress; P1-17 added (OQ-13).
+Stopped at / next step: P1-01…P1-05 merged (#16, #18, #19, #20, #21); P1-17 in review (#22); next P1-06.
 
 ---
 
@@ -58,25 +58,25 @@ agents, watchdog, cost. Their ACL rows exist (the table is the policy); their ha
 
 ## 3. Task list (one PR each, in order)
 
-| #     | Branch                     | Title                                                       | Depends on |
-| ----- | -------------------------- | ----------------------------------------------------------- | ---------- |
-| P1-01 | `feat/p1-contracts`        | `shared`: Phase 1 events, config schemas, MCP tool schemas  | —          |
-| P1-02 | `feat/p1-messages-inbox`   | Messages and Inbox projections (messages, access requests)  | 01         |
-| P1-03 | `feat/p1-team-mcp`         | Full Team MCP: ACL table, Phase 1 tools, identity checks    | 02         |
-| P1-04 | `feat/p1-pretooluse`       | `PreToolUse` guard engine (core) + hook decisions (daemon)  | 01         |
-| P1-05 | `feat/p1-secrets-accounts` | Keychain `SecretStore`, accounts API, sign-in queue         | 01         |
-| P1-06 | `feat/p1-session-hosts`    | tmux and node-pty session hosts, headless terminal buffers  | 01         |
-| P1-07 | `feat/p1-workspace`        | Agent workspace: generated files, git hooks, identity rules | 04         |
-| P1-08 | `feat/p1-claude-code`      | Claude Code adapter + hook bridge                           | 06, 07     |
-| P1-09 | `feat/p1-codex`            | Codex adapter                                               | 08         |
-| P1-10 | `feat/p1-network`          | Allowlist layers, `network.yaml`, grants, `request_access`  | 03         |
-| P1-11 | `feat/p1-lite-sandbox`     | Lite sandbox: proxy, credential helper, denylist            | 05, 10     |
-| P1-12 | `feat/p1-sbx-sandbox`      | sbx sandbox adapter                                         | 05, 10     |
-| P1-13 | `feat/p1-github`           | GitHub provider (REST + GraphQL, conditional requests)      | 05         |
-| P1-14 | `feat/p1-gitlab`           | GitLab provider (incl. self-hosted base URL)                | 13         |
-| P1-15 | `feat/p1-runtime-wiring`   | Daemon wiring: real runtimes per project, setup checks      | 08–14      |
-| P1-16 | `feat/p1-gate`             | Gate scenarios P1-I1…I4, real-account runbook               | 15         |
-| P1-17 | `feat/p1-paired-approvals` | Paired-browser approvals (OQ-13; built after P1-05)         | 05         |
+| #     | Branch                      | Title                                                       | Depends on |
+| ----- | --------------------------- | ----------------------------------------------------------- | ---------- |
+| P1-01 | `feat/p1-contracts`         | `shared`: Phase 1 events, config schemas, MCP tool schemas  | —          |
+| P1-02 | `feat/p1-messages-inbox`    | Messages and Inbox projections (messages, access requests)  | 01         |
+| P1-03 | `feat/p1-team-mcp`          | Full Team MCP: ACL table, Phase 1 tools, identity checks    | 02         |
+| P1-04 | `feat/p1-pretooluse`        | `PreToolUse` guard engine (core) + hook decisions (daemon)  | 01         |
+| P1-05 | `feat/p1-secrets-accounts`  | Keychain `SecretStore`, accounts API, sign-in queue         | 01         |
+| P1-06 | `feat/p1-session-hosts`     | tmux and node-pty session hosts, headless terminal buffers  | 01         |
+| P1-07 | `feat/p1-workspace`         | Agent workspace: generated files, git hooks, identity rules | 04         |
+| P1-08 | `feat/p1-claude-code`       | Claude Code adapter + hook bridge                           | 06, 07     |
+| P1-09 | `feat/p1-codex`             | Codex adapter                                               | 08         |
+| P1-10 | `feat/p1-network`           | Allowlist layers, `network.yaml`, grants, `request_access`  | 03         |
+| P1-11 | `feat/p1-lite-sandbox`      | Lite sandbox: proxy, credential helper, denylist            | 05, 10     |
+| P1-12 | `feat/p1-sbx-sandbox`       | sbx sandbox adapter                                         | 05, 10     |
+| P1-13 | `feat/p1-github`            | GitHub provider (REST + GraphQL, conditional requests)      | 05         |
+| P1-14 | `feat/p1-gitlab`            | GitLab provider (incl. self-hosted base URL)                | 13         |
+| P1-15 | `feat/p1-runtime-wiring`    | Daemon wiring: real runtimes per project, setup checks      | 08–14      |
+| P1-16 | `feat/p1-gate`              | Gate scenarios P1-I1…I4, real-account runbook               | 15         |
+| P1-17 | `feat/p1-passkey-approvals` | Passkey approvals (OQ-13, ADR 0011; built after P1-05)      | 05         |
 
 Each task follows §3.2 with its own `docs/plans/p1-NN-<slug>.md`, tests first for core logic, and the
 CLAUDE.md autonomous loop (PR → independent review → 4-OS CI green → merge).

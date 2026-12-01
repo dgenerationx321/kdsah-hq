@@ -305,12 +305,14 @@ export const createGateWorld = async (name: string) => {
       expect(projectId).not.toBe("");
       // The user adds a passkey before any agent exists; agents start only after that (ADR 0011).
       const auth = createTestAuthenticator({ origin: `http://localhost:${String(port)}` });
-      const creation = (await api("/api/passkeys/options", {})).json as Parameters<
-        TestAuthenticator["register"]
-      >[0];
+      const creation = (await api("/api/passkeys/options", {})).json as {
+        registrationId: string;
+        options: Parameters<TestAuthenticator["register"]>[0];
+      };
       const registered = await api("/api/passkeys", {
+        registrationId: creation.registrationId,
         name: "Gate passkey",
-        response: auth.register(creation),
+        response: auth.register(creation.options),
       });
       expect(registered.status).toBe(201);
       passkey = auth;

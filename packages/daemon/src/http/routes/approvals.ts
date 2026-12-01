@@ -1,33 +1,50 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { RegistrationResponseJSON } from "@simplewebauthn/server";
-import { ApprovalProofSchema, hqErrorFromZod, type AgentStatus } from "@kdsah-hq/shared";
+import {
+  ApprovalProofSchema,
+  hqErrorFromZod,
+  JsonValueSchema,
+  ResolveDecisionSchema,
+} from "@kdsah-hq/shared";
 import type { ApprovalService } from "../../approvals/approval-service.js";
+import { actionBinding, openAction } from "../../approvals/binding.js";
 import type { AgentSupervisor } from "../../agents/supervisor.js";
 import type { ProjectRegistry } from "../../projects/registry.js";
 
-/** Agent states in which a session may be running (offline and stopped agents run nothing). */
-const RUNNING: readonly AgentStatus[] = [
-  "provisioning",
-  "signing_in",
-  "idle",
-  "working",
-  "needs_input",
-  "paused",
-  "stuck",
-];
-
 const PasskeyOptionsBody = z.strictObject({ approval: ApprovalProofSchema.optional() });
+const b64url = z
+  .string()
+  .min(1)
+  .max(16_384)
+  .regex(/^[\w-]+$/u);
+/** The registration response's shape; its content is checked by the WebAuthn verifier. */
+const RegistrationResponseSchema = z.object({
+  id: b64url,
+  rawId: b64url,
+  type: z.literal("public-key"),
+  clientExtensionResults: z.record(z.string(), z.unknown()),
+  authenticatorAttachment: z.enum(["platform", "cross-platform"]).optional(),
+  response: z.object({
+    clientDataJSON: b64url,
+    attestationObject: b64url,
+    authenticatorData: b64url.optional(),
+    transports: z.array(z.string().max(32)).max(16).optional(),
+    publicKeyAlgorithm: z.number().int().optional(),
+    publicKey: b64url.optional(),
+  }),
+});
 const RegisterBody = z.strictObject({
+  registrationId: z.string().min(1).max(100),
   name: z.string().max(60).default("Passkey"),
-  // Checked in full by the WebAuthn verifier.
-  response: z.looseObject({ id: z.string().min(1).max(1024), type: z.literal("public-key") }),
+  response: RegistrationResponseSchema,
 });
 const ApprovalOptionsBody = z.union([
   z.strictObject({
-    projectId: z.string().min(1),
-    actionId: z.string().min(1),
-    decision: z.enum(["approve", "edit", "deny", "answer"]),
+    projectId: z.string().min(1).max(100),
+    actionId: z.string().min(1).max(100),
+    decision: ResolveDecisionSchema,
+    payload: JsonValueSchema.optional(),
   }),
   z.strictObject({ purpose: z.literal("add-passkey") }),
 ]);
@@ -52,45 +69,40 @@ export const registerApprovalRoutes = (
   },
 ): void => {
   const { approvals, registry, supervisor } = deps;
-  const agentsRunning = (): boolean =>
-    registry
-      .list()
-      .some((p) =>
-        Object.values(registry.runtime(p.id).engine.state("agents")).some((a) =>
-          RUNNING.includes(a.status),
-        ),
-      );
+  // Asked of the session hosts, not the projections: a crashed hook can leave a stale state.
+  const agentsAlive = async (): Promise<boolean> => (await supervisor?.agentsAlive()) ?? false;
 
   app.get("/api/passkeys", () => approvals.list());
 
   app.post("/api/passkeys/options", async (request) => {
     const body = parse(PasskeyOptionsBody, request.body ?? {}, "The request");
     return approvals.registrationOptions({
-      agentsRunning: agentsRunning(),
-      ...(body.approval === undefined ? {} : { approval: body.approval as never }),
+      agentsAlive: await agentsAlive(),
+      ...(body.approval === undefined ? {} : { approval: body.approval }),
     });
   });
 
   app.post("/api/passkeys", async (request, reply) => {
     const body = parse(RegisterBody, request.body, "The passkey");
-    const summary = await approvals.register(
-      body.response as unknown as RegistrationResponseJSON,
-      body.name,
-    );
+    // The schema checked the shape; the WebAuthn library's type is wider in places (string enums).
+    const response = body.response as RegistrationResponseJSON;
+    const summary = await approvals.register({
+      registrationId: body.registrationId,
+      response,
+      name: body.name,
+      agentsAlive: await agentsAlive(),
+    });
     return reply.code(201).send(summary);
   });
 
   app.post("/api/approvals/options", async (request) => {
     const body = parse(ApprovalOptionsBody, request.body, "The approval request");
+    if ("purpose" in body) return approvals.approvalOptions({ kind: "add-passkey" });
+    const project = registry.get(body.projectId);
+    const runtime = registry.runtime(project.id);
+    const action = openAction(runtime, body.actionId);
     return approvals.approvalOptions(
-      "purpose" in body
-        ? { kind: "add-passkey" }
-        : {
-            kind: "action",
-            projectId: body.projectId,
-            actionId: body.actionId,
-            decision: body.decision,
-          },
+      actionBinding(project.id, runtime, action, body.decision, body.payload),
     );
   });
 

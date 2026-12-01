@@ -38,9 +38,12 @@ export const RegisterProjectConflictSchema = z.strictObject({
 });
 export type RegisterProjectConflict = z.infer<typeof RegisterProjectConflictSchema>;
 
+/** A decision on an Inbox item. */
+export const ResolveDecisionSchema = z.enum(["approve", "edit", "deny", "answer"]);
+
 /** `POST /api/projects/:id/actions/:actionId` — resolve an Inbox item. */
 export const ResolveActionBodySchema = z.strictObject({
-  decision: z.enum(["approve", "edit", "deny", "answer"]),
+  decision: ResolveDecisionSchema,
   payload: JsonValueSchema.optional(),
   /** The passkey confirmation for exactly this decision (ADR 0011). */
   approval: z.lazy(() => ApprovalProofSchema).optional(),
