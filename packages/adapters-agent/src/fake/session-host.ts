@@ -15,6 +15,7 @@ import { uptime } from "node:os";
 import { join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { HqError, type SessionHost } from "@kdsah-hq/shared";
+import { killTree } from "../process/kill-tree.js";
 import { EXITED_FILE, FAKE_DIR } from "./script.js";
 
 /**
@@ -227,15 +228,14 @@ export const createChildProcessSessionHost = (options: {
 
     isAlive: (agentId) => Promise.resolve(alive(agentId) !== undefined),
 
-    /** Resolves only once the process has really exited, so a restart can start right after. */
+    /**
+     * Ends the agent and every process it started; resolves only once the agent has really exited,
+     * so a restart can start right after.
+     */
     kill: async (agentId) => {
       const pid = alive(agentId);
       if (pid === undefined) return;
-      try {
-        process.kill(pid);
-      } catch {
-        return; // already gone
-      }
+      if (!killTree(pid)) return; // already gone
       const deadline = Date.now() + 10_000;
       while (isPidAlive(pid)) {
         if (Date.now() > deadline) {
