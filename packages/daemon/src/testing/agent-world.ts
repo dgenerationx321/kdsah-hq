@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import {
@@ -23,7 +24,8 @@ export const fixtureEvent = (
  * (backend-dev) and leela (lead); task M1-T01 is assigned to meera. Test-only.
  */
 export const createAgentWorld = async (h: Harness, options: Partial<StartDaemonOptions> = {}) => {
-  const daemon = await h.daemon(h.home(), options);
+  const home = h.home();
+  const daemon = await h.daemon(home, options);
   const { project } = (await (
     await h.api(daemon, "/api/projects", { body: { path: await h.repo("app") } })
   ).json()) as RegisterProjectResult;
@@ -62,7 +64,10 @@ export const createAgentWorld = async (h: Harness, options: Partial<StartDaemonO
     return client;
   };
 
-  return { daemon, project, runtime, tokens, hook, mcp, hire };
+  /** An agent's workspace folder (where its CLI runs). */
+  const workspaceOf = (agentId: string): string => join(home.agentsDir(project.id), agentId);
+
+  return { daemon, home, project, runtime, tokens, hook, mcp, hire, workspaceOf };
 };
 
 export type AgentWorld = Awaited<ReturnType<typeof createAgentWorld>>;
