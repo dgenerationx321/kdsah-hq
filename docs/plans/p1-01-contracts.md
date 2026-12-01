@@ -4,8 +4,8 @@ Spec: full-project.md §1.5 (events, accounts), §1.6 (accounts, sign-in queue),
 (tools), §2.3 (`POST /api/accounts`), §2.4 (MCP schemas). Phase plan: docs/plans/phase-1.md P1-01.
 Goal: the shared contracts every later Phase 1 task builds on, so P1-02…P1-16 only add behaviour.
 Branch: `feat/p1-contracts`
-Status: In review (autonomous mode)
-Stopped at / next step: PR, independent review, CI; then P1-02.
+Status: Done (merged, PR #16; 4-OS CI green)
+Stopped at / next step: merged; P1-02 next.
 
 ## What
 
