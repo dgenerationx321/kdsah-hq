@@ -6,8 +6,8 @@ server-side `@xterm/headless` buffers), §1.20 (terminals row), §2.2 (`SessionH
 Goal: real agents run in a terminal session — surviving a daemon restart on macOS/Linux — and the UI
 can open any agent's terminal with its recent history at once.
 Branch: `feat/p1-session-hosts`
-Status: In progress (autonomous mode)
-Stopped at / next step: PR, independent review, CI (tmux cases run on Ubuntu/macOS only); then P1-07.
+Status: Done (merged #23)
+Stopped at / next step: merged; next P1-07.
 
 ## Design
 
