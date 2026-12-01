@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { checkPush, parseBranch, parsePushLines, scanSecrets, secretFile } from "./policy.js";
+import {
+  addedLines,
+  checkPush,
+  parseBranch,
+  parsePushLines,
+  scanSecrets,
+  secretFile,
+} from "./policy.js";
 
 const A = "a".repeat(40);
 const B = "b".repeat(40);
@@ -62,11 +69,11 @@ describe("pre-push policy", () => {
 
 describe("secret scan", () => {
   it.each([
-    ["-----BEGIN OPENSSH PRIVATE KEY-----", "private key"],
-    ["key = AKIAIOSFODNN7EXAMPLE", "AWS access key"],
+    ["-----BEGIN OPENSSH PRIVATE KEY-----", "private key"], // kdsah-hq:allow-secret (test data)
+    ["key = AKIAIOSFODNN7EXAMPLE", "AWS access key"], // kdsah-hq:allow-secret (test data)
     [`token: ghp_${"x".repeat(36)}`, "GitHub token"],
-    ["GITLAB=glpat-abcdefghij1234567890", "GitLab token"],
-    ["const k = 'sk-ant-api03-abcdefghijklmnopqrstuv'", "Anthropic API key"],
+    ["GITLAB=glpat-abcdefghij1234567890", "GitLab token"], // kdsah-hq:allow-secret (test data)
+    ["const k = 'sk-ant-api03-abcdefghijklmnopqrstuv'", "Anthropic API key"], // kdsah-hq:allow-secret (test data)
     [`stripe sk_live_${"a".repeat(24)}`, "Stripe live key"],
   ])("finds %s", (line, name) => {
     expect(scanSecrets([line]).map((f) => f.name)).toContain(name);
@@ -88,5 +95,20 @@ describe("secret scan", () => {
     for (const path of [".env.example", "env.ts", "src/key.ts", "docs/credentials.md"]) {
       expect(secretFile(path)).toBe(false);
     }
+  });
+});
+
+describe("added lines of a diff", () => {
+  it("reads hunk additions only, including content that starts with ++", () => {
+    const diff = [
+      "diff --git a/x b/x",
+      "--- a/x",
+      "+++ b/x",
+      "@@ -0,0 +1,2 @@",
+      "+plain",
+      "+++starts with plus",
+      "-removed",
+    ].join("\n");
+    expect(addedLines(diff)).toEqual(["plain", "++starts with plus"]);
   });
 });

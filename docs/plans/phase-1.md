@@ -162,8 +162,7 @@ CLAUDE.md autonomous loop (PR → independent review → 4-OS CI green → merge
 
 ### P1-07 Agent workspace: generated files, git hooks, identity rules
 
-- Workspace per §2.6: role file (`CLAUDE.md`/`AGENTS.md`, or `.kdsah-hq-role.md` + include line when the
-  repo has its own), `.git/info/exclude` listing every generated file, regenerated on every restart.
+- Workspace per §2.6: role file `.kdsah-hq-role.md` (ADR 0014 — HQ never touches tracked files), `.git/info/exclude` listing every generated file, regenerated on every restart.
 - `pre-push` hook: rejects the default branch, `--force` and deletion of protected refs; `pre-commit`:
   secret scan (a built-in pattern set; Gitleaks proper is the Phase 2 Security gate).
 - Commit identity `Meera (KDSah-HQ)` and `HQ-Task:` trailer via a `commit-msg` hook; branch naming
@@ -174,6 +173,8 @@ CLAUDE.md autonomous loop (PR → independent review → 4-OS CI green → merge
 
 - `writeConfig`: `.claude/settings.local.json` hooks, `.mcp.json` (Team MCP over Streamable HTTP with
   the agent's own token), role file, skills folder; files mode 600 where the OS supports it.
+- Claude Code reads HQ's `.kdsah-hq-role.md` (appended to its system prompt) next to the repo's own
+  `CLAUDE.md`, which HQ never touches (ADR 0014).
 - Hook transport: a tiny `kdsah-hq-hook` bridge command (in `adapters-agent`) reads the hook JSON on
   stdin, POSTs it to `/hooks/:agentId/:event` with the agent's token, prints the decision — one
   transport for both CLIs (Codex hooks are command-only).
@@ -184,7 +185,8 @@ CLAUDE.md autonomous loop (PR → independent review → 4-OS CI green → merge
 ### P1-09 Codex adapter
 
 - `.codex/config.toml` (mode 600): Team MCP server entry, `[[hooks.*]]` tables running the bridge, project
-  trust for the workspace so project hooks load; `AGENTS.md`; skills under `.agents/skills/`.
+  trust for the workspace so project hooks load; HQ's `.kdsah-hq-role.md` through Codex's instructions
+  setting (the repo's own `AGENTS.md` is never touched, ADR 0014); skills under `.agents/skills/`.
 - **Dependency:** `smol-toml` (BSD-3-Clause) to write TOML safely — pinned.
 - `parseUsage` from Codex session logs, auth and rate-limit detection.
 - **Contract tests:** same shape as P1-08.

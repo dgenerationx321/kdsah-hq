@@ -9,7 +9,7 @@ import {
 } from "@kdsah-hq/shared";
 import type { HqHome } from "../home.js";
 import { writeExcludeBlock } from "./exclude.js";
-import { placeRoleFile, renderRoleFile } from "./role-file.js";
+import { renderRoleFile, writeRoleFile } from "./role-file.js";
 
 /**
  * The default branch the hooks protect: the project's committed setting in the user's checkout
@@ -51,9 +51,8 @@ export const provisionWorkspace = async (input: {
   }
   await adapter.writeConfig(agent, workspace);
   const protectedBranch = await branchToProtect(input.repoRoot, workspace);
-  const roleFiles = await placeRoleFile(
+  const roleFiles = writeRoleFile(
     workspace,
-    adapter.roleFile,
     renderRoleFile({
       agent,
       projectName: input.projectName ?? input.projectId,

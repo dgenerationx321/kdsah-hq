@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { GitCommandError, runGit } from "../git/run.js";
-import { cloneRemote, createBareRemote } from "../testing/index.js";
+import { cloneRemote, createBareRemote, TEST_IDENTITY } from "../testing/index.js";
 import { agentIdentity, installGitHooks } from "./install.js";
 
 /** The installed hooks with real git (§1.11, §2.6): what they stop, and the normal task flow. */
@@ -78,7 +78,7 @@ describe("agent clone git hooks", () => {
     expect(await s.refused(["commit", "-m", "token"])).toMatch(/GitHub token/u);
     await s.git(["rm", "--cached", "--quiet", "config.ts"]);
     s.write(".env", "DB_PASSWORD=hunter2\n");
-    await s.git(["add", "-f", ".env"]);
+    await s.git(["add", ".env"]);
     expect(await s.refused(["commit", "-m", "env"])).toMatch(/\.env holds secrets/u);
   });
 
@@ -129,5 +129,77 @@ describe("agent clone git hooks", () => {
     expect(readFileSync(join(s.clone, ".git", "hooks", "pre-push"), "utf8")).toContain(
       "Written by KDSah-HQ",
     );
+  });
+  it("puts the HQ-Task trailer after a merge commit's message, not on its subject", async () => {
+    const s = await setup();
+    await s.git(["switch", "--quiet", "-c", "meera/M1-T03-login"]);
+    s.write("a.ts", "1\n");
+    await s.git(["add", "a.ts"]);
+    await s.git(["commit", "--quiet", "-m", "one"]);
+    // Upstream moves on (another clone, without HQ's hooks), then the agent merges it in.
+    const other = await cloneRemote(s.bare, join(s.dir, "other"));
+    writeFileSync(join(other, "b.ts"), "2\n");
+    await runGit(["add", "b.ts"], { cwd: other });
+    await runGit([...TEST_IDENTITY, "commit", "--quiet", "-m", "upstream"], { cwd: other });
+    await runGit(["push", "--quiet", "origin", "main"], { cwd: other });
+    await s.git(["fetch", "--quiet", "origin"]);
+    await s.git(["merge", "--no-edit", "--quiet", "origin/main"]);
+    expect((await s.git(["log", "-1", "--format=%s"])).stdout.trim()).not.toContain("HQ-Task");
+    expect(
+      (await s.git(["log", "-1", "--format=%(trailers:key=HQ-Task,valueonly)"])).stdout.trim(),
+    ).toBe("M1-T03");
+    // The upstream commit (by someone else) is already on the remote: the push is allowed.
+    await s.git(["push", "--quiet", "-u", "origin", "meera/M1-T03-login"]);
+  });
+
+  it("re-checks every pushed commit: a cherry-picked foreign commit with a token cannot be pushed", async () => {
+    const s = await setup();
+    // A commit made outside the hooks (another author, a token, no trailer) on a local side branch.
+    await s.git(["switch", "--quiet", "-c", "side"]);
+    s.write("leak.ts", `export const t = "ghp_${"y".repeat(36)}";\n`);
+    await s.git(["add", "leak.ts"]);
+    await s.git([...TEST_IDENTITY, "commit", "--quiet", "--no-verify", "-m", "leak"]);
+    const leak = (await s.git(["rev-parse", "HEAD"])).stdout.trim();
+    await s.git(["switch", "--quiet", "-c", "meera/M1-T03-login", "main"]);
+    await s.git(["cherry-pick", leak]); // cherry-pick runs no pre-commit / commit-msg hook
+    const stderr = await s.refused(["push", "origin", "meera/M1-T03-login"]);
+    expect(stderr).toMatch(/authored by Test/u);
+    expect(stderr).toMatch(/no "HQ-Task: M1-T03" trailer/u);
+    expect(stderr).toMatch(/GitHub token/u);
+  });
+
+  it("finds a token on an added line that starts with ++, and honours the allow marker", async () => {
+    const s = await setup();
+    await s.git(["switch", "--quiet", "-c", "meera/M1-T03-login"]);
+    s.write("notes.txt", `++ghp_${"z".repeat(36)}\n`);
+    await s.git(["add", "notes.txt"]);
+    expect(await s.refused(["commit", "-m", "x"])).toMatch(/GitHub token/u);
+    s.write("notes.txt", `fake = "ghp_${"z".repeat(36)}" # kdsah-hq:allow-secret test data\n`);
+    await s.git(["add", "notes.txt"]);
+    await s.git(["commit", "--quiet", "-m", "test data"]);
+  });
+
+  it("refuses another author given with --author", async () => {
+    const s = await setup();
+    await s.git(["switch", "--quiet", "-c", "meera/M1-T03-login"]);
+    s.write("a.ts", "1\n");
+    await s.git(["add", "a.ts"]);
+    expect(await s.refused(["commit", "--author", "Evil <e@x.example>", "-m", "x"])).toMatch(
+      /authored as/u,
+    );
+  });
+
+  it("works in a linked worktree", async () => {
+    const s = await setup();
+    const tree = join(s.dir, "wt");
+    await s.git(["worktree", "add", "--quiet", "-b", "meera/M1-T04-other", tree, "main"]);
+    writeFileSync(join(tree, "c.ts"), "3\n");
+    await runGit(["add", "c.ts"], { cwd: tree });
+    await runGit(["commit", "--quiet", "-m", "in a worktree"], { cwd: tree });
+    expect(
+      (
+        await runGit(["log", "-1", "--format=%(trailers:key=HQ-Task,valueonly)"], { cwd: tree })
+      ).stdout.trim(),
+    ).toBe("M1-T04");
   });
 });

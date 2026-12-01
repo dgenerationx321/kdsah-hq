@@ -78,7 +78,7 @@ export const checkPush = (
       const fastForward = facts.isAncestor(line.remoteSha, line.localSha);
       if (fastForward === undefined) {
         refusals.push(
-          `${ref} has commits you do not have; run git fetch and rebase or merge first (force pushes are not allowed).`,
+          `${ref} has commits you do not have; run git fetch and merge it into your branch first (rewriting pushed commits is not allowed).`,
         );
       } else if (!fastForward) {
         refusals.push(`Force-pushing ${ref} is not allowed; add new commits instead of rewriting.`);
@@ -100,7 +100,7 @@ export const SECRET_PATTERNS: readonly SecretPattern[] = [
   { name: "GitHub token", pattern: /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36}\b/u },
   { name: "GitHub fine-grained token", pattern: /\bgithub_pat_[A-Za-z0-9_]{60,}\b/u },
   { name: "GitLab token", pattern: /\bglpat-[A-Za-z0-9_-]{20,}\b/u },
-  { name: "Slack token", pattern: /\bxox[abposr]-[A-Za-z0-9-]{10,}\b/u },
+  { name: "Slack token", pattern: /\b(?:xox[abposr]|xapp)-[A-Za-z0-9-]{10,}\b/u },
   { name: "Stripe live key", pattern: /\b(?:sk|rk)_live_[A-Za-z0-9]{20,}\b/u },
   { name: "Google API key", pattern: /\bAIza[0-9A-Za-z_-]{35}\b/u },
   { name: "Anthropic API key", pattern: /\bsk-ant-[A-Za-z0-9_-]{20,}\b/u },
@@ -112,9 +112,13 @@ export const SECRET_PATTERNS: readonly SecretPattern[] = [
 ];
 
 /** Secret-looking findings in added lines: `{ name, line }` (the line number in `lines`). */
+/** A line carrying this marker is a deliberate fake (e.g. test data) and is not reported. */
+export const ALLOW_SECRET_MARKER = "kdsah-hq:allow-secret";
+
 export const scanSecrets = (lines: readonly string[]): { name: string; line: number }[] => {
   const findings: { name: string; line: number }[] = [];
   lines.forEach((text, index) => {
+    if (text.includes(ALLOW_SECRET_MARKER)) return;
     for (const { name, pattern } of SECRET_PATTERNS) {
       if (pattern.test(text)) findings.push({ name, line: index + 1 });
     }
@@ -124,10 +128,27 @@ export const scanSecrets = (lines: readonly string[]): { name: string; line: num
 
 const SECRET_FILES: readonly RegExp[] = [
   /(?:^|\/)\.env(?:\.(?!example$|sample$|template$)[\w.-]+)?$/u,
-  /\.(?:pem|key|p12|pfx)$/u,
+  /(?:^|\/)\.envrc$/u,
+  /\.(?:pem|key|p12|pfx|jks|keystore)$/u,
   /(?:^|\/)id_(?:rsa|dsa|ecdsa|ed25519)$/u,
   /(?:^|\/)credentials(?:\.json)?$/u,
+  /(?:^|\/)\.(?:netrc|git-credentials)$/u,
 ];
+
+/**
+ * The lines a unified diff adds: hunk lines starting with "+", never the "+++" file headers —
+ * tracked by state, so added content that itself starts with "++" is still seen.
+ */
+export const addedLines = (diff: string): string[] => {
+  const added: string[] = [];
+  let inHunk = false;
+  for (const line of diff.split("\n")) {
+    if (line.startsWith("diff --git ") || line.startsWith("diff --cc ")) inHunk = false;
+    else if (line.startsWith("@@")) inHunk = true;
+    else if (inHunk && line.startsWith("+")) added.push(line.slice(1));
+  }
+  return added;
+};
 
 /** Whether a staged path is a file that holds secrets by convention (`.env.example` is fine). */
 export const secretFile = (path: string): boolean =>

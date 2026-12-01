@@ -4,7 +4,7 @@
     "rootDir": ".",
     "outDir": "../.tsbuild/tests"
   },
-  "include": ["scenario/**/*.ts"],
+  "include": ["scenario/**/*.ts", "setup/**/*.ts"],
   "references": [
     {
       "path": "../packages/shared"

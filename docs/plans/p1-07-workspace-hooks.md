@@ -37,15 +37,13 @@ Stopped at / next step: PR, independent review, CI; then P1-08.
   `<agent>+<project>@kdsah-hq.invalid`, `commit.gpgsign false`, `tag.gpgsign false` (never the user's
   signing key).
 - **Role file** (`daemon/src/workspace/role-file.ts`): generated markdown — who the agent is, the task
-  protocol (Team MCP tools, branch naming, handoff, PR), the hard rules — extendable with the role's
-  mission and knowledge summary in Phase 2 (§1.10). Name from the adapter (`CLAUDE.md` for Claude Code,
-  `AGENTS.md` for Codex). If the clone tracks its own file of that name, HQ writes `.kdsah-hq-role.md`,
-  appends one marked include line (`@.kdsah-hq-role.md` / a plain pointer for Codex) and marks the file
-  `skip-worktree`, so the line is never committed; on every start the old line is removed first.
+  protocol, the hard rules — extendable with the role's mission and knowledge summary in Phase 2
+  (§1.10). Always `.kdsah-hq-role.md` (excluded); HQ never touches `CLAUDE.md`/`AGENTS.md` or any file
+  git may track; the adapters make their CLI read it (P1-08, P1-09). See "Review fixes".
 - **Exclude** (`.git/info/exclude`): a marked block listing every generated file (role file or
   `.kdsah-hq-role.md`, plus the adapter's own files), replaced on every start; the user's lines stay.
-- **Interface (ADR 0014):** `AgentAdapter` gains `roleFile` (`CLAUDE.md | AGENTS.md`) and
-  `generatedFiles` (workspace-relative paths for the exclude block).
+- **Interface (ADR 0014):** `AgentAdapter` gains `generatedFiles` (workspace-relative paths for the
+  exclude block).
 - `provisionWorkspace`: clone (kept across restarts) → adapter config → role file → hooks → exclude.
   The default branch comes from `.kdsah-hq/project.json`, else the clone's `origin/HEAD`.
 
@@ -53,8 +51,7 @@ Stopped at / next step: PR, independent review, CI; then P1-08.
 
 - A repo whose install step rewrites `core.hooksPath` (e.g. husky's `prepare`) silences the clone's
   hooks until the next agent start re-asserts them; the other two layers (provider protection and the
-  `PreToolUse` guard) still hold. A task that must change the repo's own `CLAUDE.md`/`AGENTS.md` is not
-  supported while HQ's include line is in it (the file is `skip-worktree`).
+  `PreToolUse` guard) still hold.
 
 ## Tests
 
@@ -66,3 +63,22 @@ Stopped at / next step: PR, independent review, CI; then P1-08.
   `HQ-Task` trailer and pushes; a global `core.hooksPath` does not silence the hooks.
 - Workspace: role file generated, or `.kdsah-hq-role.md` + one include line (not duplicated on restart,
   invisible to `git status`); exclude block replaced, user lines kept; regenerated on every start.
+
+## Review fixes (independent review of PR #25)
+
+- Blocking: appending an include line to a tracked `CLAUDE.md` (`skip-worktree`) aborted merges and
+  branch switches once upstream changed the file. The role is now always `.kdsah-hq-role.md`; HQ never
+  touches a file git may track (ADR 0014 revised, §2.6 updated). Test: upstream adds/changes
+  `CLAUDE.md`/`AGENTS.md` and the clone still pulls cleanly.
+- pre-push re-checks every commit it adds to the remote (author, `HQ-Task` trailer, secrets): commits
+  made by cherry-pick, am, revert or rebase can no longer slip through.
+- Merge commits get the trailer below the message (MERGE_MSG without a final newline); commit-msg
+  skips non-task branches instead of refusing.
+- Settings found through `--git-common-dir` (linked worktrees work).
+- Fail closed when a diff fails or is too large; added lines parsed by hunk state (content starting
+  with `++` is scanned); only newly added secret files are refused (a tracked `.env.development` may
+  be edited); more shapes (`.envrc`, `.netrc`, `.git-credentials`, `*.jks`, Slack `xapp-`); the
+  `kdsah-hq:allow-secret` marker for deliberate test data.
+- "fetch and merge" instead of "rebase" in the refusal; stderr written synchronously.
+- Exclude block: gitignore-escaped paths, a lost end marker never drops user lines.
+- Unit and scenario tests build the hook runner and fake agent first (vitest global setup).

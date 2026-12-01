@@ -11,6 +11,8 @@ export {
 export { HookConfigSchema, type HookConfig } from "./hooks/config.js";
 export { agentIdentity, gitHookRunner, HOOK_NAMES, installGitHooks } from "./hooks/install.js";
 export {
+  addedLines,
+  ALLOW_SECRET_MARKER,
   checkPush,
   parseBranch,
   parsePushLines,
