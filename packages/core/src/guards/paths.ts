@@ -1,14 +1,39 @@
 /**
  * Path handling for the guards, independent of the host OS (core does no I/O): Windows and POSIX
  * spellings are normalised to forward slashes and `.`/`..` are resolved lexically, so the same rules
- * give the same answer everywhere.
+ * give the same answer everywhere (ADR 0009).
  */
 
-/** `C:\a\b` → `c:/a/b` style: forward slashes, a lowercase drive letter, no trailing slash. */
+/** How paths are spelled and compared on the agent's machine. */
+export interface PathStyle {
+  /** The user's home folder (`~` and `$HOME` expand to it). */
+  home: string;
+  /** Windows: drive letters, `\\?\` and UNC forms, Git Bash `/c/…`, trailing dots, `::$DATA`. */
+  windows: boolean;
+  /** Windows and default macOS file systems compare names case-insensitively. */
+  caseInsensitive: boolean;
+}
+
+/** `C:\a\b` → `c:/a/b`: forward slashes, a lowercase drive letter, no trailing slash. */
 export const normaliseSlashes = (p: string): string => {
   let out = p.replace(/\\/g, "/").replace(/\/{2,}/g, "/");
   if (/^[A-Za-z]:/.test(out)) out = out.charAt(0).toLowerCase() + out.slice(1);
   if (out.length > 1 && out.endsWith("/") && !/^[a-z]:\/$/.test(out)) out = out.slice(0, -1);
+  return out;
+};
+
+/** Windows-only spellings mapped to their plain form; undefined for forms HQ will not interpret. */
+const windowsForm = (p: string): string | undefined => {
+  let out = p.replace(/\\/g, "/");
+  if (/^\/\/[?.]\//.test(out)) out = out.slice(4); // \\?\C:\… and \\.\C:\…
+  if (out.startsWith("//")) return undefined; // UNC share: never a workspace path
+  const msys = /^\/([a-zA-Z])(\/|$)/.exec(out); // Git Bash /c/Users/…
+  if (msys !== null) out = `${msys[1] ?? ""}:/${out.slice(3)}`;
+  // Windows ignores trailing dots and spaces in names and `::$DATA` stream suffixes.
+  out = out
+    .split("/")
+    .map((seg) => seg.replace(/::\$[A-Za-z_]+$/, "").replace(/[. ]+$/, (m) => (seg === m ? m : "")))
+    .join("/");
   return out;
 };
 
@@ -33,27 +58,43 @@ const resolveDots = (p: string): string | undefined => {
   return absolute ? `${drive}/${parts.join("/")}` : parts.join("/");
 };
 
-/** An absolute, normalised path for `raw` as seen from `cwd`, or undefined if it cannot be resolved. */
-export const absolutePath = (raw: string, cwd: string): string | undefined => {
-  const p = normaliseSlashes(raw.trim());
+/** True if a path still contains something HQ cannot resolve (`$VAR`, `~user`, a glob). */
+export const isUnresolved = (raw: string): boolean => /\$|^~[^/]/.test(raw.trim());
+
+/**
+ * An absolute, normalised path for `raw` as seen from `cwd`, with `~` and `$HOME` expanded; undefined
+ * if it cannot be resolved (another variable, `~user`, a UNC share).
+ */
+export const absolutePath = (raw: string, cwd: string, style?: PathStyle): string | undefined => {
+  let p = raw.trim();
   if (p === "") return undefined;
-  if (p === "~" || p.startsWith("~/")) return undefined; // a home path: never inside a workspace
+  if (style !== undefined) {
+    p = p.replace(/^(\$HOME|\$\{HOME\}|~)(?=\/|\\|$)/, style.home);
+  }
+  if (isUnresolved(p)) return undefined;
+  if (style?.windows === true) {
+    const w = windowsForm(p);
+    if (w === undefined) return undefined;
+    p = w;
+  }
+  p = normaliseSlashes(p);
   const joined = isAbsolute(p) ? p : `${normaliseSlashes(cwd)}/${p}`;
   return resolveDots(joined);
 };
 
 /**
- * Where `raw` points relative to `root`: a workspace-relative path (`src/a.ts`, or `""` for the root
- * itself), or `outside`. `caseInsensitive` matches Windows and default macOS file systems.
+ * Where `raw` points relative to `root`: a root-relative path (`src/a.ts`, or `""` for the root
+ * itself), or `outside` (which includes paths HQ cannot resolve).
  */
 export const relativeTo = (
   raw: string,
   cwd: string,
   root: string,
   caseInsensitive: boolean,
+  style?: PathStyle,
 ): { inside: true; rel: string } | { inside: false } => {
-  const abs = absolutePath(raw, cwd);
-  const base = absolutePath(root, "/");
+  const abs = absolutePath(raw, cwd, style);
+  const base = absolutePath(root, "/", style);
   if (abs === undefined || base === undefined) return { inside: false };
   const cmp = (s: string) => (caseInsensitive ? s.toLowerCase() : s);
   if (cmp(abs) === cmp(base)) return { inside: true, rel: "" };
@@ -68,4 +109,5 @@ export const isWithin = (
   cwd: string,
   dir: string,
   caseInsensitive: boolean,
-): boolean => relativeTo(raw, cwd, dir, caseInsensitive).inside;
+  style?: PathStyle,
+): boolean => relativeTo(raw, cwd, dir, caseInsensitive, style).inside;

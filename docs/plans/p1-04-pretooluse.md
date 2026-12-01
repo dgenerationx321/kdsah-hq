@@ -60,3 +60,33 @@ that no command containing `push … main` ever passes regardless of quoting.
 ## Results
 
 Core guard engine (`core/guards`: paths, shell reader, git analysis, tool-call normaliser, rules) and the base allowlist layer (`core/network/base.ts`); daemon `hooks/pretooluse.ts` builds the context from projections and answers in the CLI deny format. Rule set and the additions beyond §1.8 are in ADR 0009. Tests: 86 guard tests (table-driven per rule, bypass spellings, a fast-check property that no default-branch push passes however it is wrapped), route tests for Claude Code and Codex payloads.
+
+## Review fixes (adversarial review: 11 confirmed bypasses — all fixed)
+
+Every input from the review is a regression case in `rules.test.ts` (160+ cases plus a property test
+that wraps a default-branch push 10 ways). Fixes, by finding:
+
+1. Implicit pushes (`git push`, `git push origin HEAD`, after `checkout main` or `--set-upstream-to`)
+   are judged against the clone's real current branch and upstream (read by the daemon); a branch
+   switch in the same line makes them unknown → refused.
+2. Unquoted brace/glob refspecs are refused (`HEAD:{main,feat}`).
+3. git is allowlisted: known subcommands (no aliases), safe `-c`/`git config` keys only, no
+   `--config-env`, no remote changes, fetch from origin only; dangerous variable assignments and
+   `export` refused (`GIT_*`, `PATH`, `LD_*`…).
+4. `<`/`>` are operators anywhere (`echo x>.git/hooks/pre-push`).
+5. `-nm` and `--no-veri…` prefixes are hook bypasses; `rebase`/`am`/`cherry-pick --no-verify` too.
+6. `~`, `$HOME` expanded, `~user` refused, `cd` followed, Git Bash `/c/…` mapped; HQ's folder
+   refused for every spelling.
+7. `apply_patch` through the shell (argv or heredoc) is checked as writes.
+8. Globs outside the workspace that could match secrets, `for` word lists, recursive searches reaching
+   the home or HQ's folder (Grep tool included) are refused.
+9. IPv6/IP literals and dotless hosts handled; `::ffff:127.0.0.1` is local (daemon port refused).
+10. Case-insensitive names and programs on Windows/macOS; `\?\`, UNC, trailing dots, `::$DATA`.
+11. More shell writes: `chmod`, `-t`, `dd of=`, `--in-place`, `tar x`/`unzip`, `git checkout|restore
+-- path`, interpreter code naming HQ-managed files.
+
+Also: `env -S`, `setsid`, `watch`, `find -exec` unwrapped; `| bash`, `bash -s`, `bash < f` refused;
+scripts only from the workspace; `trap`/`coproc`/`$'…'` refused; `curl --resolve/-K/-x`, `wget -i`
+refused; package-manager URLs checked. False positives fixed: in-workspace `.env` reads and text
+mentioning secrets allowed, `rm -rf node_modules dist` allowed, macOS/Git Bash `/tmp` allowed, Codex
+`exec_command {cmd}` / `local_shell {action.command}` read. Files split to stay under ~300 lines.

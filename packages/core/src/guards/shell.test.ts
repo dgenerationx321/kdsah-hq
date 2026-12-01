@@ -60,7 +60,10 @@ describe("parseShell", () => {
   });
 
   it("ignores loop and if keywords but checks the commands inside", () => {
-    expect(argvs("for f in a b; do rm $f; done")).toEqual([["rm", "$f"]]);
+    expect(argvs("for f in a b; do rm $f; done")).toEqual([
+      ["(for)", "a", "b"],
+      ["rm", "$f"],
+    ]);
     expect(argvs("if test -f x; then git push origin main; fi")).toContainEqual([
       "git",
       "push",
@@ -69,15 +72,48 @@ describe("parseShell", () => {
     ]);
   });
 
+  it("reads redirections written without spaces, and file-descriptor numbers", () => {
+    expect(parseShell("echo x>.git/hooks/pre-push")[0]?.redirects).toEqual([
+      { op: ">", target: ".git/hooks/pre-push" },
+    ]);
+    expect(parseShell("cmd 2>err.log")[0]).toMatchObject({
+      argv: ["cmd"],
+      redirects: [{ op: "2>", target: "err.log" }],
+    });
+  });
+
+  it("reports unquoted globs and braces, keeps quoted ones literal", () => {
+    expect(parseShell("cat .e* 'a*b' x{1,2}")[0]?.globs).toEqual([".e*", "x{1,2}"]);
+  });
+
+  it("keeps heredoc bodies and assignments, and spots shells reading their input", () => {
+    const [patch] = parseShell("apply_patch <<'EOF'\n*** Add File: a\nEOF");
+    expect(patch?.stdin).toEqual(["*** Add File: a"]);
+    expect(parseShell("A=1 B=2 git status")[0]?.assignments).toEqual(["A=1", "B=2"]);
+    expect(parseShell("echo ls | bash").at(-1)?.readsScriptFromStdin).toBe(true);
+    expect(parseShell("bash -s < x.sh")[0]?.readsScriptFromStdin).toBe(true);
+  });
+
+  it("finds commands run by env -S and find -exec", () => {
+    expect(argvs("env -S 'git push origin main'")).toContainEqual([
+      "git",
+      "push",
+      "origin",
+      "main",
+    ]);
+    expect(argvs("find . -exec rm -rf {} \\;")).toContainEqual(["rm", "-rf", "{}"]);
+  });
+
   it.each([
     [`echo "unclosed`],
+    ["cat $'.env'"],
+    ["trap 'rm -rf x' EXIT"],
     ["echo 'unclosed"],
     ["echo $(unclosed"],
     ["eval git push origin main"],
     ["case $x in a) rm -rf / ;; esac"],
     ["f() { git push; }"],
     ["cat <<EOF\nno end"],
-    ["bash script.sh"],
   ])("refuses what it cannot read with certainty: %s", (cmd) => {
     expect(() => parseShell(cmd)).toThrow(ShellParseError);
   });

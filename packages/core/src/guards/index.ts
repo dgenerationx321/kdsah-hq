@@ -1,5 +1,5 @@
-export { checkGit, gitInvocation, type GitViolation } from "./git.js";
-export { absolutePath, isWithin, normaliseSlashes, relativeTo } from "./paths.js";
+export { checkGit, gitInvocation, type GitState, type GitViolation } from "./git.js";
+export { absolutePath, isWithin, normaliseSlashes, relativeTo, type PathStyle } from "./paths.js";
 export {
   evaluatePreToolUse,
   type GuardContext,

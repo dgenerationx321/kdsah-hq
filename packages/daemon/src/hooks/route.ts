@@ -90,7 +90,7 @@ export const registerHookRoutes = (
   app.post<{ Params: { agentId: string; event: string } }>(
     "/hooks/:agentId/:event",
     { config: { auth: "agent" } },
-    (request, reply) => {
+    async (request, reply) => {
       const caller = identifyAgent(registry, bearerToken(request));
       if (caller === undefined)
         throw new HqError("UNAUTHORIZED", "Missing, unknown or stopped agent token");
@@ -134,7 +134,10 @@ export const registerHookRoutes = (
       }
       // §1.8: every tool call is checked before it runs; a refusal goes back in the CLI's format.
       if (hook === "PreToolUse") {
-        const { body, events } = decidePreToolUse(caller, parsed.data, { ...guard, registry });
+        const { body, events } = await decidePreToolUse(caller, parsed.data, {
+          ...guard,
+          registry,
+        });
         if (events.length > 0) caller.runtime.store.appendMany(events, { actor: caller.agent.id });
         return reply.send(body);
       }
