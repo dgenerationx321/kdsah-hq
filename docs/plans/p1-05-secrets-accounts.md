@@ -24,7 +24,7 @@ Stopped at / next step: PR, independent review, CI; then P1-06.
 - Core: `signins` projection and `signinQueue` (CLI-login accounts only, hiring order, a step for an
   old account does not count).
 - Tests never touch a developer's keychain: the harness and the test daemon entry use the memory store;
-  CI exercises the real keychain on macOS/Windows (`KDSAH_TEST_KEYCHAIN`) and the refusal on bare Linux
+  CI exercises the real keychain on macOS/Windows (macOS via the manual `macos` workflow since ADR 0013) (`KDSAH_TEST_KEYCHAIN`) and the refusal on bare Linux
   (`KDSAH_TEST_NO_KEYCHAIN`).
 
 ## Dependency
