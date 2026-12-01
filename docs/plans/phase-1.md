@@ -6,7 +6,7 @@ Also consulted: §1.5 (event types, accounts table), §1.12 (pre-push hook, hand
 What exists: docs/plans/phase-0.md (Phase 0 gate signed off by the user on 2026-12-01).
 
 Status: In progress (autonomous mode)
-Stopped at / next step: P1-01…P1-05 merged (#16, #18, #19, #20, #21); P1-17 merged (#22); P1-06 merged (#23); P1-07 in review.
+Stopped at / next step: P1-01…P1-05 merged (#16, #18, #19, #20, #21); P1-17 merged (#22); P1-06 merged (#23); P1-07 merged (#25); next P1-08.
 
 ---
 

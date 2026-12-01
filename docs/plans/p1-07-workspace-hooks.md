@@ -8,8 +8,8 @@ Goal: every agent clone carries HQ's role file and git hooks that stop pushes to
 force pushes, deleting protected refs, commits off a task branch, commits under another identity and
 committed secrets — rewritten on every start.
 Branch: `feat/p1-workspace-hooks`
-Status: In progress (autonomous mode)
-Stopped at / next step: PR, independent review, CI; then P1-08.
+Status: Done (merged #25)
+Stopped at / next step: merged; next P1-08.
 
 ## Design
 
