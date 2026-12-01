@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { url as inspectorUrl } from "node:inspector";
 import { createRequire } from "node:module";
 import { parseArgs } from "node:util";
 import { isHqError } from "@kdsah-hq/shared";
@@ -13,6 +14,12 @@ const main = async (): Promise<void> => {
     strict: true,
   });
   const port = parsePort(values.port);
+  if (inspectorUrl() !== undefined) {
+    // Anyone who can reach a debugger in the daemon can approve as the user (ADR 0011).
+    process.stderr.write(
+      "Warning: the Node inspector is open in the KDSah-HQ daemon; passkey approvals are not protected while it is.\n",
+    );
+  }
   const { version } = createRequire(import.meta.url)("../package.json") as { version: string };
 
   const daemon = await startDaemon({

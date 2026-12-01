@@ -2,6 +2,7 @@ import Fastify, { type FastifyBaseLogger, type FastifyInstance } from "fastify";
 import type { Logger as Pino } from "pino";
 import type { AccountRepository } from "../accounts/repository.js";
 import type { AgentSupervisor } from "../agents/supervisor.js";
+import type { ApprovalService } from "../approvals/approval-service.js";
 import type { HqHome } from "../home.js";
 import { registerHookRoutes } from "../hooks/route.js";
 import { registerMcpRoutes } from "../mcp/route.js";
@@ -12,6 +13,7 @@ import { registerAuth, type DaemonTokens } from "./auth.js";
 import { registerErrorHandling } from "./errors.js";
 import { registerAccountRoutes } from "./routes/accounts.js";
 import { registerActionRoutes } from "./routes/actions.js";
+import { registerApprovalRoutes } from "./routes/approvals.js";
 import { registerDaemonRoutes } from "./routes/daemon.js";
 import { registerProjectRoutes } from "./routes/projects.js";
 import { registerSetupRoutes } from "./routes/setup.js";
@@ -22,6 +24,8 @@ export interface ServerDeps {
   /** The bound port (known only after listen when port 0 is used). */
   port: () => number;
   registry: ProjectRegistry;
+  /** Passkey approvals for every approval point (ADR 0011). */
+  approvals: ApprovalService;
   /** Connected accounts (`POST`/`GET /api/accounts`). */
   accounts: AccountRepository;
   /** HQ's home folder (the guard keeps agents out of it and finds their workspaces). */
@@ -55,7 +59,12 @@ export const buildServer = async (deps: ServerDeps): Promise<FastifyInstance> =>
   registerMcpRoutes(app, deps.registry, (projectId, agentId) => {
     supervisor?.wake(projectId, agentId);
   });
-  registerActionRoutes(app, deps.registry, deps.supervisor);
+  registerActionRoutes(app, deps.registry, deps.supervisor, deps.approvals);
+  registerApprovalRoutes(app, {
+    approvals: deps.approvals,
+    registry: deps.registry,
+    supervisor: deps.supervisor,
+  });
   registerAccountRoutes(app, deps.accounts, deps.registry);
   await registerWsHub(app, deps.registry, deps.ws);
   return app;

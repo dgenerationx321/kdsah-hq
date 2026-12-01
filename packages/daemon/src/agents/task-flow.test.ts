@@ -23,6 +23,7 @@ import { EVENT_FIXTURES } from "@kdsah-hq/shared/testing";
 import { passThroughGateRunner } from "../flow/pass-through-gates.js";
 import type { HqHome } from "../home.js";
 import type { RunningDaemon } from "../lifecycle/daemon.js";
+import { addPasskey, resolveAction } from "../testing/approvals-kit.js";
 import { createHarness } from "../testing/harness.js";
 import { mintAgentToken } from "./tokens.js";
 import type { AgentWiring } from "./supervisor.js";
@@ -85,7 +86,14 @@ const until = async (
   }
 };
 
-const wiringFor = (home: HqHome, bare: string, port: number): AgentWiring => ({
+type Host = ReturnType<typeof createChildProcessSessionHost>;
+
+const wiringFor = (
+  home: HqHome,
+  bare: string,
+  port: number,
+  wrapHost: (host: Host) => Host = (host) => host,
+): AgentWiring => ({
   pollMs: 150,
   forProject: (projectId, tokens) => ({
     adapter: createFakeAgentAdapter({
@@ -94,9 +102,11 @@ const wiringFor = (home: HqHome, bare: string, port: number): AgentWiring => ({
       scriptFor: () => SCRIPT,
       provider: { kind: "local", bare },
     }),
-    sessionHost: createChildProcessSessionHost({
-      workspaceOf: (id) => join(home.agentsDir(projectId), id),
-    }),
+    sessionHost: wrapHost(
+      createChildProcessSessionHost({
+        workspaceOf: (id) => join(home.agentsDir(projectId), id),
+      }),
+    ),
     provider: createLocalBareGitProvider({ bare }),
     remote: bare,
     gateRunner: passThroughGateRunner,
@@ -104,17 +114,19 @@ const wiringFor = (home: HqHome, bare: string, port: number): AgentWiring => ({
 });
 
 /** A daemon with agent wiring, a bare remote, a registered project and task M1-T01 assigned to meera. */
-const setup = async () => {
+const setup = async (options: { wrapHost?: (host: Host) => Host } = {}) => {
   const home = h.home();
   const port = await freePort();
   const base = join(home.root, "..", `flow-${String(Date.now())}`);
   const bare = await createBareRemote({ dir: base });
   const repo = await cloneRemote(bare, join(base, "repo"));
-  const wiring = wiringFor(home, bare, port);
+  const wiring = wiringFor(home, bare, port, options.wrapHost);
   const daemon = await h.daemon(home, { port, agents: wiring });
   const { project } = (await (
     await h.api(daemon, "/api/projects", { body: { path: repo } })
   ).json()) as RegisterProjectResult;
+  // The user adds a passkey before any agent exists (ADR 0011).
+  const passkey = await addPasskey(h, daemon);
   const runtime = daemon.registry.runtime(project.id);
   runtime.store.appendMany(
     [
@@ -128,7 +140,18 @@ const setup = async () => {
     workspaceOf: (id) => join(home.agentsDir(project.id), id),
   });
   h.defer(() => sessions.kill("meera"));
-  return { home, port, bare, repo, wiring, daemon, runtime, projectId: project.id, sessions };
+  return {
+    home,
+    port,
+    bare,
+    repo,
+    wiring,
+    daemon,
+    runtime,
+    projectId: project.id,
+    sessions,
+    passkey,
+  };
 };
 
 const task = (daemon: RunningDaemon, projectId: string) =>
@@ -147,8 +170,11 @@ const toReady = async (s: Awaited<ReturnType<typeof setup>>) => {
   return item;
 };
 
-const resolve = (s: Awaited<ReturnType<typeof setup>>, actionId: string, decision: string) =>
-  h.api(s.daemon, `/api/projects/${s.projectId}/actions/${actionId}`, { body: { decision } });
+const resolve = (
+  s: Awaited<ReturnType<typeof setup>>,
+  actionId: string,
+  decision: "approve" | "deny",
+) => resolveAction(h, s.daemon, s.passkey, s.projectId, actionId, { decision });
 
 describe("task flow: agent PR → checks → merge item → user decision", () => {
   it("approve merges through the provider, finishes the task and resolves the item once", async () => {
@@ -190,6 +216,89 @@ describe("task flow: agent PR → checks → merge item → user decision", () =
   });
 });
 
+describe("passkey binding and reset (ADR 0011)", () => {
+  it("a confirmation covers the PR head: after a new push it no longer approves", async () => {
+    const s = await setup();
+    const item = await toReady(s);
+    const asked = (await (
+      await h.api(s.daemon, "/api/approvals/options", {
+        body: { projectId: s.projectId, actionId: item.id, decision: "approve" },
+      })
+    ).json()) as { challengeId: string; options: Parameters<typeof s.passkey.assert>[0] };
+    const pr = s.runtime.engine.state("pullRequests")[String(item.prNumber)];
+    if (pr === undefined) throw new Error("no PR");
+    // A new push lands after the user saw the item.
+    s.runtime.store.append(
+      ev("pr.opened", { prNumber: pr.number, branch: pr.branch, headSha: "f".repeat(40) }),
+      { actor: "hq" },
+    );
+    const res = await h.api(s.daemon, `/api/projects/${s.projectId}/actions/${item.id}`, {
+      body: {
+        decision: "approve",
+        approval: { challengeId: asked.challengeId, response: s.passkey.assert(asked.options) },
+      },
+    });
+    expect(res.status).toBe(403);
+    // And the supervisor refuses a head other than the one confirmed.
+    const error: unknown = await s.daemon.supervisor
+      ?.resolveMerge(s.projectId, item.id, "approve", "0".repeat(40))
+      .catch((e: unknown) => e);
+    expect((error as { code?: string }).code).toBe("CONFLICT");
+    expect(task(s.daemon, s.projectId)?.status).toBe("ready_to_merge");
+  });
+
+  it("a start refused at the last check (reset while provisioning) leaves no valid token", async () => {
+    let onKill = (): void => undefined;
+    const s = await setup({
+      wrapHost: (host) => ({
+        ...host,
+        kill: async (agentId: string) => {
+          onKill();
+          await host.kill(agentId);
+        },
+      }),
+    });
+    // The reset lands between provisioning and the session start.
+    onKill = () => {
+      s.daemon.approvals.reset();
+    };
+    const error: unknown = await s.daemon.supervisor
+      ?.startAgent(s.projectId, "meera")
+      .catch((e: unknown) => e);
+    expect((error as { code?: string }).code).toBe("APPROVAL_REQUIRED");
+    const agent = s.runtime.engine.state("agents").meera;
+    expect(agent?.status).toBe("offline");
+    const provisioned = [...s.runtime.store.since(0)].filter(
+      (e) => e.type === "agent.state" && e.status === "provisioning",
+    );
+    const minted = provisioned.at(-1);
+    expect(minted?.type === "agent.state" ? minted.tokenHash : undefined).not.toBe(
+      agent?.tokenHash,
+    );
+    expect(await s.sessions.isAlive("meera")).toBe(false);
+  });
+
+  it("reset removes passkeys before it stops agents, so none can start meanwhile", async () => {
+    const seen: boolean[] = [];
+    const ref: { daemon?: RunningDaemon } = {};
+    const s = await setup({
+      wrapHost: (host) => ({
+        ...host,
+        kill: async (agentId: string) => {
+          if (ref.daemon !== undefined) seen.push(ref.daemon.approvals.hasPasskey());
+          await host.kill(agentId);
+        },
+      }),
+    });
+    await s.daemon.supervisor?.startAgent(s.projectId, "meera");
+    ref.daemon = s.daemon;
+    const reset = await h.api(s.daemon, "/api/passkeys/reset", { body: {} });
+    expect(await reset.json()).toEqual({ reset: true, agentsStopped: true, stopFailed: false });
+    expect(seen).toEqual([false]);
+    expect(await s.sessions.isAlive("meera")).toBe(false);
+  });
+});
+
 describe("agent sessions and recovery", () => {
   it("each start rotates the agent's token; the old one stops working", async () => {
     const s = await setup();
@@ -222,11 +331,8 @@ describe("agent sessions and recovery", () => {
     const item = openMergeItem(again, s.projectId);
     if (item === undefined) throw new Error("no merge item");
     expect(
-      (
-        await h.api(again, `/api/projects/${s.projectId}/actions/${item.id}`, {
-          body: { decision: "approve" },
-        })
-      ).status,
+      (await resolveAction(h, again, s.passkey, s.projectId, item.id, { decision: "approve" }))
+        .status,
     ).toBe(200);
     expect(task(again, s.projectId)?.status).toBe("done");
     const events = [...again.registry.runtime(s.projectId).store.since(0)];

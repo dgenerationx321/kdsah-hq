@@ -6,7 +6,7 @@ Also consulted: §1.5 (event types, accounts table), §1.12 (pre-push hook, hand
 What exists: docs/plans/phase-0.md (Phase 0 gate signed off by the user on 2026-12-01).
 
 Status: In progress (autonomous mode)
-Stopped at / next step: P1-01…P1-04 merged (#16, #18, #19, #20); P1-05 in progress; P1-17 added (OQ-13).
+Stopped at / next step: P1-01…P1-05 merged (#16, #18, #19, #20, #21); P1-17 merged (#22); next P1-06.
 
 ---
 
@@ -58,25 +58,25 @@ agents, watchdog, cost. Their ACL rows exist (the table is the policy); their ha
 
 ## 3. Task list (one PR each, in order)
 
-| #     | Branch                     | Title                                                       | Depends on |
-| ----- | -------------------------- | ----------------------------------------------------------- | ---------- |
-| P1-01 | `feat/p1-contracts`        | `shared`: Phase 1 events, config schemas, MCP tool schemas  | —          |
-| P1-02 | `feat/p1-messages-inbox`   | Messages and Inbox projections (messages, access requests)  | 01         |
-| P1-03 | `feat/p1-team-mcp`         | Full Team MCP: ACL table, Phase 1 tools, identity checks    | 02         |
-| P1-04 | `feat/p1-pretooluse`       | `PreToolUse` guard engine (core) + hook decisions (daemon)  | 01         |
-| P1-05 | `feat/p1-secrets-accounts` | Keychain `SecretStore`, accounts API, sign-in queue         | 01         |
-| P1-06 | `feat/p1-session-hosts`    | tmux and node-pty session hosts, headless terminal buffers  | 01         |
-| P1-07 | `feat/p1-workspace`        | Agent workspace: generated files, git hooks, identity rules | 04         |
-| P1-08 | `feat/p1-claude-code`      | Claude Code adapter + hook bridge                           | 06, 07     |
-| P1-09 | `feat/p1-codex`            | Codex adapter                                               | 08         |
-| P1-10 | `feat/p1-network`          | Allowlist layers, `network.yaml`, grants, `request_access`  | 03         |
-| P1-11 | `feat/p1-lite-sandbox`     | Lite sandbox: proxy, credential helper, denylist            | 05, 10     |
-| P1-12 | `feat/p1-sbx-sandbox`      | sbx sandbox adapter                                         | 05, 10     |
-| P1-13 | `feat/p1-github`           | GitHub provider (REST + GraphQL, conditional requests)      | 05         |
-| P1-14 | `feat/p1-gitlab`           | GitLab provider (incl. self-hosted base URL)                | 13         |
-| P1-15 | `feat/p1-runtime-wiring`   | Daemon wiring: real runtimes per project, setup checks      | 08–14      |
-| P1-16 | `feat/p1-gate`             | Gate scenarios P1-I1…I4, real-account runbook               | 15         |
-| P1-17 | `feat/p1-paired-approvals` | Paired-browser approvals (OQ-13; built after P1-05)         | 05         |
+| #     | Branch                      | Title                                                       | Depends on |
+| ----- | --------------------------- | ----------------------------------------------------------- | ---------- |
+| P1-01 | `feat/p1-contracts`         | `shared`: Phase 1 events, config schemas, MCP tool schemas  | —          |
+| P1-02 | `feat/p1-messages-inbox`    | Messages and Inbox projections (messages, access requests)  | 01         |
+| P1-03 | `feat/p1-team-mcp`          | Full Team MCP: ACL table, Phase 1 tools, identity checks    | 02         |
+| P1-04 | `feat/p1-pretooluse`        | `PreToolUse` guard engine (core) + hook decisions (daemon)  | 01         |
+| P1-05 | `feat/p1-secrets-accounts`  | Keychain `SecretStore`, accounts API, sign-in queue         | 01         |
+| P1-06 | `feat/p1-session-hosts`     | tmux and node-pty session hosts, headless terminal buffers  | 01         |
+| P1-07 | `feat/p1-workspace`         | Agent workspace: generated files, git hooks, identity rules | 04         |
+| P1-08 | `feat/p1-claude-code`       | Claude Code adapter + hook bridge                           | 06, 07     |
+| P1-09 | `feat/p1-codex`             | Codex adapter                                               | 08         |
+| P1-10 | `feat/p1-network`           | Allowlist layers, `network.yaml`, grants, `request_access`  | 03         |
+| P1-11 | `feat/p1-lite-sandbox`      | Lite sandbox: proxy, credential helper, denylist            | 05, 10     |
+| P1-12 | `feat/p1-sbx-sandbox`       | sbx sandbox adapter                                         | 05, 10     |
+| P1-13 | `feat/p1-github`            | GitHub provider (REST + GraphQL, conditional requests)      | 05         |
+| P1-14 | `feat/p1-gitlab`            | GitLab provider (incl. self-hosted base URL)                | 13         |
+| P1-15 | `feat/p1-runtime-wiring`    | Daemon wiring: real runtimes per project, setup checks      | 08–14      |
+| P1-16 | `feat/p1-gate`              | Gate scenarios P1-I1…I4, real-account runbook               | 15         |
+| P1-17 | `feat/p1-passkey-approvals` | Passkey approvals (OQ-13, ADR 0011; built after P1-05)      | 05         |
 
 Each task follows §3.2 with its own `docs/plans/p1-NN-<slug>.md`, tests first for core logic, and the
 CLAUDE.md autonomous loop (PR → independent review → 4-OS CI green → merge).
@@ -241,19 +241,15 @@ CLAUDE.md autonomous loop (PR → independent review → 4-OS CI green → merge
   account): adapters injected by the daemon; `main-fake` stays the test entry.
 - Setup checks (§1.17): tmux, sbx, git version, keychain, gh/glab optional; `kdsah-hq doctor` shows them.
 
-### P1-17 Paired-browser approvals (OQ-13, decided by the user 2026-12-01)
+### P1-17 Passkey approvals (OQ-13, decided by the user 2026-12-01; ADR 0011)
 
-- In Lite mode an agent shares the user's OS account and could read HQ's local token from disk, so
-  approval points must not be decidable with anything that is on disk.
-- The CLI (`npx kdsah-hq`) opens the browser with a **one-time pairing code**; the browser exchanges it
-  for a session token held only in memory (never written to disk or logs). Every approval point —
-  merge, team, spec, milestone, access/network grants, answers — is accepted only from a paired
-  browser session; the local CLI token keeps working for non-approval routes (list, pause, stop).
-- Re-pairing after a daemon restart or browser reload is one click from the CLI; a pairing code
-  expires in minutes and works once. Spec §2.3 and §1.13 get an ADR with the details.
-- Tests: an approval with the local token is refused; pairing code single-use and expiring; the
-  session token never appears in `daemon.json` or logs; scenario: an agent reading every file under
-  HQ's folder still cannot approve its own merge.
+- A pairing code alone cannot stop a Lite-mode agent (it can run the same CLI and pair itself), so the
+  user chose **passkey approvals**: every approval point needs a WebAuthn assertion with user
+  verification (Windows Hello, Touch ID, a security key) for exactly that decision.
+- Agents start only once a passkey exists; the first may be added only while no agent runs; later ones
+  need an existing passkey's approval; `npx kdsah-hq passkeys reset` stops every agent first.
+- Tests: an agent with the local token and a self-made software passkey cannot approve; challenges are
+  single-use and bound to one decision; the Phase 0 gate approves with a (test) passkey.
 
 ### P1-16 Gate scenarios and real-account runbook
 

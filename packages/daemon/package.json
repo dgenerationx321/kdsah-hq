@@ -15,6 +15,11 @@
     },
     "./testing/main-fake": {
       "default": "./dist/testing/main-fake.js"
+    },
+    "./testing": {
+      "@kdsah-hq/source": "./src/testing/index.ts",
+      "types": "./dist/testing/index.d.ts",
+      "default": "./dist/testing/index.js"
     }
   },
   "files": [
@@ -32,6 +37,7 @@
     "@kdsah-hq/shared": "workspace:*",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@napi-rs/keyring": "2.1.2",
+    "@simplewebauthn/server": "14.1.0",
     "better-sqlite3": "13.2.0",
     "drizzle-orm": "0.45.4",
     "fastify": "5.12.8",

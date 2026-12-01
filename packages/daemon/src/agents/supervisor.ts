@@ -67,10 +67,22 @@ export interface AgentSupervisor {
     projectId: string,
     actionId: string,
     decision: "approve" | "deny",
+    /** The head the user's passkey confirmed (ADR 0011); a different checked head is refused. */
+    expectedHead?: string,
   ): Promise<ActionRow>;
   startPolling(): void;
   /** Stops polling and waits for work already running, so nothing writes after shutdown. */
   stop(): Promise<void>;
+  /**
+   * Passkey reset (ADR 0011): in each wired project's queue, ends every agent session, marks the
+   * agent offline and replaces its token hash, so no old token works any more.
+   */
+  stopAll(): Promise<{ allStopped: boolean }>;
+  /**
+   * Whether any agent session is alive, asked of the session hosts themselves. A project whose
+   * host cannot answer counts as alive: the answer guards passkey registration, so it fails safe.
+   */
+  agentsAlive(): Promise<boolean>;
 }
 
 const opaqueIds: IdGen = { next: () => `hq_${randomBytes(9).toString("base64url")}` };
@@ -84,6 +96,11 @@ export const createAgentSupervisor = (deps: {
   registry: ProjectRegistry;
   wiring: AgentWiring;
   logger: Logger;
+  /**
+   * Agents start only once a passkey exists (ADR 0011): otherwise an agent could register its own
+   * and approve its own work. Absent: no such check (tests of the supervisor alone).
+   */
+  canStartAgents?: () => boolean;
 }): AgentSupervisor => {
   const { home, registry, wiring, logger } = deps;
   const tokens = new Map<string, string>();
@@ -157,11 +174,31 @@ export const createAgentSupervisor = (deps: {
     if (events.length > 0) project.store.appendMany(events, { actor: "hq" });
   };
 
+  /** Marks an agent offline under a fresh hash nobody holds, so its token stops working (§1.6). */
+  const revoke = (project: ProjectRuntime, projectId: string, agentId: string): void => {
+    tokens.delete(key(projectId, agentId));
+    project.store.append(
+      {
+        type: "agent.state",
+        agentId: agentId as never,
+        status: "offline",
+        reason: "user",
+        tokenHash: mintAgentToken().tokenHash,
+      },
+      { actor: "hq" },
+    );
+  };
+
   const startAgentNow = async (
     projectId: string,
     agentId: string,
     prompt?: string,
   ): Promise<void> => {
+    if (deps.canStartAgents?.() === false) {
+      throw new HqError("APPROVAL_REQUIRED", "Agents start only after you add a passkey", {
+        fix: "Open HQ in your browser and add a passkey (Windows Hello, Touch ID or a security key).",
+      });
+    }
     const project = registry.runtime(projectId);
     const runtime = runtimeFor(projectId);
     if (project.engine.state("agents")[agentId] === undefined) {
@@ -183,18 +220,30 @@ export const createAgentSupervisor = (deps: {
     const row = project.engine.state("agents")[agentId];
     if (row === undefined) throw new HqError("INTERNAL", `Agent ${agentId} vanished`);
     const agent: Agent = { ...row };
-    const workspace = await provisionWorkspace({
-      home,
-      projectId,
-      agent,
-      remote: runtime.remote,
-      adapter: runtime.adapter,
-    });
-    await runtime.sessionHost.kill(agentId);
-    await runtime.sessionHost.start(agent, runtime.adapter.launchCommand(agent), workspace, {
-      ...runtime.sessionEnv,
-      ...(prompt === undefined ? {} : { HQ_RESUME_PROMPT: prompt }),
-    });
+    try {
+      const workspace = await provisionWorkspace({
+        home,
+        projectId,
+        agent,
+        remote: runtime.remote,
+        adapter: runtime.adapter,
+      });
+      await runtime.sessionHost.kill(agentId);
+      // Again right before the session starts: a passkey reset may have run while provisioning.
+      if (deps.canStartAgents?.() === false) {
+        throw new HqError("APPROVAL_REQUIRED", "Agents start only after you add a passkey", {
+          fix: "Open HQ in your browser and add a passkey (Windows Hello, Touch ID or a security key).",
+        });
+      }
+      await runtime.sessionHost.start(agent, runtime.adapter.launchCommand(agent), workspace, {
+        ...runtime.sessionEnv,
+        ...(prompt === undefined ? {} : { HQ_RESUME_PROMPT: prompt }),
+      });
+    } catch (error: unknown) {
+      // No session: the token minted for it must not stay valid (it may already be on disk).
+      revoke(project, projectId, agentId);
+      throw error;
+    }
     logger.info({ projectId, agentId }, "agent session started");
   };
 
@@ -277,6 +326,7 @@ export const createAgentSupervisor = (deps: {
     projectId: string,
     actionId: string,
     decision: "approve" | "deny",
+    expectedHead: string | undefined,
   ): Promise<ActionRow> => {
     const project = registry.runtime(projectId);
     const action = project.engine.state("actions")[actionId];
@@ -317,6 +367,13 @@ export const createAgentSupervisor = (deps: {
       const runtime = runtimeFor(projectId);
       // Merge only the head HQ checked: if the provider now shows a different one, refuse.
       const checked = project.engine.state("pullRequests")[String(action.prNumber)]?.headSha;
+      if (expectedHead !== undefined && checked !== expectedHead) {
+        throw new HqError(
+          "CONFLICT",
+          `Pull request #${String(action.prNumber)} changed after you confirmed it`,
+          { fix: "Confirm the merge again; your passkey covers only the head you saw." },
+        );
+      }
       const live = (await runtime.provider.listPullRequests()).find(
         (p) => p.number === action.prNumber,
       );
@@ -339,6 +396,23 @@ export const createAgentSupervisor = (deps: {
     const resolved = project.engine.state("actions")[actionId];
     if (resolved === undefined) throw new HqError("INTERNAL", `Inbox item ${actionId} vanished`);
     return resolved;
+  };
+
+  const stopProjectNow = async (projectId: string): Promise<void> => {
+    const project = registry.runtime(projectId);
+    const runtime = runtimeFor(projectId);
+    const failed: string[] = [];
+    for (const agent of Object.values(project.engine.state("agents"))) {
+      // Revoked first, so the agent cannot act while its session is being ended.
+      if (agent.status !== "stopped") revoke(project, projectId, agent.id);
+      await runtime.sessionHost.kill(agent.id).catch((error: unknown) => {
+        failed.push(agent.id);
+        logger.warn({ err: error, projectId, agentId: agent.id }, "could not stop agent");
+      });
+    }
+    if (failed.length > 0) {
+      throw new HqError("INTERNAL", `Could not stop ${failed.join(", ")} in ${projectId}`);
+    }
   };
 
   const wiredProjects = (): string[] =>
@@ -364,8 +438,8 @@ export const createAgentSupervisor = (deps: {
     },
     reconcile: (projectId) => queued(projectId, () => reconcileNow(projectId)),
     recover: (projectId) => queued(projectId, () => runRecovery(projectId)),
-    resolveMerge: (projectId, actionId, decision) =>
-      queued(projectId, () => resolveMergeNow(projectId, actionId, decision)),
+    resolveMerge: (projectId, actionId, decision, expectedHead) =>
+      queued(projectId, () => resolveMergeNow(projectId, actionId, decision, expectedHead)),
     startPolling() {
       poller ??= setInterval(() => {
         for (const projectId of wiredProjects()) {
@@ -385,6 +459,36 @@ export const createAgentSupervisor = (deps: {
         }
       }, pollMs);
       poller.unref();
+    },
+    async stopAll() {
+      const results = await Promise.allSettled(
+        wiredProjects().map((projectId) => queued(projectId, () => stopProjectNow(projectId))),
+      );
+      let allStopped = true;
+      for (const r of results) {
+        if (r.status === "rejected") {
+          allStopped = false;
+          logger.warn({ err: r.reason as unknown }, "could not stop a project's agents");
+        }
+      }
+      return { allStopped };
+    },
+    async agentsAlive() {
+      for (const projectId of wiredProjects()) {
+        try {
+          const runtime = runtimeFor(projectId);
+          for (const agent of Object.values(registry.runtime(projectId).engine.state("agents"))) {
+            if (await runtime.sessionHost.isAlive(agent.id)) return true;
+          }
+        } catch (error: unknown) {
+          logger.warn(
+            { err: error, projectId },
+            "could not tell whether agents run; assuming they do",
+          );
+          return true;
+        }
+      }
+      return false;
     },
     async stop() {
       stopping = true;

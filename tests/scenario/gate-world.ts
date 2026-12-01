@@ -20,6 +20,7 @@ import {
   createBareRemote,
   createLocalBareGitProvider,
 } from "@kdsah-hq/adapters-git/testing";
+import { createTestAuthenticator, type TestAuthenticator } from "@kdsah-hq/daemon/testing";
 import { DaemonJsonSchema, type DaemonJson } from "@kdsah-hq/shared";
 import {
   assertDbResumedCorrectly,
@@ -124,6 +125,7 @@ export const createGateWorld = async (name: string) => {
   const daemonLog = join(dir, "daemon.log");
   let daemon: ChildProcess | undefined;
   let projectId = "";
+  let passkey: TestAuthenticator | undefined;
   let agentEnv: Record<string, string> = {};
 
   const writeConfig = (env: Record<string, string>): void => {
@@ -301,6 +303,19 @@ export const createGateWorld = async (name: string) => {
       const match = /project ([a-z0-9-]+-[0-9a-f]{6})/.exec(opened.out);
       projectId = match?.[1] ?? "";
       expect(projectId).not.toBe("");
+      // The user adds a passkey before any agent exists; agents start only after that (ADR 0011).
+      const auth = createTestAuthenticator({ origin: `http://localhost:${String(port)}` });
+      const creation = (await api("/api/passkeys/options", {})).json as {
+        registrationId: string;
+        options: Parameters<TestAuthenticator["register"]>[0];
+      };
+      const registered = await api("/api/passkeys", {
+        registrationId: creation.registrationId,
+        name: "Gate passkey",
+        response: auth.register(creation.options),
+      });
+      expect(registered.status).toBe(201);
+      passkey = auth;
       await world.stopDaemon();
       seedAgentAndTask(dbPath(), BRANCH);
     },
@@ -317,9 +332,18 @@ export const createGateWorld = async (name: string) => {
         ?.id;
     },
 
+    /** Approves the merge item with the passkey (every approval point needs one, ADR 0011). */
     async approve(actionId: string): Promise<number> {
-      return (await api(`/api/projects/${projectId}/actions/${actionId}`, { decision: "approve" }))
-        .status;
+      if (passkey === undefined) throw new Error("no passkey registered");
+      const { challengeId, options } = (
+        await api("/api/approvals/options", { projectId, actionId, decision: "approve" })
+      ).json as { challengeId: string; options: Parameters<TestAuthenticator["assert"]>[0] };
+      return (
+        await api(`/api/projects/${projectId}/actions/${actionId}`, {
+          decision: "approve",
+          approval: { challengeId, response: passkey.assert(options) },
+        })
+      ).status;
     },
 
     paused: (point: string): boolean =>

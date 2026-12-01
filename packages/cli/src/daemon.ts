@@ -7,6 +7,14 @@ import { HqError, isHqError, type DaemonJson } from "@kdsah-hq/shared";
 import { callDaemon, errorFrom } from "./client.js";
 import type { CliIo } from "./io.js";
 
+/**
+ * No inspector on SIGUSR1 (ADR 0011): otherwise a process running as the same user could open a
+ * debugger in the daemon and approve on the user's behalf. Only on Node versions that know the flag.
+ */
+const NODE_FLAGS = process.allowedNodeEnvironmentFlags.has("--disable-sigusr1")
+  ? ["--disable-sigusr1"]
+  : [];
+
 export interface DaemonDeps {
   home: HqHome;
   io: CliIo;
@@ -59,12 +67,16 @@ export const startDaemonProcess = (deps: DaemonDeps, port: number): Promise<Daem
     const stderrFd = openSync(stderrPath, "a", 0o600);
     let child;
     try {
-      child = spawn(process.execPath, [deps.entry ?? daemonEntry(), "--port", String(port)], {
-        detached: true,
-        stdio: ["ignore", "ignore", stderrFd],
-        windowsHide: true,
-        env: { ...process.env, KDSAH_HQ_HOME: deps.home.root },
-      });
+      child = spawn(
+        process.execPath,
+        [...NODE_FLAGS, deps.entry ?? daemonEntry(), "--port", String(port)],
+        {
+          detached: true,
+          stdio: ["ignore", "ignore", stderrFd],
+          windowsHide: true,
+          env: { ...process.env, KDSAH_HQ_HOME: deps.home.root },
+        },
+      );
     } finally {
       closeSync(stderrFd);
     }
