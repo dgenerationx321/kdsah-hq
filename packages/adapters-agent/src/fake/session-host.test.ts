@@ -37,12 +37,18 @@ const workspace = (): string => {
 
 const agent = { id: "meera" } as Agent;
 
+/** Alive as the session host sees it: a zombie (exited, not yet reaped) counts as gone. */
 const alive = (pid: number): boolean => {
   try {
     process.kill(pid, 0);
-    return true;
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+  if (process.platform !== "linux") return true;
+  try {
+    return !procStatIsExited(readFileSync(`/proc/${String(pid)}/stat`, "utf8"));
+  } catch {
+    return false; // gone between the two checks
   }
 };
 const node = (code: string): string[] => [process.execPath, "-e", code];
