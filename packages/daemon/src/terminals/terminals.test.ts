@@ -86,12 +86,43 @@ describe("terminal mirrors (ADR 0012)", () => {
     expect(sub.history).toContain("after attach");
     expect(sub.history.indexOf("before")).toBeLessThan(sub.history.indexOf("after attach"));
     m.emit("meera", "live\r\n");
+    await until(() => chunks.length === 1, "the live chunk");
     expect(chunks).toEqual(["live\r\n"]);
     sub.unsubscribe();
     m.emit("meera", "unheard\r\n");
+    await new Promise((resolve) => setTimeout(resolve, 50));
     expect(chunks).toEqual(["live\r\n"]);
     mirrors.closeAll();
     expect(m.listening("meera")).toBe(false);
+  });
+
+  it("loses nothing that arrives while the history is being loaded", async () => {
+    const m = memoryHost(true);
+    m.log("meera", "x".repeat(200_000));
+    const mirrors = createTerminalMirrors();
+    mirrors.attach("shop", "meera", m.host);
+    m.emit("meera", "\r\nqueued-before-seed\r\n");
+    const chunks: string[] = [];
+    const pending = mirrors.subscribe("shop", "meera", m.host, (c) => chunks.push(c));
+    m.emit("meera", "during-parse\r\n");
+    const sub = await pending;
+    m.emit("meera", "after\r\n");
+    await until(() => chunks.join("").includes("after"), "the later chunk");
+    const seen = sub.history + chunks.join("");
+    for (const text of ["queued-before-seed", "during-parse", "after"]) {
+      expect(seen.split(text).length - 1).toBe(1); // exactly once: no gap, no overlap
+    }
+    mirrors.closeAll();
+  });
+
+  it("drops the mirror of an ended session once nobody watches it", async () => {
+    const m = memoryHost(true);
+    const mirrors = createTerminalMirrors();
+    const sub = await mirrors.subscribe("shop", "meera", m.host, () => undefined);
+    expect(m.listening("meera")).toBe(true);
+    sub.unsubscribe(); // the session is not alive in the memory host
+    await until(() => !m.listening("meera"), "the mirror to be dropped");
+    mirrors.closeAll();
   });
 
   it("keeps only the scrollback, not unbounded history", async () => {
@@ -178,6 +209,23 @@ describe("terminal streams over the WebSocket (§2.3)", () => {
     m.emit("meera", "after");
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(client.terms).toHaveLength(2);
+    client.close();
+  });
+
+  it("a quick unsub and sub again yields one stream, not two", async () => {
+    const { m, daemon, projectId } = await wiredDaemon();
+    const client = await connect(daemon, projectId);
+    client.send({ t: "sub-term", agentId: "meera" });
+    client.send({ t: "unsub-term", agentId: "meera" });
+    client.send({ t: "sub-term", agentId: "meera" });
+    await until(() => client.terms.length >= 1, "the history");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    m.emit("meera", "Z");
+    await until(() => client.terms.some((t) => t.data.includes("Z")), "live output");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const all = client.terms.map((t) => t.data).join("");
+    expect(all.split("Z").length - 1).toBe(1);
+    client.send({ t: "sub-term", agentId: "constructor" }); // not an agent
     client.close();
   });
 

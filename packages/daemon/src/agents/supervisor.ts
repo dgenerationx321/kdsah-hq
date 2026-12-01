@@ -521,13 +521,16 @@ export const createAgentSupervisor = (deps: {
           const runtime = lookup(projectId);
           if (runtime === undefined || runtime.sessionHost.survivesRestart) return;
           const project = registry.runtime(projectId);
-          for (const agent of Object.values(project.engine.state("agents"))) {
-            if (!(await runtime.sessionHost.isAlive(agent.id))) continue;
-            await runtime.sessionHost.kill(agent.id).catch((error: unknown) => {
-              logger.warn({ err: error, projectId, agentId: agent.id }, "could not stop agent");
-            });
-            revoke(project, projectId, agent.id, "session_lost");
-          }
+          // In parallel: each kill may take seconds, and shutdown should not add them up.
+          await Promise.allSettled(
+            Object.values(project.engine.state("agents")).map(async (agent) => {
+              if (!(await runtime.sessionHost.isAlive(agent.id))) return;
+              await runtime.sessionHost.kill(agent.id).catch((error: unknown) => {
+                logger.warn({ err: error, projectId, agentId: agent.id }, "could not stop agent");
+              });
+              revoke(project, projectId, agent.id, "session_lost");
+            }),
+          );
         }),
       );
     },

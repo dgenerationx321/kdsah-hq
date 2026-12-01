@@ -135,18 +135,19 @@ export const registerWsHub = async (
       };
 
       /**
-       * Followed terminals: output is gathered per agent and sent every ~batchMs, like events.
-       * `undefined` while the subscription is still being set up.
+       * Followed terminals: output is gathered per agent and sent every ~batchMs, like events. Each
+       * subscription has its own entry object; a late answer for an entry that was replaced (unsub
+       * and sub again while it was pending) only unsubscribes itself.
        */
-      const followed = new Map<
-        string,
-        { stop?: () => void; buffer: string; timer?: NodeJS.Timeout | undefined } | undefined
-      >();
-      const flushTerm = (agentId: string): void => {
-        const entry = followed.get(agentId);
-        if (entry === undefined) return;
+      interface Followed {
+        stop?: () => void;
+        buffer: string;
+        timer?: NodeJS.Timeout | undefined;
+      }
+      const followed = new Map<string, Followed>();
+      const flushTerm = (agentId: string, entry: Followed): void => {
         entry.timer = undefined;
-        if (entry.buffer === "") return;
+        if (followed.get(agentId) !== entry || entry.buffer === "") return;
         const data = entry.buffer;
         entry.buffer = "";
         send({ t: "term", agentId, data });
@@ -160,33 +161,34 @@ export const registerWsHub = async (
       };
       const follow = (agentId: string): void => {
         if (terminals === undefined || followed.has(agentId)) return;
-        if (runtime.engine.state("agents")[agentId] === undefined) return; // not this project's
+        // Own properties only: "constructor" is a valid-looking id but no agent.
+        if (!Object.hasOwn(runtime.engine.state("agents"), agentId)) return;
         if (followed.size >= MAX_TERMINALS) {
           socket.close(CLOSE_POLICY, `At most ${String(MAX_TERMINALS)} terminals at once`);
           return;
         }
+        const entry: Followed = { buffer: "" };
         const pendingSub = terminals.subscribe(runtime.projectId, agentId, (chunk) => {
-          const entry = followed.get(agentId);
-          if (entry === undefined) return;
+          if (followed.get(agentId) !== entry) return;
           entry.buffer += chunk;
           entry.timer ??= setTimeout(() => {
-            flushTerm(agentId);
+            flushTerm(agentId, entry);
           }, batchMs);
         });
         if (pendingSub === undefined) return;
-        followed.set(agentId, undefined);
+        followed.set(agentId, entry);
         pendingSub
           .then(({ history, unsubscribe: stop }) => {
-            // Unsubscribed, or the socket closed, while the history was being prepared.
-            if (!followed.has(agentId) || socket.readyState !== socket.OPEN) {
+            // Unsubscribed (or replaced), or the socket closed, while the history was prepared.
+            if (followed.get(agentId) !== entry || socket.readyState !== socket.OPEN) {
               stop();
               return;
             }
-            followed.set(agentId, { stop, buffer: "" });
+            entry.stop = stop;
             send({ t: "term", agentId, data: history });
           })
           .catch((error: unknown) => {
-            followed.delete(agentId);
+            if (followed.get(agentId) === entry) followed.delete(agentId);
             request.log.warn({ err: error, agentId }, "could not open the agent's terminal");
           });
       };

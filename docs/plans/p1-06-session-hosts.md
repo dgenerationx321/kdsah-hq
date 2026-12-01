@@ -69,3 +69,26 @@ All session hosts live in `adapters-agent/src/session/`; the daemon owns the ter
 - Unit: tmux argument building and shell quoting (fake runner), socket-path fallback, `readTail`.
 - Daemon: mirror seeding and serialization; WS `sub-term` → history then live data, wrong project
   refused, unsubscribe stops data, subscription cap.
+
+## Review fixes (independent review of PR #23)
+
+- tmux runs with `-f /dev/null` (the user's `~/.tmux.conf`, plugins and hooks never load) and fixes
+  `default-shell /bin/sh` and `remain-on-exit off`; `#` in the folder and log path is escaped for tmux
+  formats; tmux ≥ 3.2 is checked once (`PREREQUISITE_MISSING` with the fix).
+- Each tmux session gets a new log file; `tailFile` follows a replaced file (new inode) from its start,
+  reads at most 1 MiB per poll and reports failures instead of throwing from its timer.
+- Mirrors write the seed and the queued chunks synchronously, deliver live chunks from xterm write
+  callbacks (history and live data never overlap or leave a gap), and drop mirrors of ended sessions
+  nobody watches (on unsubscribe and every minute).
+- WS: a subscription entry per `sub-term`, so unsub + sub while pending never leaks a listener;
+  own-property agent check; node-pty log opened synchronously; env keys copied once on Windows;
+  `LC_CTYPE` allowed; non-surviving sessions killed in parallel at shutdown.
+- Contract suite: the ready line must arrive through `onOutput`; a restarted session's first output
+  reaches an existing listener.
+
+## Known limits (follow-ups)
+
+- A session's log is replaced on each start but not capped within one long session; a size cap or
+  rotation belongs with the watchdog work (§1.12).
+- Under a launchd-started daemon, PATH may not include Homebrew; resolving the tmux binary once at
+  start belongs to the real-agent wiring (P1-15).

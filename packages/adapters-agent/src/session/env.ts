@@ -23,14 +23,20 @@ const ALLOWED_ENV = [
   "LOCALAPPDATA",
   "LANG",
   "LC_ALL",
+  "LC_CTYPE",
 ];
 
 /** The allowed part of this process's environment plus `extra` (which wins on a clash). */
 export const agentEnvironment = (extra: Record<string, string>): Record<string, string> => {
   const env: Record<string, string> = {};
+  // Windows variable names ignore case: copy each once (node-pty does not merge duplicates).
+  const seen = new Set<string>();
   for (const key of ALLOWED_ENV) {
+    const id = process.platform === "win32" ? key.toUpperCase() : key;
     const value = process.env[key];
-    if (value !== undefined) env[key] = value;
+    if (value === undefined || seen.has(id)) continue;
+    seen.add(id);
+    env[key] = value;
   }
   return { ...env, ...extra };
 };

@@ -12,6 +12,7 @@ const SCROLLBACK = 1_000;
 const SEED_BYTES = 256 * 1024;
 
 interface Mirror {
+  agentId: string;
   host: SessionHost;
   term: InstanceType<typeof Terminal>;
   serializer: SerializeAddon;
@@ -19,9 +20,10 @@ interface Mirror {
   listeners: Set<(chunk: string) => void>;
   /** Resolves once the seed (recent output) has been written. */
   ready: Promise<void>;
-  /** Chunks fed so far (to know when the buffer has caught up). */
-  fed: () => number;
 }
+
+/** How often mirrors of ended sessions nobody watches are dropped. */
+const SWEEP_MS = 60_000;
 
 export interface TerminalSubscription {
   /** The terminal as it looks now (escape codes that redraw it), with its scrollback. */
@@ -56,6 +58,20 @@ const write = (term: InstanceType<typeof Terminal>, data: string): Promise<void>
 
 export const createTerminalMirrors = (logger?: Logger): TerminalMirrors => {
   const mirrors = new Map<string, Mirror>();
+  /** Drops a mirror nobody watches once its session has ended (it would only hold memory). */
+  const dropIfIdle = (key: string, mirror: Mirror): void => {
+    if (mirror.listeners.size > 0) return;
+    void mirror.host
+      .isAlive(mirror.agentId)
+      .then((alive) => {
+        if (!alive && mirror.listeners.size === 0 && mirrors.get(key) === mirror) dispose(key);
+      })
+      .catch(() => undefined);
+  };
+  const sweeper = setInterval(() => {
+    for (const [key, mirror] of mirrors) dropIfIdle(key, mirror);
+  }, SWEEP_MS);
+  sweeper.unref();
   const keyOf = (projectId: string, agentId: string): string => `${projectId}\u0000${agentId}`;
 
   const dispose = (key: string): void => {
@@ -80,15 +96,19 @@ export const createTerminalMirrors = (logger?: Logger): TerminalMirrors => {
     const serializer = new SerializeAddon();
     term.loadAddon(serializer);
     const listeners = new Set<(chunk: string) => void>();
-    // Live output waits until the seed is in, so the buffer keeps the session's order.
+    // Live output waits until the seed is in, so the buffer keeps the session's order. Listeners get
+    // each chunk from its write callback — once it is in the buffer — so a subscriber's history
+    // (taken in a write callback too) and its live chunks never overlap or leave a gap.
     const queued: string[] = [];
     let seeded = false;
-    let fed = 0;
     const stopFeed = host.onOutput(agentId, (chunk) => {
-      fed += 1;
-      if (seeded) term.write(chunk);
-      else queued.push(chunk);
-      for (const fn of listeners) fn(chunk);
+      if (!seeded) {
+        queued.push(chunk);
+        return;
+      }
+      term.write(chunk, () => {
+        for (const fn of listeners) fn(chunk);
+      });
     });
     const ready = host
       .recentOutput(agentId, SEED_BYTES)
@@ -96,12 +116,14 @@ export const createTerminalMirrors = (logger?: Logger): TerminalMirrors => {
         logger?.warn({ err: error, projectId, agentId }, "could not read terminal history");
         return "";
       })
-      .then(async (seed) => {
-        await write(term, seed + queued.join(""));
+      .then((seed) => {
+        // Synchronously: no chunk can slip in between taking the queue and writing it.
+        const data = seed + queued.join("");
         queued.length = 0;
         seeded = true;
+        return write(term, data);
       });
-    const mirror: Mirror = { host, term, serializer, stopFeed, listeners, ready, fed: () => fed };
+    const mirror: Mirror = { agentId, host, term, serializer, stopFeed, listeners, ready };
     mirrors.set(key, mirror);
     return mirror;
   };
@@ -114,18 +136,20 @@ export const createTerminalMirrors = (logger?: Logger): TerminalMirrors => {
     async subscribe(projectId, agentId, host, fn) {
       const mirror = attach(projectId, agentId, host);
       await mirror.ready;
-      // Until no chunk arrived while waiting: then the buffer holds everything fed so far, and the
-      // serialize + listen below run without a gap (no event can fire between them).
-      for (let seen = -1; seen !== mirror.fed();) {
-        seen = mirror.fed();
-        await write(mirror.term, "");
-      }
-      const history = mirror.serializer.serialize({ scrollback: SCROLLBACK });
-      mirror.listeners.add(fn);
+      // In the callback of an empty write, the buffer holds exactly the chunks written before it, and
+      // every later chunk's callback runs after the listener is added.
+      const history = await new Promise<string>((resolve) => {
+        mirror.term.write("", () => {
+          mirror.listeners.add(fn);
+          resolve(mirror.serializer.serialize({ scrollback: SCROLLBACK }));
+        });
+      });
+      const key = keyOf(projectId, agentId);
       return {
         history,
         unsubscribe: () => {
           mirror.listeners.delete(fn);
+          dropIfIdle(key, mirror);
         },
       };
     },
@@ -137,6 +161,7 @@ export const createTerminalMirrors = (logger?: Logger): TerminalMirrors => {
     },
 
     closeAll() {
+      clearInterval(sweeper);
       for (const key of [...mirrors.keys()]) dispose(key);
     },
   };

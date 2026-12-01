@@ -1,4 +1,4 @@
-import { createWriteStream, mkdirSync, type WriteStream } from "node:fs";
+import { createWriteStream, mkdirSync, openSync, type WriteStream } from "node:fs";
 import { dirname } from "node:path";
 import { HqError, type SessionHost } from "@kdsah-hq/shared";
 import { endProcessTree } from "../process/pid.js";
@@ -74,7 +74,8 @@ export const createPtySessionHost = (options: {
       const pty = await loadPty();
       const logPath = options.logFileOf(agent.id);
       mkdirSync(dirname(logPath), { recursive: true });
-      const log = createWriteStream(logPath, { flags: "w", mode: 0o600 });
+      // Opened (and emptied) now, not asynchronously: recentOutput must never read the last run.
+      const log = createWriteStream("", { fd: openSync(logPath, "w", 0o600) });
       log.on("error", (error) => options.onError?.(error, agent.id));
       let child: Pty;
       try {

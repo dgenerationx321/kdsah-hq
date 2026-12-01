@@ -124,21 +124,10 @@ for (const c of CASES) {
       } finally {
         delete process.env.KDSAH_CONTRACT_SECRET;
       }
-      // Hosts that follow a log only see output once the log exists: subscribe again if needed.
-      let stopLate = (): void => undefined;
-      if (c.name !== "node-pty host") {
-        stop();
-        stopLate = host.onOutput(agent.id, (chunk) => {
-          output += chunk;
-        });
-      }
-      const ready = async (): Promise<boolean> =>
-        /ready pid=\d+ child=\d+/u.test(output) ||
-        /ready pid=\d+ child=\d+/u.test(await host.recentOutput(agent.id, 64 * 1024));
-      await until(ready, "the agent's ready line");
-      const text = output.includes("ready") ? output : await host.recentOutput(agent.id, 65_536);
-      const match = /ready pid=(\d+) child=(\d+) secret=(\S+) extra=(\S+)/u.exec(text);
-      if (match === null) throw new Error(`no ready line in: ${text}`);
+      // Streaming alone: the ready line must arrive through onOutput (subscribed before start).
+      await until(() => /ready pid=\d+ child=\d+/u.test(output), "the agent's ready line");
+      const match = /ready pid=(\d+) child=(\d+) secret=(\S+) extra=(\S+)/u.exec(output);
+      if (match === null) throw new Error(`no ready line in: ${output}`);
       return {
         dir,
         host,
@@ -147,10 +136,7 @@ for (const c of CASES) {
         child: Number(match[2]),
         secret: match[3],
         extra: match[4],
-        stop: () => {
-          stop();
-          stopLate();
-        },
+        stop,
       };
     };
 
@@ -196,6 +182,18 @@ for (const c of CASES) {
       await s.host.kill(agent.id);
       expect(await s.host.isAlive(agent.id)).toBe(false);
       await until(() => !isPidAlive(s.pid) && !isPidAlive(s.child), "the process tree to exit");
+      s.stop();
+    }, 30_000);
+
+    it("streams a restarted session's first output to an existing listener", async () => {
+      const s = await started();
+      const before = s.output().length;
+      await s.host.kill(agent.id);
+      await s.host.start(agent, [process.execPath, join(s.dir, "agent.cjs")], s.dir, {});
+      await until(
+        () => /ready pid=\d+/u.test(s.output().slice(before)),
+        "the restarted agent's ready line",
+      );
       s.stop();
     }, 30_000);
 
