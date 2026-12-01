@@ -50,3 +50,15 @@ Stopped at / next step: PR, independent review, CI; then P1-04.
 ACL completeness and lead-never list; each tool's happy path and refusals over real MCP (SDK client
 against the daemon); Stop-hook delivery; ask_user → answer → message + nudge; request_access → Inbox
 item; read_plan/list_workers shapes; impersonation matrix; migration 2 on an existing v1 database.
+
+## Review fixes (independent review, nothing blocking)
+
+1. `request_access` titles are shortened to the 200-character limit and a reason over 2000
+   characters is refused in plain words (no "Event is not valid" for fields the agent never sent).
+2. The Stop hook hands messages over only to an agent HQ has not paused, flagged or stopped; a paused
+   agent is never told to keep working.
+3. `ask_user` never replaces a state HQ set (paused, stuck); the question is still opened.
+4. Delivery is exactly once, documented in ADR 0008 (agent CLI timeouts set in P1-08/P1-09).
+5. Messages carry `seq` (the `message.sent` event id), so order within a millisecond is the sending
+   order; messages projection v2.
+6. Daemon-level test: `send_message` and an answer both wake the idle recipient (mutation-checked).

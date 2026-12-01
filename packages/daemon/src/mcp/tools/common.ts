@@ -10,6 +10,10 @@ export interface ToolContext {
   wake: (agentId: string) => void;
 }
 
+/** `text` cut to at most `max` characters, with an ellipsis when it was cut. */
+export const shorten = (text: string, max: number): string =>
+  text.length > max ? `${text.slice(0, max - 1)}…` : text;
+
 export const ok = (data: unknown): CallToolResult => ({
   content: [{ type: "text", text: JSON.stringify(data) }],
 });

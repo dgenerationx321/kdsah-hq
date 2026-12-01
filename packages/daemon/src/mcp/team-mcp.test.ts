@@ -388,3 +388,86 @@ describe("wake nudge (§1.6)", () => {
     await supervisor.stop();
   });
 });
+
+describe("states HQ set are respected (P1-03 review)", () => {
+  const pause = (w: Awaited<ReturnType<typeof createAgentWorld>>, agentId: string) => {
+    w.runtime.store.append(
+      fixtureEvent("agent.state", {
+        agentId,
+        status: "paused",
+        reason: "user",
+        resetAt: undefined,
+      }),
+      { actor: "hq" },
+    );
+  };
+
+  it("never tells a paused agent to keep working through its Stop hook", async () => {
+    const w = await createAgentWorld(h);
+    pause(w, "ravi");
+    const meera = call(await w.mcp(w.tokens.meera));
+    await meera("send_message", { to: "ravi", kind: "info", body: "When you are back: hi." });
+    expect(await (await w.hook("ravi", "Stop", w.tokens.ravi)).json()).toEqual({});
+    expect([...w.runtime.store.since(0)].some((e) => e.type === "message.delivered")).toBe(false);
+    expect(w.runtime.engine.state("agents").ravi?.status).toBe("paused");
+  });
+
+  it("keeps a paused agent paused when it asks the user, and after the answer", async () => {
+    const w = await createAgentWorld(h);
+    pause(w, "meera");
+    const meera = call(await w.mcp(w.tokens.meera));
+    const asked = resultJson<{ actionId: string }>(
+      await meera("ask_user", { question: "May I continue after the pause?" }),
+    );
+    expect(w.runtime.engine.state("agents").meera?.status).toBe("paused");
+    const answered = await h.api(
+      w.daemon,
+      `/api/projects/${w.project.id}/actions/${asked.actionId}`,
+      {
+        body: { decision: "answer", payload: { text: "Yes, later." } },
+      },
+    );
+    expect(answered.status).toBe(200);
+    expect(w.runtime.engine.state("agents").meera?.status).toBe("paused");
+  });
+});
+
+describe("wake wiring (P1-03 review)", () => {
+  it("send_message and an answer both wake the idle recipient through the daemon", async () => {
+    const written: [string, string][] = [];
+    const sessionHost = {
+      isAlive: () => Promise.resolve(true), // alive: recovery leaves the agents alone
+      write: (agentId: string, text: string) => {
+        written.push([agentId, text]);
+      },
+    };
+    const wiring = {
+      pollMs: 600_000,
+      forProject: () => ({
+        sessionHost,
+        provider: { listPullRequests: () => Promise.resolve([]) },
+      }),
+    } as unknown as AgentWiring;
+    const w = await createAgentWorld(h, { agents: wiring });
+    await w.hook("ravi", "SessionStart", w.tokens.ravi, { session_id: "s-r" });
+    await w.hook("meera", "SessionStart", w.tokens.meera, { session_id: "s-m" });
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
+
+    const meera = call(await w.mcp(w.tokens.meera));
+    await meera("send_message", { to: "ravi", kind: "info", body: "Ping" });
+    await settle();
+    expect(written).toEqual([["ravi", WAKE_NUDGE]]);
+
+    const asked = resultJson<{ actionId: string }>(
+      await meera("ask_user", { question: "Ship it today?" }),
+    );
+    await h.api(w.daemon, `/api/projects/${w.project.id}/actions/${asked.actionId}`, {
+      body: { decision: "answer", payload: { text: "Yes." } },
+    });
+    await settle();
+    expect(written).toEqual([
+      ["ravi", WAKE_NUDGE],
+      ["meera", WAKE_NUDGE],
+    ]);
+  });
+});

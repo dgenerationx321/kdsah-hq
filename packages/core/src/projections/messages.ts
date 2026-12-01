@@ -30,6 +30,7 @@ export const messagesProjection: Projection<MessagesState> = {
             kind: e.kind,
             body: e.body,
             at: e.at,
+            seq: e.id,
           },
         };
       }

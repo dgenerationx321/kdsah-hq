@@ -116,6 +116,8 @@ export interface MessageRow {
   /** The agent that received it (for `lead`, the lead's agent id). */
   deliveredTo?: AgentId;
   deliveredVia?: "check_inbox" | "stop_hook";
+  /** The id of the `message.sent` event: the order messages were sent in, even within a millisecond. */
+  seq: number;
 }
 
 export type MessagesState = Readonly<Record<string, MessageRow>>;

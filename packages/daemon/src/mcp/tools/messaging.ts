@@ -12,10 +12,10 @@ import {
   type MessageRow,
   type SendMessageInput,
 } from "@kdsah-hq/shared";
-import { currentTask, type AgentCaller } from "../../agents/identify.js";
+import { currentTask, HOOK_MOVABLE, type AgentCaller } from "../../agents/identify.js";
 import { newOpaqueId } from "../../crypto.js";
 import { threadParticipants } from "../../storage/sqlite/messages-queries.js";
-import { ok, type Guard, type ToolContext } from "./common.js";
+import { ok, shorten, type Guard, type ToolContext } from "./common.js";
 
 const messageView = (m: MessageRow) => ({
   messageId: m.id,
@@ -169,13 +169,23 @@ export const registerMessagingTools = (
             type: "action.created",
             actionId,
             kind: "question",
-            title: args.question.length > 200 ? `${args.question.slice(0, 197)}…` : args.question,
+            title: shorten(args.question, 200),
             body,
             agentId: agent.id,
             ...(task === undefined ? {} : { taskId: task.id }),
             ref: `thread:${threadId}`,
           },
-          { type: "agent.state", agentId: agent.id, status: "needs_input", reason: "ask_user" },
+          // A state HQ set (paused, stuck…) is never replaced by an agent's own question.
+          ...(HOOK_MOVABLE.includes(agent.status)
+            ? [
+                {
+                  type: "agent.state" as const,
+                  agentId: agent.id,
+                  status: "needs_input" as const,
+                  reason: "ask_user" as const,
+                },
+              ]
+            : []),
         ],
         { actor: agent.id },
       );

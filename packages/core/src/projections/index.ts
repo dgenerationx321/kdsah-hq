@@ -46,7 +46,8 @@ export const HQ_PROJECTIONS: {
   messages: {
     projection: messagesProjection,
     initial: {},
-    version: 1,
+    // v2: rows carry seq.
+    version: 2,
     settled: settledWhen<MessageRow>(
       (row) => row.deliveredAt !== undefined || row.toId === "user" || row.toId === "hq",
     ),

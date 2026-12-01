@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { AgentId, MessageRow, MessagesState } from "@kdsah-hq/shared";
 import { deliveryEvents, formatForAgent, inboxFor } from "./inbox.js";
 
+let nextSeq = 1;
 const msg = (
   id: string,
   threadId: string,
@@ -9,6 +10,7 @@ const msg = (
   at: string,
   delivered = false,
 ): MessageRow => ({
+  seq: Date.parse(at) + nextSeq++ / 1000,
   id,
   threadId,
   fromId: "ravi",
@@ -48,6 +50,16 @@ describe("inboxFor", () => {
     );
     expect(inboxFor(s, meera, false, 1).map((m) => m.id)).toEqual(["m1"]);
   });
+});
+
+it("keeps sending order for messages sent in the same millisecond", () => {
+  const at = "2026-12-01T10:00:00.000Z";
+  const first: MessageRow = { ...msg("zz_late_id", "t1", "meera", at), seq: 1 };
+  const second: MessageRow = { ...msg("aa_early_id", "t1", "meera", at), seq: 2 };
+  expect(inboxFor(state(second, first), meera, false, 20).map((m) => m.id)).toEqual([
+    "zz_late_id",
+    "aa_early_id",
+  ]);
 });
 
 describe("delivery", () => {

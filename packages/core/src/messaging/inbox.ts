@@ -3,7 +3,8 @@ import type { AgentId, HqEventOf, MessageRow, MessagesState } from "@kdsah-hq/sh
 /**
  * An agent's undelivered messages (§1.8 `check_inbox`): those sent to it, plus those sent to `lead`
  * when it holds the lead role. Threads with the newest message come first; inside a thread, oldest
- * first so the conversation reads in order. At most `limit` messages.
+ * first so the conversation reads in order. Order is the order of sending (event ids), never clock
+ * time alone. At most `limit` messages.
  */
 export const inboxFor = (
   messages: MessagesState,
@@ -17,8 +18,8 @@ export const inboxFor = (
   const threads = new Map<string, MessageRow[]>();
   for (const m of mine) threads.set(m.threadId, [...(threads.get(m.threadId) ?? []), m]);
   const ordered = [...threads.values()]
-    .map((list) => list.sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id)))
-    .sort((a, b) => (b.at(-1)?.at ?? "").localeCompare(a.at(-1)?.at ?? ""));
+    .map((list) => list.sort((a, b) => a.seq - b.seq))
+    .sort((a, b) => (b.at(-1)?.seq ?? 0) - (a.at(-1)?.seq ?? 0));
   return ordered.flat().slice(0, limit);
 };
 

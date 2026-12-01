@@ -7,7 +7,7 @@ import {
 } from "@kdsah-hq/shared";
 import { currentTask } from "../../agents/identify.js";
 import { newOpaqueId } from "../../crypto.js";
-import { ok, type Guard, type ToolContext } from "./common.js";
+import { ok, shorten, type Guard, type ToolContext } from "./common.js";
 
 /**
  * `request_access` (§1.7, §1.8): asks the user for a domain, a secret (by NAME) or an account. It
@@ -27,6 +27,9 @@ export const registerAccessTools = (server: McpServer, ctx: ToolContext, guarded
     guarded("request_access", (args: RequestAccessInput) => {
       const problem = accessValueProblem(args.kind, args.value);
       if (problem !== undefined) throw new HqError("VALIDATION_FAILED", problem);
+      if (args.reason.length > 2000) {
+        throw new HqError("VALIDATION_FAILED", "The reason must be at most 2000 characters");
+      }
       const task = currentTask(caller);
       if (args.taskId !== undefined && args.taskId !== task?.id) {
         throw new HqError("FORBIDDEN", `Task ${args.taskId} is not the task you are working on`, {
@@ -64,7 +67,7 @@ export const registerAccessTools = (server: McpServer, ctx: ToolContext, guarded
             type: "action.created",
             actionId,
             kind: "access",
-            title: `${agent.name} asks for ${args.kind} ${args.value}`,
+            title: shorten(`${agent.name} asks for ${args.kind} ${args.value}`, 200),
             body: args.reason,
             agentId: agent.id,
             ...(taskId === undefined ? {} : { taskId }),

@@ -42,6 +42,12 @@ Date: 2026-12-01 · Status: Accepted · Phase plan: docs/plans/phase-1.md (P1-02
   index it needs (`messages(to_id, delivered_at)` / `thread_id`). The project snapshot's `messages`
   is the open queue only; a paged history endpoint over the table comes with the UI's message feed.
 
+- Delivery is **exactly once**: `message.delivered` is appended in the same call that hands the
+  messages over (`check_inbox` result, Stop-hook reply). If that response is lost on the way to the
+  agent, those messages are not offered again; the agent CLIs' hook and MCP timeouts are set well
+  above the daemon's response time (P1-08/P1-09). At-least-once delivery would trade this for
+  duplicates in the agent's context, which is worse for agents that act on messages.
+
 ## Spec sections changed
 
 §1.16 (note under projections and snapshots).
