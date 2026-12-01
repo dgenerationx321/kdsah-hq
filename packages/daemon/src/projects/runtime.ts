@@ -2,9 +2,9 @@ import { mkdirSync } from "node:fs";
 import {
   createEventStore,
   createProjectionEngine,
-  PHASE0_PROJECTIONS,
+  HQ_PROJECTIONS,
   withSnapshotEvery,
-  type Phase0Projections,
+  type HqProjections,
   type ProjectionEngine,
 } from "@kdsah-hq/core";
 import type { Clock, EventStore, Logger } from "@kdsah-hq/shared";
@@ -16,7 +16,7 @@ import { createSqliteProjectionSink } from "../storage/sqlite/projection-sink.js
 export interface ProjectRuntime {
   projectId: string;
   store: EventStore;
-  engine: ProjectionEngine<Phase0Projections>;
+  engine: ProjectionEngine<HqProjections>;
   db: ProjectDb;
   lastEventId(): number;
   close(): void;
@@ -44,9 +44,7 @@ export const openProjectRuntime = (deps: {
     const engine = createProjectionEngine({
       storage: db.storage,
       registrations:
-        deps.snapshotEvery === undefined
-          ? PHASE0_PROJECTIONS
-          : withSnapshotEvery(deps.snapshotEvery),
+        deps.snapshotEvery === undefined ? HQ_PROJECTIONS : withSnapshotEvery(deps.snapshotEvery),
       sink: createSqliteProjectionSink(db.db),
       logger,
     });

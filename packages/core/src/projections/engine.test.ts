@@ -20,32 +20,13 @@ import {
   type ProjectionSink,
   type Registrations,
 } from "./engine.js";
-import { PHASE0_PROJECTIONS, type Phase0Projections } from "./index.js";
+import { HQ_PROJECTIONS, withSnapshotEvery } from "./index.js";
 import { TASK_STATUS_MOVES } from "./machines.js";
 import type { TasksState } from "./tasks.js";
 
 const clock = { now: () => new Date("2026-11-30T12:00:00.000Z") };
 const ev = (type: keyof typeof EVENT_FIXTURES, overrides: Record<string, unknown> = {}): HqEvent =>
   parseEvent({ ...EVENT_FIXTURES[type], ...overrides });
-
-const withSnapshotEvery = (every: number): Phase0Projections => ({
-  tasks: {
-    ...PHASE0_PROJECTIONS.tasks,
-    projection: { ...PHASE0_PROJECTIONS.tasks.projection, snapshotEvery: every },
-  },
-  agents: {
-    ...PHASE0_PROJECTIONS.agents,
-    projection: { ...PHASE0_PROJECTIONS.agents.projection, snapshotEvery: every },
-  },
-  pullRequests: {
-    ...PHASE0_PROJECTIONS.pullRequests,
-    projection: { ...PHASE0_PROJECTIONS.pullRequests.projection, snapshotEvery: every },
-  },
-  actions: {
-    ...PHASE0_PROJECTIONS.actions,
-    projection: { ...PHASE0_PROJECTIONS.actions.projection, snapshotEvery: every },
-  },
-});
 
 const spySink = () => {
   const table = () => ({ write: vi.fn(), replaceAll: vi.fn() });
@@ -71,7 +52,7 @@ const setup = <R extends Registrations>(
 describe("projection engine at append time", () => {
   it("rejects an illegal event: nothing stored, no table write, state and subscribers untouched", () => {
     const sink = spySink();
-    const { engine, store } = setup(PHASE0_PROJECTIONS, { sink });
+    const { engine, store } = setup(HQ_PROJECTIONS, { sink });
     store.append(ev("task.created"), { actor: "hq" });
     sink.tasks.write.mockClear();
     const delivered = vi.fn();
@@ -89,7 +70,7 @@ describe("projection engine at append time", () => {
 
   it("writes only changed rows, only to the projections that changed", () => {
     const sink = spySink();
-    const { store } = setup(PHASE0_PROJECTIONS, { sink });
+    const { store } = setup(HQ_PROJECTIONS, { sink });
     store.appendMany(
       [ev("task.created"), ev("task.created", { taskId: "M1-T02" }), ev("project.paused")],
       { actor: "hq" },
@@ -114,7 +95,7 @@ describe("projection engine at append time", () => {
 
   it("refuses to stage before rebuild", () => {
     const storage = createMemoryStorage();
-    const engine = createProjectionEngine({ storage, registrations: PHASE0_PROJECTIONS });
+    const engine = createProjectionEngine({ storage, registrations: HQ_PROJECTIONS });
     const store = createEventStore({ storage, clock, participants: [engine.participant] });
     expect(() => store.append(ev("task.created"), { actor: "hq" })).toThrow(/rebuilt before/);
   });
@@ -159,7 +140,7 @@ describe("rebuild", () => {
         actor: "hq",
       }),
     ]);
-    const engine = createProjectionEngine({ storage, registrations: PHASE0_PROJECTIONS });
+    const engine = createProjectionEngine({ storage, registrations: HQ_PROJECTIONS });
     expect(() => {
       engine.rebuild();
     }).toThrow(/Event 1 \(task.status\) could not be replayed in the tasks projection/);
@@ -209,6 +190,17 @@ describe("snapshot + tail equals replay from zero (property)", () => {
     fc.constantFrom(1, 2).map((prNumber) => ev("pr.merged", { prNumber })),
     fc.constant(ev("gate.failed", { gate: "qa" })),
     fc.constant(ev("project.paused")),
+    // Messages, access requests and grants (P1-02); duplicates and unknown ids are illegal and dropped.
+    fc
+      .constantFrom("msg_000001", "msg_000002")
+      .map((messageId) => ev("message.sent", { messageId, toId: "meera" })),
+    fc
+      .constantFrom("msg_000001", "msg_000002")
+      .map((messageId) => ev("message.delivered", { messageId, agentId: "meera" })),
+    fc.constant(ev("access.requested")),
+    fc.constant(ev("access.granted")),
+    fc.constant(ev("access.revoked")),
+    fc.constant(ev("action.resolved", { actionId: "act_access1", resolution: "denied" })),
   );
 
   const intentArb: fc.Arbitrary<Intent> = fc.oneof(
@@ -288,7 +280,7 @@ describe("snapshot + tail equals replay from zero (property)", () => {
           const expected = replayFromZero(registrations, history);
           const rebuilt = createProjectionEngine({ storage, registrations });
           rebuilt.rebuild();
-          for (const name of ["tasks", "agents", "pullRequests"] as const) {
+          for (const name of Object.keys(registrations) as (keyof typeof registrations)[]) {
             expect(engine.state(name)).toEqual(expected[name]);
             expect(rebuilt.state(name)).toEqual(expected[name]);
           }

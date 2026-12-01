@@ -696,7 +696,7 @@ Performance targets are checked in CI, and the engine/UI split plus storage and 
 
 **Data path.** WebSocket sends deltas, batched every ~50 ms, never full snapshots after the first. Long lists virtualised. Terminals mounted only when visible, backed by server-side `@xterm/headless` buffers. The office bundle is lazy-loaded so the dashboard paints first.
 
-**Server.** SQLite WAL, prepared statements, periodic snapshots of projections so recovery replays only recent events.
+**Server.** SQLite WAL, prepared statements, periodic snapshots of projections so recovery replays only recent events. Projections keep only open rows in memory: finished rows of history-heavy projections (delivered messages) are written to their table and leave memory and snapshots (ADR 0008).
 
 **Scalability seams.** Engine and UI talk only through the HTTP/WS API, so the web UI, Telegram bot, CLI and a future desktop app are all clients. Storage adapter (SQLite → Postgres/MySQL) and runtime adapter (local sandbox → remote runner) are interfaces from v1, enabling VPS mode and agents on other machines later.
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { HqEvent, PR, StoredEvent } from "@kdsah-hq/shared";
 import { createEventStore } from "../events/event-store.js";
 import { createProjectionEngine } from "../projections/engine.js";
-import { PHASE0_PROJECTIONS } from "../projections/index.js";
+import { HQ_PROJECTIONS } from "../projections/index.js";
 import { stored } from "../projections/test-helpers.js";
 import { planRecovery } from "../recovery/plan.js";
 import { createMemoryStorage } from "../testing/memory-storage.js";
@@ -16,7 +16,7 @@ const SHA_M = "c".repeat(40);
 /** A real engine + store, so every planned event is also checked against the §2.1 rules. */
 const world = (setup: StoredEvent[] = []) => {
   const storage = createMemoryStorage();
-  const engine = createProjectionEngine({ storage, registrations: PHASE0_PROJECTIONS });
+  const engine = createProjectionEngine({ storage, registrations: HQ_PROJECTIONS });
   engine.rebuild();
   const store = createEventStore({
     storage,

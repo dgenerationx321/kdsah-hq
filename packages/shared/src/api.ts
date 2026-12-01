@@ -2,7 +2,15 @@ import { z } from "zod";
 import { HQ_ERROR_CODES } from "./errors.js";
 import { AgentIdSchema, ProjectIdSchema } from "./ids.js";
 import { JsonValueSchema, type StoredEvent } from "./events/index.js";
-import type { ActionRow, AgentView, PullRequestRow, TaskRow } from "./projections.js";
+import type {
+  AccessRequestRow,
+  ActionRow,
+  AgentView,
+  GrantRow,
+  MessageRow,
+  PullRequestRow,
+  TaskRow,
+} from "./projections.js";
 
 /** HTTP bodies and WebSocket messages used in Phase 0 (§2.3). */
 
@@ -80,6 +88,12 @@ export interface ProjectSnapshot {
   pullRequests: Record<string, PullRequestRow>;
   /** Inbox items (open and resolved). */
   actions: Record<string, ActionRow>;
+  /** Undelivered messages (§1.6 queue); delivered ones are history in the `messages` table. */
+  messages: Record<string, MessageRow>;
+  /** `request_access` calls and their decisions (ADR 0007). */
+  accessRequests: Record<string, AccessRequestRow>;
+  /** Grants, active and revoked (§1.7; the audit view reads revoked ones too). */
+  grants: Record<string, GrantRow>;
 }
 
 /** One prerequisite check (§1.17 wizard step 2). `fix` is the install command for this OS. */

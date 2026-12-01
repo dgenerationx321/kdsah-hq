@@ -1,16 +1,17 @@
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import type {
   ActionRow,
   AgentRow,
-  Phase0Projections,
+  HqProjections,
+  MessageRow,
   ProjectionSink,
   PullRequestRow,
   TaskRow,
 } from "@kdsah-hq/core";
-import { SIZE_WEIGHT } from "@kdsah-hq/shared";
+import { HqError, SIZE_WEIGHT } from "@kdsah-hq/shared";
 import { withSqliteErrors } from "./errors.js";
-import { actionItems, agents, pullRequests, tasks } from "./schema.js";
+import { actionItems, agents, messages, pullRequests, tasks } from "./schema.js";
 
 const taskValues = (row: TaskRow): typeof tasks.$inferInsert => ({
   id: row.id,
@@ -64,13 +65,25 @@ const actionValues = (row: ActionRow): typeof actionItems.$inferInsert => ({
   at: row.resolvedAt ?? row.createdAt,
 });
 
+const messageValues = (row: MessageRow): typeof messages.$inferInsert => ({
+  id: row.id,
+  threadId: row.threadId,
+  fromId: row.fromId,
+  toId: row.toId,
+  kind: row.kind,
+  body: row.body,
+  at: row.at,
+  deliveredAt: row.deliveredAt ?? null,
+});
+
 /**
- * Writes the Phase 0 projections through to their §1.5 tables. Called by the projection engine
+ * Writes the projections that have a §1.5 table through to it (access requests and grants live in
+ * snapshots and memory only; ADR 0007). Called by the projection engine
  * inside the append transaction, so a table never disagrees with the event log.
  */
 export const createSqliteProjectionSink = (
   db: BetterSQLite3Database,
-): ProjectionSink<Phase0Projections> => ({
+): ProjectionSink<HqProjections> => ({
   tasks: {
     write: ({ upserts, deletes }) => {
       withSqliteErrors("updating the tasks table", () => {
@@ -152,6 +165,38 @@ export const createSqliteProjectionSink = (
       withSqliteErrors("rewriting the action_items table", () => {
         db.delete(actionItems).run();
         for (const row of rows) db.insert(actionItems).values(actionValues(row)).run();
+      });
+    },
+  },
+  messages: {
+    write: ({ upserts, deletes }) => {
+      withSqliteErrors("updating the messages table", () => {
+        for (const row of upserts) {
+          const values = messageValues(row);
+          // A delivered (settled) message left memory, so only the table can tell that its id is
+          // taken (ADR 0008): an update applies only while the stored message is still undelivered.
+          const result = db
+            .insert(messages)
+            .values(values)
+            .onConflictDoUpdate({
+              target: messages.id,
+              set: values,
+              setWhere: sql`${messages.deliveredAt} IS NULL AND ${messages.toId} NOT IN ('user', 'hq')`,
+            })
+            .run();
+          if (result.changes === 0) {
+            throw new HqError("ILLEGAL_TRANSITION", `Message ${row.id} already exists`);
+          }
+        }
+        for (const id of deletes) db.delete(messages).where(eq(messages.id, id)).run();
+      });
+    },
+    replaceAll: (rows) => {
+      withSqliteErrors("rewriting the messages table", () => {
+        db.delete(messages).run();
+        // Last value per id, so a log written before uniqueness was enforced cannot block a rebuild.
+        const byId = new Map(rows.map((row) => [row.id, row]));
+        for (const row of byId.values()) db.insert(messages).values(messageValues(row)).run();
       });
     },
   },

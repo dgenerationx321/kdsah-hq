@@ -15,7 +15,7 @@ import { EVENT_FIXTURES } from "@kdsah-hq/shared/testing";
  */
 export const SNAPSHOT_EVERY = 3;
 const REGISTRATIONS = withSnapshotEvery(SNAPSHOT_EVERY);
-const PROJECTIONS = ["tasks", "agents", "pullRequests", "actions"] as const;
+const PROJECTIONS = Object.keys(REGISTRATIONS) as (keyof typeof REGISTRATIONS)[];
 /** Events appended by `seedAgentAndTask`. */
 const SEED_EVENTS = 3;
 
