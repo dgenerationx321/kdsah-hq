@@ -2,10 +2,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import {
-  parseEvent,
-  type HqEvent,
-} from "@kdsah-hq/shared";
+import { parseEvent, type HqEvent } from "@kdsah-hq/shared";
 import { EVENT_FIXTURES } from "@kdsah-hq/shared/testing";
 import { mintAgentToken } from "../agents/tokens.js";
 import type { RunningDaemon } from "../lifecycle/daemon.js";
