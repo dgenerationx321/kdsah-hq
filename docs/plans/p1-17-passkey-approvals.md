@@ -4,8 +4,8 @@ Spec: full-project.md §1.6 (agent identity), §1.9 (approval points), §1.13 (t
 OQ-13 (decided by the user: passkey approvals), ADR 0009 (guard limits), ADR 0011.
 Goal: no agent can approve its own work, even one that reads every file HQ writes.
 Branch: `feat/p1-passkey-approvals`
-Status: In review (autonomous mode)
-Stopped at / next step: review fixes done (below); CI, merge, then P1-06.
+Status: Done (merged #22)
+Stopped at / next step: merged; next P1-06.
 
 ## Design
 
