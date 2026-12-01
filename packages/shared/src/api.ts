@@ -11,6 +11,7 @@ import type {
   PullRequestRow,
   TaskRow,
 } from "./projections.js";
+import type { SessionHostKind } from "./ports.js";
 
 /** HTTP bodies and WebSocket messages used in Phase 0 (§2.3). */
 
@@ -110,6 +111,11 @@ export interface ProjectSnapshot {
   accessRequests: Record<string, AccessRequestRow>;
   /** Grants, active and revoked (§1.7; the audit view reads revoked ones too). */
   grants: Record<string, GrantRow>;
+  /**
+   * Where the project's agents run (ADR 0012): `survivesRestart: false` (node-pty on Windows) means
+   * agents stop with the daemon, and the UI says so (§1.6). null: no agents are run for it.
+   */
+  sessions: { kind: SessionHostKind; survivesRestart: boolean } | null;
 }
 
 /** One prerequisite check (§1.17 wizard step 2). `fix` is the install command for this OS. */

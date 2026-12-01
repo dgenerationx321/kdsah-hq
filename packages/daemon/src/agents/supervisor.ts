@@ -5,6 +5,7 @@ import {
   WAKE_NUDGE,
   type ActionRow,
   type Agent,
+  type AgentStateReason,
   type AgentAdapter,
   type GateKind,
   type GateRunner,
@@ -17,6 +18,7 @@ import {
 import type { HqHome } from "../home.js";
 import type { ProjectRegistry } from "../projects/registry.js";
 import type { ProjectRuntime } from "../projects/runtime.js";
+import type { TerminalMirrors } from "../terminals/mirrors.js";
 import { provisionWorkspace } from "../workspace/plain.js";
 import { validateSessionEnv } from "./session-env.js";
 import { mintAgentToken } from "./tokens.js";
@@ -83,6 +85,8 @@ export interface AgentSupervisor {
    * host cannot answer counts as alive: the answer guards passkey registration, so it fails safe.
    */
   agentsAlive(): Promise<boolean>;
+  /** The session host of a wired project (terminal streams, snapshot), or undefined. */
+  sessionHostFor(projectId: string): SessionHost | undefined;
 }
 
 const opaqueIds: IdGen = { next: () => `hq_${randomBytes(9).toString("base64url")}` };
@@ -101,6 +105,8 @@ export const createAgentSupervisor = (deps: {
    * and approve its own work. Absent: no such check (tests of the supervisor alone).
    */
   canStartAgents?: () => boolean;
+  /** Terminal mirrors fed from every session this supervisor starts (ADR 0012). */
+  mirrors?: TerminalMirrors;
 }): AgentSupervisor => {
   const { home, registry, wiring, logger } = deps;
   const tokens = new Map<string, string>();
@@ -175,14 +181,19 @@ export const createAgentSupervisor = (deps: {
   };
 
   /** Marks an agent offline under a fresh hash nobody holds, so its token stops working (§1.6). */
-  const revoke = (project: ProjectRuntime, projectId: string, agentId: string): void => {
+  const revoke = (
+    project: ProjectRuntime,
+    projectId: string,
+    agentId: string,
+    reason: AgentStateReason = "user",
+  ): void => {
     tokens.delete(key(projectId, agentId));
     project.store.append(
       {
         type: "agent.state",
         agentId: agentId as never,
         status: "offline",
-        reason: "user",
+        reason,
         tokenHash: mintAgentToken().tokenHash,
       },
       { actor: "hq" },
@@ -239,6 +250,7 @@ export const createAgentSupervisor = (deps: {
         ...runtime.sessionEnv,
         ...(prompt === undefined ? {} : { HQ_RESUME_PROMPT: prompt }),
       });
+      deps.mirrors?.attach(projectId, agentId, runtime.sessionHost);
     } catch (error: unknown) {
       // No session: the token minted for it must not stay valid (it may already be on disk).
       revoke(project, projectId, agentId);
@@ -490,11 +502,37 @@ export const createAgentSupervisor = (deps: {
       }
       return false;
     },
+    sessionHostFor: (projectId) => {
+      try {
+        return lookup(projectId)?.sessionHost;
+      } catch (error: unknown) {
+        logger.warn({ err: error, projectId }, "could not set up the project's agents");
+        return undefined;
+      }
+    },
     async stop() {
       stopping = true;
       if (poller !== undefined) clearInterval(poller);
       poller = undefined;
       await Promise.allSettled([...queues.values()]);
+      // Hosts whose sessions live in this process (node-pty) end them now, and say so (§1.6).
+      await Promise.allSettled(
+        wiredProjects().map(async (projectId) => {
+          const runtime = lookup(projectId);
+          if (runtime === undefined || runtime.sessionHost.survivesRestart) return;
+          const project = registry.runtime(projectId);
+          // In parallel: each kill may take seconds, and shutdown should not add them up.
+          await Promise.allSettled(
+            Object.values(project.engine.state("agents")).map(async (agent) => {
+              if (!(await runtime.sessionHost.isAlive(agent.id))) return;
+              await runtime.sessionHost.kill(agent.id).catch((error: unknown) => {
+                logger.warn({ err: error, projectId, agentId: agent.id }, "could not stop agent");
+              });
+              revoke(project, projectId, agent.id, "session_lost");
+            }),
+          );
+        }),
+      );
     },
   };
 };

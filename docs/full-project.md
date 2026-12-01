@@ -710,7 +710,7 @@ The wizard detects the OS, shows only that OS's commands, verifies each step wit
 **Wizard steps**
 
 1. Machine check: OS, RAM, CPU → suggested max agents.
-2. Prerequisites: Node 22+, git, `gh` or `glab`, tmux (macOS/Linux), optional Docker sbx.
+2. Prerequisites: Node 22+, git, `gh` or `glab`, tmux 3.2+ (macOS/Linux), optional Docker sbx.
 3. Sandbox mode: sbx or Lite (with plain-language trade-off).
 4. Connect repo (local, URL, or new) and git credentials; offer default-branch protection.
 5. Connect AI accounts (Claude subscription / API key, ChatGPT / OpenAI key).
@@ -1040,7 +1040,9 @@ export interface SandboxAdapter {
 }
 
 export interface SessionHost {
-  // tmux | node-pty
+  // tmux | node-pty (ADR 0012)
+  readonly kind: "tmux" | "pty" | "process";
+  readonly survivesRestart: boolean; // tmux: true; node-pty: false (agents stop with the daemon)
   start(
     agent: Agent,
     cmd: string[],
@@ -1049,6 +1051,7 @@ export interface SessionHost {
   ): Promise<void>;
   write(agentId: string, text: string): void; // only the fixed wake nudge
   onOutput(agentId: string, fn: (chunk: string) => void): () => void;
+  recentOutput(agentId: string, maxBytes: number): Promise<string>; // seeds a terminal mirror
   isAlive(agentId: string): Promise<boolean>;
   kill(agentId: string): Promise<void>;
 }
@@ -1080,7 +1083,7 @@ The daemon binds to 127.0.0.1 only; browser calls carry the per-start browser to
 | POST   | `/api/projects`                          | CLI               | Register a folder or repo URL                         |
 | POST   | `/api/projects/:id/pause` / `resume`     | UI, CLI, Telegram | Stop or start a project's agents                      |
 | POST   | `/api/projects/:id/prd`                  | UI                | Upload PDF/Markdown or pasted text                    |
-| GET    | `/api/projects/:id/snapshot`             | UI                | Full projections once, on connect                     |
+| GET    | `/api/projects/:id/snapshot`             | UI                | Full projections once, on connect; `sessions` says whether agents survive a daemon restart (ADR 0012) |
 | POST   | `/api/projects/:id/actions/:actionId`    | UI                | Resolve an Inbox item (approve, edit, deny + payload); needs a passkey approval (ADR 0011) |
 | POST   | `/api/approvals/options`                 | UI                | A passkey challenge bound to one decision, its payload and the PR head (ADR 0011) |
 | GET/POST | `/api/passkeys`, `/api/passkeys/options` | UI              | List / register passkeys (ADR 0011)                   |
@@ -1103,7 +1106,7 @@ The daemon binds to 127.0.0.1 only; browser calls carry the per-start browser to
 ```ts
 // server → client
 { t: 'events', from: number, events: StoredEvent[] }        // batched every ~50 ms
-{ t: 'term', agentId: string, data: string }                  // only for subscribed terminals
+{ t: 'term', agentId: string, data: string }                  // subscribed terminals: history first, then chunks every ~50 ms (ADR 0012)
 { t: 'limits', machine: MachineUsage, accounts: AccountUsage[] }
 // client → server
 { t: 'sub-term', agentId: string } | { t: 'unsub-term', agentId: string }
