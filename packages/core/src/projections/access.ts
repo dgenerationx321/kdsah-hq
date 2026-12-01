@@ -20,6 +20,9 @@ export const accessRequestsProjection: Projection<AccessRequestsState> = {
       case "access.requested": {
         if (state[e.requestId] !== undefined)
           throw illegal(`Access request ${e.requestId} already exists`);
+        // One Inbox item per request, so a denial always reaches exactly one request.
+        if (Object.values(state).some((r) => r.actionId === e.actionId))
+          throw illegal(`Inbox item ${e.actionId} already belongs to another access request`);
         return {
           ...state,
           [e.requestId]: {
@@ -93,6 +96,12 @@ export const grantsProjection: Projection<GrantsState> = {
         const row = state[e.grantId];
         if (row === undefined) throw illegal(`Grant ${e.grantId} does not exist`);
         if (row.status === "revoked") throw illegal(`Grant ${e.grantId} was already revoked`);
+        if (e.reason === "expired" && (row.expiresAt === undefined || e.at < row.expiresAt))
+          throw illegal(
+            row.expiresAt === undefined
+              ? `Grant ${e.grantId} has no expiry, so it cannot expire`
+              : `Grant ${e.grantId} expires at ${row.expiresAt}, not before`,
+          );
         return {
           ...state,
           [e.grantId]: { ...row, status: "revoked", revokedReason: e.reason, revokedAt: e.at },

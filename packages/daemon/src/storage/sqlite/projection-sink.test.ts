@@ -93,6 +93,8 @@ describe("SQLite projection tables", () => {
     expect(rows(db, "messages")).toEqual([
       expect.objectContaining({ id: messageId, delivered_at: "2026-11-30T12:00:00.000Z" }),
     ]);
+    // Delivered = settled (ADR 0008): history stays in the table, memory keeps only the queue.
+    expect(engine.state("messages")[messageId]).toBeUndefined();
     expect(engine.state("accessRequests").req_domain1?.status).toBe("granted");
     expect(engine.state("grants").grant_dom1?.status).toBe("active");
   });
@@ -140,6 +142,35 @@ describe("SQLite projection tables", () => {
 
     const second = start("bump.db", snapshotEvery(1, 2));
     expect(rows(second.db, "tasks")).toEqual([expect.objectContaining({ status: "checks" })]);
+  });
+
+  it("keep delivered messages when the messages table is rewritten after a format change", () => {
+    const messagesEvery = (version: number): HqProjections => ({
+      ...HQ_PROJECTIONS,
+      messages: {
+        ...HQ_PROJECTIONS.messages,
+        version,
+        projection: { ...HQ_PROJECTIONS.messages.projection, snapshotEvery: 1 },
+      },
+    });
+    const first = start("messages-bump.db", messagesEvery(1));
+    first.store.appendMany(
+      [
+        ev("message.sent", { messageId: "msg_000001", toId: "meera" }),
+        ev("message.sent", { messageId: "msg_000002", toId: "meera" }),
+        ev("message.delivered", { messageId: "msg_000001", agentId: "meera" }),
+      ],
+      { actor: "hq" },
+    );
+    first.db.close();
+    opened.splice(opened.indexOf(first.db), 1);
+
+    const second = start("messages-bump.db", messagesEvery(2));
+    expect(rows(second.db, "messages")).toEqual([
+      expect.objectContaining({ id: "msg_000001", delivered_at: "2026-11-30T12:00:00.000Z" }),
+      expect.objectContaining({ id: "msg_000002", delivered_at: null }),
+    ]);
+    expect(Object.keys(second.engine.state("messages"))).toEqual(["msg_000002"]);
   });
 
   it("are rewritten from events when the snapshot is damaged", () => {

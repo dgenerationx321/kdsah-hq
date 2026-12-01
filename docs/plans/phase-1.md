@@ -114,6 +114,7 @@ CLAUDE.md autonomous loop (PR → independent review → 4-OS CI green → merge
 - Implement `check_inbox`, `send_message`, `ask_user` (→ action item), `request_access` (→ action item,
   P1-10 resolves it), `read_plan` (read-only), `list_workers` (lead). Phase 2 tools return a plain
   "not available until the planner exists" error and are not advertised in `tools/list`.
+- `check_inbox` / Stop-hook delivery appends `message.delivered` for a `lead` message only when the caller holds the lead role (the messages projection cannot check roles; P1-02 review), with a test. History and threads are read from the `messages` table, with an index on `(to_id, delivered_at)` and `thread_id` (ADR 0008).
 - Identity: caller from its own token only; tokens of stopped agents or another project rejected
   (§2.3). Impersonation tests: agent A's token with "lead"/"B" anywhere in headers, args or URL never
   acts as anyone but A.

@@ -7,8 +7,10 @@ export type { MessageRow, MessagesState } from "@kdsah-hq/shared";
 const NOT_AN_AGENT = new Set(["user", "hq"]);
 
 /**
- * Messages (§1.5 `messages`, §1.6 waking an idle agent): queued by `message.sent`, delivered exactly
- * once to the agent they were for — through `check_inbox` or the Stop hook.
+ * The message queue (§1.6 waking an idle agent): `message.sent` queues a message, `message.delivered`
+ * delivers it exactly once to the agent it was for (through `check_inbox` or the Stop hook). A delivered
+ * message is settled: its final row goes to the §1.5 `messages` table, which keeps the history, and it
+ * leaves memory, so this state only ever holds undelivered messages (ADR 0008).
  */
 export const messagesProjection: Projection<MessagesState> = {
   name: "messages",
@@ -33,7 +35,8 @@ export const messagesProjection: Projection<MessagesState> = {
       }
       case "message.delivered": {
         const row = state[e.messageId];
-        if (row === undefined) throw illegal(`Message ${e.messageId} does not exist`);
+        if (row === undefined)
+          throw illegal(`Message ${e.messageId} does not exist or was already delivered`);
         if (row.deliveredAt !== undefined)
           throw illegal(`Message ${e.messageId} was already delivered`);
         if (NOT_AN_AGENT.has(row.toId))

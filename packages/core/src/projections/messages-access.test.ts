@@ -117,6 +117,15 @@ describe("access requests projection", () => {
     ).toThrow(/names ravi, but meera asked/);
   });
 
+  it("refuses a second request on the same Inbox item, so a denial reaches exactly one", () => {
+    expect(() =>
+      accessRequestsProjection.apply(
+        requested(),
+        stored("access.requested", { requestId: "req_domain2" }),
+      ),
+    ).toThrow(/Inbox item act_access1 already belongs to another access request/);
+  });
+
   it("accepts a project-wide grant for a request (no agent named)", () => {
     const s = accessRequestsProjection.apply(
       requested(),
@@ -132,9 +141,28 @@ describe("grants projection", () => {
   it("is active until revoked, revoked once, with the reason", () => {
     let s = granted();
     expect(s.grant_dom1).toMatchObject({ status: "active", expiresAt: "2026-11-30T13:00:00.000Z" });
-    s = grantsProjection.apply(s, stored("access.revoked"));
+    s = grantsProjection.apply(s, stored("access.revoked", {}, "2026-11-30T13:00:00.000Z"));
     expect(s.grant_dom1).toMatchObject({ status: "revoked", revokedReason: "expired" });
-    expect(() => grantsProjection.apply(s, stored("access.revoked"))).toThrow(/already revoked/);
+    expect(() =>
+      grantsProjection.apply(s, stored("access.revoked", {}, "2026-11-30T14:00:00.000Z")),
+    ).toThrow(/already revoked/);
+  });
+
+  it("refuses an expiry before the grant's expiry time, or for a grant that never expires", () => {
+    expect(() =>
+      grantsProjection.apply(granted(), stored("access.revoked", {}, "2026-11-30T12:59:59.000Z")),
+    ).toThrow(/expires at 2026-11-30T13:00:00.000Z, not before/);
+    const permanent = grantsProjection.apply(
+      {},
+      stored("access.granted", { scope: "agent", expiresAt: undefined }),
+    );
+    expect(() => grantsProjection.apply(permanent, stored("access.revoked"))).toThrow(
+      /has no expiry, so it cannot expire/,
+    );
+    expect(
+      grantsProjection.apply(permanent, stored("access.revoked", { reason: "user" })).grant_dom1
+        ?.status,
+    ).toBe("revoked");
   });
 
   it("refuses a duplicate grant and revoking an unknown one", () => {

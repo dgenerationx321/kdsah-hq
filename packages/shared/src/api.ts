@@ -88,7 +88,7 @@ export interface ProjectSnapshot {
   pullRequests: Record<string, PullRequestRow>;
   /** Inbox items (open and resolved). */
   actions: Record<string, ActionRow>;
-  /** Messages between agents, the lead and the user (§1.12). */
+  /** Undelivered messages (§1.6 queue); delivered ones are history in the `messages` table. */
   messages: Record<string, MessageRow>;
   /** `request_access` calls and their decisions (ADR 0007). */
   accessRequests: Record<string, AccessRequestRow>;

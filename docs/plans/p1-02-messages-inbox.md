@@ -6,14 +6,16 @@ Spec: full-project.md §1.5 (`messages`), §1.6 (waking an idle agent: queued me
 Goal: pure, replayable state for messages and for access requests/grants, so the Team MCP tools (P1-03)
 and the network layer (P1-10) only add behaviour on top.
 Branch: `feat/p1-messages-inbox`
-Status: In review (autonomous mode)
+Status: In review (autonomous mode), review fixes in
 Stopped at / next step: PR, independent review, CI; then P1-03.
 
 ## Design
 
 - `messages` projection: `message.sent` queues a row; `message.delivered` marks it delivered exactly
   once, only to the agent it was for (`lead` is a role, so any agent may receive a lead message; `user`
-  and `hq` messages are never delivered to an agent). Written through to the §1.5 `messages` table.
+  and `hq` messages are never delivered to an agent). Written through to the §1.5 `messages` table;
+  a delivered message is **settled** (ADR 0008): its final row stays in the table, it leaves memory and
+  snapshots, so the in-memory state is the undelivered queue only.
 - `accessRequests` projection: `access.requested` → pending; a grant naming the request → granted
   (kind, value and agent must match what was asked); `action.resolved { denied }` on the request's
   Inbox item → denied; decided once. Approvals are carried by the grant itself.
@@ -36,3 +38,14 @@ projection; the gate's snapshot check covers all projections.
 index.ts, messages-access.test.ts, engine.test.ts}`, `packages/daemon/src/storage/sqlite/{projection-sink.ts,
 projection-sink.test.ts}`, `packages/daemon/src/http/routes/projects.ts`, renames of
 `PHASE0_PROJECTIONS`, `tests/scenario/gate-checks.ts`.
+
+## Review fixes (independent review, nothing blocking)
+
+1. Messages would have kept all history in memory and snapshots (O(n) appends, huge synchronous
+   snapshots): settled rows (ADR 0008) — the engine writes a settled row's final value to its table,
+   then drops it from memory and snapshots; a table rewrite after a format change keeps settled rows
+   (mutation-checked test).
+2. A `lead` message may be delivered to any agent here (the projection cannot see roles): P1-03 must
+   only append `message.delivered` for `lead` messages when the caller is the lead, with a test.
+3. Two requests can no longer share one Inbox item, so a denial always reaches exactly one request.
+4. `access.revoked { expired }` is refused for a grant without an expiry or before its expiry time.

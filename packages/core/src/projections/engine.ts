@@ -18,7 +18,20 @@ export interface ProjectionRegistration<S extends Rows> {
   initial: S;
   /** Bump when the state shape changes; an old snapshot then forces a full replay. */
   version: number;
+  /**
+   * Rows that are finished (e.g. a delivered message). The engine writes their final value to the
+   * projection's table, then drops them from memory and snapshots, so state stays bounded by what is
+   * still open (ADR 0008). Only projections with a table may settle rows. Build it with `settledWhen`.
+   */
+  settled?: (row: object) => boolean;
 }
+
+/** Typed builder for `ProjectionRegistration.settled`: the engine passes only this projection's rows. */
+export const settledWhen =
+  // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters -- callers name the row type so the predicate is typed
+  <Row extends object>(isSettled: (row: Row) => boolean) =>
+    (row: object): boolean =>
+      isSettled(row as Row);
 
 export type Registrations = Record<string, ProjectionRegistration<Rows>>;
 export type StateOf<T> = T extends ProjectionRegistration<infer S> ? S : never;
@@ -77,6 +90,25 @@ const parseSnapshot = (text: string): Rows | undefined => {
   }
 };
 
+/** Splits off the rows the projection calls settled (ADR 0008); unchanged state when there are none. */
+const prune = (
+  registration: ProjectionRegistration<Rows>,
+  state: Rows,
+): { state: Rows; settled: object[] } => {
+  const isSettled = registration.settled;
+  if (isSettled === undefined) return { state, settled: [] };
+  const settled: object[] = [];
+  let kept: Record<string, object> | undefined;
+  for (const [key, row] of Object.entries(state)) {
+    if (!isSettled(row)) continue;
+    kept ??= { ...state };
+    settled.push(row);
+    // eslint-disable-next-line @typescript-eslint/no-dynamic-delete -- a fresh copy, keyed by row id
+    delete kept[key];
+  }
+  return { state: kept ?? state, settled };
+};
+
 const applyOne = (entry: Entry, state: Rows, event: StoredEvent, replaying: boolean): Rows => {
   try {
     return entry.registration.projection.apply(state, event);
@@ -128,7 +160,9 @@ export const createProjectionEngine = <R extends Registrations>(
         let state = entry.state;
         for (const event of stored) state = applyOne(entry, state, event, false);
         let sinceSnapshot = entry.sinceSnapshot + stored.length;
+        // Settled rows reach the table with their final value, then leave memory (ADR 0008).
         if (state !== entry.state) entry.sink?.write(diff(entry.state, state));
+        state = prune(entry.registration, state).state;
         if (sinceSnapshot >= entry.registration.projection.snapshotEvery) {
           storage.putSnapshot({
             projection: entry.name,
@@ -190,17 +224,23 @@ export const createProjectionEngine = <R extends Registrations>(
       entry.staged = undefined;
     }
     const from = entries.length === 0 ? 0 : Math.min(...entries.map((entry) => entry.lastEventId));
+    // Rows settled while replaying a table that is being rewritten still belong in that table.
+    const archived = new Map<Entry, object[]>(replace.map((entry) => [entry, []]));
     for (const event of readEvents(storage, from)) {
       for (const entry of entries) {
         if (event.id <= entry.lastEventId) continue;
-        entry.state = applyOne(entry, entry.state, event, true);
+        const pruned = prune(entry.registration, applyOne(entry, entry.state, event, true));
+        entry.state = pruned.state;
+        archived.get(entry)?.push(...pruned.settled);
         entry.lastEventId = event.id;
         entry.sinceSnapshot += 1;
       }
     }
     if (replace.some((entry) => entry.sink !== undefined)) {
       storage.transaction(() => {
-        for (const entry of replace) entry.sink?.replaceAll(Object.values(entry.state));
+        for (const entry of replace) {
+          entry.sink?.replaceAll([...(archived.get(entry) ?? []), ...Object.values(entry.state)]);
+        }
       });
     }
     ready = true;
@@ -228,7 +268,8 @@ export const replayFromZero = <R extends Registrations>(
   for (const event of events) {
     for (const [name, registration] of Object.entries(registrations)) {
       const current = states[name];
-      if (current !== undefined) states[name] = registration.projection.apply(current, event);
+      if (current !== undefined)
+        states[name] = prune(registration, registration.projection.apply(current, event)).state;
     }
   }
   return states as { [K in keyof R]: StateOf<R[K]> };

@@ -6,8 +6,8 @@ import {
 } from "./access.js";
 import { actionsProjection, type ActionsState } from "./actions.js";
 import { agentsProjection, type AgentsState } from "./agents.js";
-import type { ProjectionRegistration } from "./engine.js";
-import { messagesProjection, type MessagesState } from "./messages.js";
+import { settledWhen, type ProjectionRegistration } from "./engine.js";
+import { messagesProjection, type MessageRow, type MessagesState } from "./messages.js";
 import { pullRequestsProjection, type PullRequestsState } from "./pull-requests.js";
 import { tasksProjection, type TasksState } from "./tasks.js";
 
@@ -38,7 +38,13 @@ export const HQ_PROJECTIONS: {
   // v2: rows carry checkedSha.
   pullRequests: { projection: pullRequestsProjection, initial: {}, version: 2 },
   actions: { projection: actionsProjection, initial: {}, version: 1 },
-  messages: { projection: messagesProjection, initial: {}, version: 1 },
+  // Delivered messages are settled: history in the messages table, only the queue in memory (ADR 0008).
+  messages: {
+    projection: messagesProjection,
+    initial: {},
+    version: 1,
+    settled: settledWhen<MessageRow>((row) => row.deliveredAt !== undefined),
+  },
   accessRequests: { projection: accessRequestsProjection, initial: {}, version: 1 },
   grants: { projection: grantsProjection, initial: {}, version: 1 },
 };
