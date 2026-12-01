@@ -51,6 +51,8 @@ const signalText = (signal: HookEvent | string): string =>
 export const createFakeAgentAdapter = (options: FakeAgentAdapterOptions): AgentAdapter => ({
   id: "fake",
 
+  roleFile: "AGENTS.md",
+  generatedFiles: [`${FAKE_DIR}/`],
   launchCommand: () => [process.execPath, fakeAgentBin()],
 
   writeConfig: (agent, workspace) => {

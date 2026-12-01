@@ -243,6 +243,8 @@ Every agent is an official CLI (Claude Code or Codex) launched by HQ inside its 
 ```ts
 interface AgentAdapter {
   id: "claude-code" | "codex"; // + "fake" in scenario tests only (ADR 0001)
+  roleFile: "CLAUDE.md" | "AGENTS.md"; // ADR 0014
+  generatedFiles: readonly string[]; // listed in .git/info/exclude
   launchCommand(agent: Agent): string[];
   writeConfig(agent: Agent, workspace: string): Promise<void>; // MCP entry, hooks, role file, skills
   parseUsage(transcriptPath: string, sinceOffset: number): Usage[];
@@ -1306,10 +1308,10 @@ Committed config lives in `<repo>/.kdsah-hq/`; machine and secret state lives in
 ├── .agents/skills/<name>/SKILL.md  # resolved skills (Codex)
 └── .git/
     ├── info/exclude                # lists every generated file above
-    └── hooks/pre-push, pre-commit  # block default branch, --force, secrets
+    └── hooks/pre-push, pre-commit, commit-msg  # default branch, --force, secrets, identity, HQ-Task trailer (ADR 0014)
 ```
 
-If the repo already has its own `CLAUDE.md` or `AGENTS.md`, HQ does not overwrite it: the generated role file goes to `.kdsah-hq-role.md` and a single include line is appended locally (and excluded from git). Workspace files are regenerated on every agent restart, so a manual edit there never drifts silently.
+If the repo already has its own `CLAUDE.md` or `AGENTS.md`, HQ does not overwrite it: the generated role file goes to `.kdsah-hq-role.md` and a single include line is appended locally (kept out of commits with `git update-index --skip-worktree`, ADR 0014). The clone's local git config sets HQ's author identity, its own `core.hooksPath` and no commit signing. Workspace files are regenerated on every agent restart, so a manual edit there never drifts silently.
 
 ## 2.7 Core skill example: lead-planning
 

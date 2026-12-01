@@ -8,3 +8,14 @@ export {
   type GitResult,
   type RunGitOptions,
 } from "./git/run.js";
+export { HookConfigSchema, type HookConfig } from "./hooks/config.js";
+export { agentIdentity, gitHookRunner, HOOK_NAMES, installGitHooks } from "./hooks/install.js";
+export {
+  checkPush,
+  parseBranch,
+  parsePushLines,
+  scanSecrets,
+  secretFile,
+  type BranchCheck,
+  type PushLine,
+} from "./hooks/policy.js";

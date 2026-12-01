@@ -205,11 +205,22 @@ export const runFakeAgent = async (deps: RunnerDeps): Promise<number> => {
           throw new ScriptError("Nothing to commit and no commit for this task yet");
         }
         await git(["add", "--all"]);
+        // Like a real CLI: the workspace sets HQ's identity for this agent (P1-07). Only a bare
+        // clone without it (unit tests of the runner) gets one here.
+        const configured = await git(["config", "--local", "user.email"]).then(
+          () => true,
+          () => false,
+        );
+        const identity = configured
+          ? []
+          : [
+              "-c",
+              `user.name=${config.agentName} (KDSah-HQ)`,
+              "-c",
+              `user.email=${config.agentId}@agents.kdsah-hq.local`,
+            ];
         await git([
-          "-c",
-          `user.name=${config.agentName} (KDSah-HQ)`,
-          "-c",
-          `user.email=${config.agentId}@agents.kdsah-hq.local`,
+          ...identity,
           "commit",
           "--quiet",
           "-m",

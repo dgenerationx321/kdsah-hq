@@ -232,12 +232,15 @@ export const createAgentSupervisor = (deps: {
     if (row === undefined) throw new HqError("INTERNAL", `Agent ${agentId} vanished`);
     const agent: Agent = { ...row };
     try {
+      const summary = registry.get(projectId);
       const workspace = await provisionWorkspace({
         home,
         projectId,
         agent,
         remote: runtime.remote,
         adapter: runtime.adapter,
+        repoRoot: summary.repoRoot,
+        projectName: summary.name,
       });
       await runtime.sessionHost.kill(agentId);
       // Again right before the session starts: a passkey reset may have run while provisioning.
