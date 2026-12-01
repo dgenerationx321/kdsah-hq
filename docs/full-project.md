@@ -162,6 +162,7 @@ CREATE TABLE accounts (
   kind TEXT NOT NULL,              -- subscription | api_key | oauth | pat | bot_token
   label TEXT NOT NULL,
   secret_ref TEXT,                 -- pointer to OS keychain / sbx secret, never the secret
+  base_url TEXT,                   -- self-hosted GitLab only (ADR 0007)
   created_at TEXT NOT NULL
 );
 CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -230,7 +231,7 @@ CREATE TABLE snapshots (                      -- ADR 0002: projection snapshots 
 CREATE TABLE schema_version (version INTEGER NOT NULL);   -- ADR 0002
 ```
 
-**Event types (v1):** `project.created`, `project.paused`, `project.resumed` (ADR 0002), `prd.ingested`, `spec.approved`, `plan.created`, `team.proposed`, `team.approved`, `agent.hired`, `agent.state`, `task.created`, `task.assigned`, `task.status`, `message.sent`, `message.delivered`, `tool.used`, `handoff.written`, `pr.opened`, `gate.started`, `gate.passed`, `gate.failed`, `pr.merged`, `task.reverted`, `action.created`, `action.resolved`, `usage.recorded`, `budget.warning`, `ratelimit.paused`, `ratelimit.resumed`, `watchdog.stuck`, `emergency.stop`, `milestone.completed`.
+**Event types (v1):** `project.created`, `project.paused`, `project.resumed` (ADR 0002), `prd.ingested`, `spec.approved`, `plan.created`, `team.proposed`, `team.approved`, `agent.hired`, `agent.state`, `task.created`, `task.assigned`, `task.status`, `message.sent`, `message.delivered`, `tool.used`, `handoff.written`, `pr.opened`, `gate.started`, `gate.passed`, `gate.failed`, `pr.merged`, `task.reverted`, `action.created`, `action.resolved`, `usage.recorded`, `budget.warning`, `ratelimit.paused`, `ratelimit.resumed`, `watchdog.stuck`, `emergency.stop`, `milestone.completed`, and (ADR 0007) `access.requested`, `access.granted`, `access.revoked`, `account.signin`. `tool.used` carries the `PreToolUse` decision and rule id.
 
 ## 1.6 Agent runtime
 
@@ -1080,7 +1081,7 @@ The daemon binds to 127.0.0.1 only; browser calls carry the per-start browser to
 | POST   | `/api/projects/:id/emergency-stop`       | UI, Telegram      | Stop all agents in the project                        |
 | POST   | `/api/projects/:id/tasks/:taskId/revert` | UI                | Open a revert PR/MR                                   |
 | PUT    | `/api/projects/:id/settings`             | UI                | Budgets, limits, modes, network, notifications        |
-| POST   | `/api/accounts`                          | UI                | Connect an account (secret goes to SecretStore)       |
+| POST   | `/api/accounts`                          | UI                | Connect an account (secret goes to SecretStore; body in ADR 0007) |
 | GET    | `/api/setup/checks`                      | UI, CLI           | OS prerequisite checks with fix commands              |
 | POST   | `/api/daemon/shutdown`                   | CLI (local token) | Graceful daemon stop for `kdsah-hq stop` (ADR 0004)   |
 | POST   | `/hooks/:agentId/:event`                 | Agent hooks       | Lifecycle hook payloads                               |
@@ -1189,7 +1190,7 @@ export const submitGateReport = z.object({
 });
 ```
 
-Role checks live in one table (`tool → allowed roles`) in `daemon/mcp/acl.ts`; tests assert every tool has an entry. Validation errors are written in plain sentences ("Task M2-T07 has size L; split it or add a reason") because the agent reads them.
+Inputs for the §1.8 tools not shown here (`get_my_task`, `set_my_status`, `check_inbox`, `ask_user`, `read_plan`, `list_workers`, `set_priority`) are defined in ADR 0007. Role checks live in one table (`tool → allowed roles`) in `daemon/mcp/acl.ts`; tests assert every tool has an entry. Validation errors are written in plain sentences ("Task M2-T07 has size L; split it or add a reason") because the agent reads them.
 
 ## 2.5 Scheduler and recovery algorithms
 

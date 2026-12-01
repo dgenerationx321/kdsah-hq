@@ -57,7 +57,8 @@ const formatPath = (path: readonly PropertyKey[]): string =>
     return out === "" ? name : `${out}.${name}`;
   }, "");
 
-const sentenceFor = (issue: z.core.$ZodIssue): string => {
+/** The plain-sentence part of one zod issue, without its path ("must be one of S, M, L"). */
+export const sentenceFor = (issue: z.core.$ZodIssue): string => {
   switch (issue.code) {
     case "invalid_value":
       return `must be one of ${issue.values.map(String).join(", ")}`;

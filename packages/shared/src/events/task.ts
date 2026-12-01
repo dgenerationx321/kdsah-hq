@@ -76,6 +76,13 @@ export const ToolUsed = defineEvent("tool.used", {
   taskId: TaskIdSchema.optional(),
   tool: z.string().min(1).max(100),
   target: z.string().min(1).max(120).optional(),
+  /** The `PreToolUse` guard's decision (P1-04); absent for `PostToolUse` records. */
+  decision: z.enum(["allowed", "denied"]).optional(),
+  /** The guard rule that decided, e.g. `file-scope` or `default-branch-push`. */
+  rule: z
+    .string()
+    .regex(/^[a-z][a-z0-9-]{1,59}$/, { error: "must be a lowercase rule id like file-scope" })
+    .optional(),
 });
 
 export const taskEvents = [

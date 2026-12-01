@@ -1,7 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import { isHqError, writeHandoff, HqError, type TaskRow } from "@kdsah-hq/shared";
+import { isHqError, setMyStatus, writeHandoff, HqError, type TaskRow } from "@kdsah-hq/shared";
 import { currentTask, type AgentCaller } from "../agents/identify.js";
 import { mayCall, type TeamTool } from "./acl.js";
 
@@ -75,7 +75,7 @@ export const buildTeamMcpServer = (caller: AgentCaller): McpServer => {
     "set_my_status",
     {
       description: "Sets a short status shown in the office, e.g. 'Writing the cart page'.",
-      inputSchema: { text: z.string().min(1).max(120) },
+      inputSchema: setMyStatus.shape,
     },
     guarded("set_my_status", ({ text }: { text: string }) => {
       const task = currentTask(caller);

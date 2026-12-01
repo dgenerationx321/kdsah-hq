@@ -2,7 +2,17 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { describeZodIssues } from "./errors.js";
-import { createTask, proposeTeam, submitGateReport, writeHandoff } from "./mcp.js";
+import {
+  askUser,
+  checkInbox,
+  createTask,
+  proposeTeam,
+  readPlan,
+  setMyStatus,
+  setPriority,
+  submitGateReport,
+  writeHandoff,
+} from "./mcp.js";
 
 const validTask = {
   milestoneId: "M2",
@@ -62,5 +72,52 @@ describe("MCP tool schemas (§2.4)", () => {
       ],
     });
     expect(report.findings).toHaveLength(1);
+  });
+});
+
+describe("MCP tool inputs not spelled out in §2.4 (ADR 0007)", () => {
+  const reasons = (result: {
+    success: boolean;
+    error?: { issues: Parameters<typeof describeZodIssues>[0] };
+  }) =>
+    result.success || result.error === undefined ? [] : describeZodIssues(result.error.issues);
+
+  it("check_inbox defaults to 20 messages and caps at 50", () => {
+    expect(checkInbox.parse({}).limit).toBe(20);
+    expect(checkInbox.safeParse({ limit: 51 }).success).toBe(false);
+  });
+
+  it("ask_user needs a real question and at most 6 options", () => {
+    expect(askUser.parse({ question: "Should prices include GST?" }).options).toEqual([]);
+    expect(reasons(askUser.safeParse({ question: "GST?" }))).toEqual([
+      "question must be a full question of at least 10 characters",
+    ]);
+    expect(
+      reasons(
+        askUser.safeParse({
+          question: "Which colour scheme?",
+          options: ["a", "b", "c", "d", "e", "f", "g"],
+        }),
+      ),
+    ).toEqual(["options must offer at most 6 options"]);
+  });
+
+  it("read_plan takes an optional milestone id", () => {
+    expect(readPlan.parse({})).toEqual({});
+    expect(readPlan.safeParse({ milestoneId: "M2" }).success).toBe(true);
+    expect(readPlan.safeParse({ milestoneId: "two" }).success).toBe(false);
+  });
+
+  it("set_priority lists each task once", () => {
+    expect(setPriority.safeParse({ taskIds: ["M2-T07", "M2-T03"] }).success).toBe(true);
+    expect(reasons(setPriority.safeParse({ taskIds: ["M2-T07", "M2-T07"] }))).toEqual([
+      "taskIds must not list a task twice",
+    ]);
+  });
+
+  it("set_my_status keeps the office line short", () => {
+    expect(reasons(setMyStatus.safeParse({ text: "x".repeat(121) }))).toEqual([
+      "text must be at most 120 characters",
+    ]);
   });
 });

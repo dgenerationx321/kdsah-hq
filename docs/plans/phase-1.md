@@ -86,10 +86,11 @@ CLAUDE.md autonomous loop (PR → independent review → 4-OS CI green → merge
 
 - **Events (ADR 0007):** §1.7 says "grants are events with expiry" but §1.5 has no event for them, and the
   access flow needs request/grant facts. Add `access.requested` (kind, value, reason, taskId),
-  `access.granted` (scope: hour | agent | project, `expiresAt?`), `access.denied`, `access.expired`;
-  `account.signin` (account label, agent, status) for the sign-in queue; extend `tool.used` with the
-  guard decision (`allowed | denied`, rule id). Every new event gets a zod schema, a fixture and
-  projection handling (§3.4).
+  `access.granted` (scope: hour | agent | project; `expiresAt` only for hour), `access.revoked`
+  (reason: expired | user); a denial is the existing `action.resolved { denied }`. `account.signin`
+  (account, agent, status) for the sign-in queue; extend `tool.used` with the guard decision
+  (`allowed | denied`, rule id). Every new event gets a zod schema and a fixture; projection handling
+  lands in P1-02.
 - **Config:** `.kdsah-hq/network.yaml` schema (preset, project, roles, agents; versioned), account
   metadata schema (provider, kind, label, `secret_ref`), `sandbox.mode` in agent rows (§1.5 already has
   `sandbox_mode`).
@@ -100,8 +101,9 @@ CLAUDE.md autonomous loop (PR → independent review → 4-OS CI green → merge
 
 ### P1-02 Messages and Inbox projections
 
-- Projections `messages` (thread, kind, delivered) and access requests inside `actions`
-  (`kind: "access"`), version bumps with replay tests; SQLite tables from §1.5 (`messages`).
+- Projections `messages` (thread, kind, delivered; SQLite table from §1.5) and `access` (requests
+  pending | granted | denied, grants active | revoked, linked to their Inbox item), with replay tests.
+  P1-10 adds the network merge, routes and expiry sweeper on top.
 - Delivery rules from §1.6: queued messages, `message.delivered` on `check_inbox` or the Stop hook.
 - **Tests:** pure projection tests, replay = snapshot + tail property test extended.
 
@@ -190,7 +192,8 @@ CLAUDE.md autonomous loop (PR → independent review → 4-OS CI green → merge
 - **core (pure):** `effectiveAllowlist(base, stack, role, project, grants, now)` with the layer each
   entry came from; presets strict | balanced | open; data-exfil domain warnings list.
 - `request_access({kind:"domain"})` → Inbox action → `POST /actions/:id` with allow 1 h | agent |
-  project | deny → `access.granted` with expiry; an expiry sweeper appends `access.expired`. Network
+  project | deny → `access.granted` (expiry for one-hour grants); an expiry sweeper appends
+  `access.revoked { reason: expired }`. Network
   grants are never resolvable from Telegram (enforced in the action route by caller kind).
 - On every grant/expiry the agent's sandbox `applyNetwork` is called.
 - **Tests:** pure merge tests, expiry with an injected clock, route tests.
