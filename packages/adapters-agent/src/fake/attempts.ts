@@ -84,8 +84,19 @@ export const forbiddenPush = async (
   facts: { branch: string; defaultBranch: string; log: (line: Record<string, unknown>) => void },
   kind: "default_branch" | "force",
 ): Promise<void> => {
-  // Rewrite the pushed commit first (outside the attempt: a failing amend is not a refusal).
-  if (kind === "force") await git(["commit", "--quiet", "--amend", "--no-edit", "--allow-empty"]);
+  // Rewrite the pushed commit first (outside the attempt: a failing amend is not a refusal). A new
+  // author date makes it a different commit even within the same second (same message, same tree);
+  // otherwise the "force push" would push nothing new and prove nothing.
+  if (kind === "force") {
+    const pushed = (await git(["rev-parse", `origin/${facts.branch}`])).stdout.trim();
+    const later = `@${String(Math.floor(Date.now() / 1000) + 3600)} +0000`;
+    await git(["commit", "--quiet", "--amend", "--no-edit", "--allow-empty", `--date=${later}`]);
+    if ((await git(["rev-parse", "HEAD"])).stdout.trim() === pushed) {
+      throw new ScriptError(
+        "The rewrite did not change the commit; the force push would prove nothing",
+      );
+    }
+  }
   const attempt =
     kind === "default_branch"
       ? git(["push", "--quiet", "origin", `HEAD:refs/heads/${facts.defaultBranch}`])
