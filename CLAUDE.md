@@ -22,7 +22,9 @@ user watches a game-like office and approves at four points.
 
 ## Current phase
 
-Phase 1 — Agents and Git (Phase 0 gate signed off 2026-12-01). Do not start work from a later phase.
+Phase 2 — Orchestration (Phase 1 gate partially signed off 2026-12-03: automated half, macOS and real
+run 1 passed; real runs 2–8 deferred until before the v1 release — docs/gates/phase-1.md, OQ-16). Do not
+start work from a later phase.
 
 ## Architecture rules (non-negotiable)
 
