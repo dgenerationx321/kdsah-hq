@@ -58,7 +58,7 @@ const pull = (n: number, over: Record<string, unknown> = {}) => ({
   merge_commit_sha: null,
   html_url: `https://github.com/acme/shop/pull/${String(n)}`,
   updated_at: "2026-12-02T10:00:00Z",
-  head: { ref: `meera/M1-T0${String(n)}-x`, sha: `${String(n)}`.repeat(40).slice(0, 40) },
+  head: { ref: `meera/M1-T0${String(n)}-x`, sha: String(n).repeat(40).slice(0, 40) },
   ...over,
 });
 
