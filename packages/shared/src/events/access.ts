@@ -125,7 +125,7 @@ export const NetworkBlocked = defineEvent("network.blocked", {
   /** The host as the client asked for it (a domain or an IP address). */
   host: z.string().min(1).max(253),
   port: z.number().int().min(1).max(65535).optional(),
-  via: z.enum(["proxy"]),
+  via: z.enum(["proxy", "sbx"]),
 });
 
 /**

@@ -124,6 +124,29 @@ describe("Claude Code configuration (ADR 0015)", () => {
   });
 });
 
+describe("Claude Code in sbx (ADR 0019)", () => {
+  it("reaches HQ at the URL given for the agent and runs the bridge copy with the VM's node", async () => {
+    const ws = tempDir();
+    const bridge = join(ws, "host-bridge.js");
+    writeFileSync(bridge, "// bridge");
+    const sbxAgent = { ...agent, sandboxMode: "sbx" } as unknown as Agent;
+    const adapter = createClaudeCodeAdapter({
+      hqUrl: (a) =>
+        a.sandboxMode === "sbx" ? "http://host.docker.internal:7420" : "http://127.0.0.1:7420",
+      tokenFor: () => TOKEN,
+      bridgePath: bridge,
+    });
+    await adapter.writeConfig(sbxAgent, ws);
+    const settings = readFileSync(join(ws, CLAUDE_SETTINGS), "utf8");
+    expect(settings).toContain("'node'");
+    expect(settings).toContain("hook-bridge.mjs");
+    expect(settings).toContain("host.docker.internal:7420");
+    expect(readFileSync(join(ws, CLAUDE_MCP), "utf8")).toContain(
+      "http://host.docker.internal:7420/mcp",
+    );
+  });
+});
+
 describe("Claude Code usage (§1.14)", () => {
   it("takes one entry per message — the last line of a streamed response — and resumes by offset", () => {
     const transcript = join(FIXTURES, "transcript.jsonl");
@@ -374,6 +397,14 @@ describe("hook bridge", () => {
     expect(output.hookSpecificOutput.hookEventName).toBe("SessionStart");
     expect(output.hookSpecificOutput.additionalContext).toContain("# Meera — the role");
     expect(output.hookSpecificOutput.additionalContext).toContain("Continue M1-T03");
+    // In sbx the prompt arrives base64-encoded (one line per variable in its env file).
+    const encoded = await runBridge(
+      { hqUrl: hq.url, tokenFile },
+      "SessionStart",
+      payloads.SessionStart,
+      { HQ_RESUME_PROMPT_B64: Buffer.from("Line one\nLine two").toString("base64") },
+    );
+    expect(encoded.stdout).toContain("Line one\\nLine two");
   });
 
   it("refuses tool use when its token file is damaged or the agent id is not valid", async () => {

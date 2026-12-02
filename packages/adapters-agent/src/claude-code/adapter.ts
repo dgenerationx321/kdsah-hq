@@ -1,6 +1,12 @@
 import { join } from "node:path";
 import { HOOK_NAMES, type Agent, type AgentAdapter, type ModelTier } from "@kdsah-hq/shared";
-import { bridgeCommand, hookBridgeBin, writePrivate, writeTokenFile } from "../bridge/config.js";
+import {
+  bridgeCommand,
+  copyBridgeInto,
+  hookBridgeBin,
+  writePrivate,
+  writeTokenFile,
+} from "../bridge/config.js";
 import { isClaudeAuthError, isClaudeRateLimited } from "./signals.js";
 import { parseClaudeUsage } from "./usage.js";
 
@@ -21,7 +27,8 @@ const TOOL_HOOKS = new Set<string>(["PreToolUse", "PostToolUse"]);
 
 export interface ClaudeCodeAdapterOptions {
   /** The daemon's URL as agents reach it, e.g. `http://127.0.0.1:7420`. */
-  hqUrl: () => string;
+  /** HQ's URL as this agent reaches it (127.0.0.1 locally; host.docker.internal from an sbx VM). */
+  hqUrl: (agent: Agent) => string;
   /** The agent's current token (minted by the supervisor on every start). */
   tokenFor: (agentId: string) => string;
   /** The Claude Code binary (default `claude` on PATH). */
@@ -84,10 +91,13 @@ export const createClaudeCodeAdapter = (options: ClaudeCodeAdapterOptions): Agen
 
   writeConfig: (agent, workspace) => {
     const token = options.tokenFor(agent.id);
-    const hqUrl = options.hqUrl();
+    const hqUrl = options.hqUrl(agent);
     const tokenFile = writeTokenFile(workspace, token);
-    const nodePath = options.nodePath ?? process.execPath;
-    const bridgePath = options.bridgePath ?? hookBridgeBin();
+    // Inside an sbx VM, HQ's install paths do not exist: a copy of the bridge runs with the VM's node.
+    const sbx = agent.sandboxMode === "sbx";
+    const nodePath = sbx ? "node" : (options.nodePath ?? process.execPath);
+    const hostBridge = options.bridgePath ?? hookBridgeBin();
+    const bridgePath = sbx ? copyBridgeInto(workspace, hostBridge) : hostBridge;
     const settings = claudeSettings((hook) =>
       bridgeCommand({ nodePath, bridgePath, hqUrl, agentId: agent.id, tokenFile, hook }),
     );

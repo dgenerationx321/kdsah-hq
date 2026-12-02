@@ -295,7 +295,7 @@ Every agent starts with no internet beyond what its role and stack need, and any
 
 **Enforcement by mode**
 
-- sbx: hard boundary. HQ writes the merged allowlist into the agent's sandbox network policy (deny-by-default) and updates it on every grant or expiry.
+- sbx: hard boundary. HQ writes the merged allowlist into the agent's sandbox network policy (deny-by-default: the global policy is `deny-all`) and updates it on every grant or expiry; after a restart it reads the sandbox's rules back and removes stale ones (ADR 0019). Agents reach HQ at `host.docker.internal:<port>`; their session variables go in through an owner-only env file, never a command line.
 - Lite: best effort, shown as such in the UI. Agent processes run with an HQ-owned HTTP(S) proxy in their environment — one port per agent, so the log names the agent (ADR 0018) — that allows only listed domains and logs the rest as `network.blocked` events; `PreToolUse` also checks web-fetch tools and `curl`/`wget` commands against the list. A process that ignores proxy settings is not stopped, which is why Lite mode carries a warning.
 
 **Visibility.** Settings → Network shows each agent's effective list with the layer each entry came from, plus a log of blocked requests (Lite proxy log; sbx where the policy reports it) with one-click "request on the agent's behalf". Domains that let data out easily (paste sites, file-sharing, generic webhooks) show a warning before approval.
@@ -617,7 +617,7 @@ The main threat is an agent being steered by text it reads (PRD, repo files, web
 | Agent approving its own work (Lite mode)    | Every approval needs the user's passkey with user verification, bound to the decision, payload and PR head; agents start only after a passkey exists; a passkey list changed outside HQ freezes approvals. Code running as the user can still patch HQ itself, so Lite is for trusted work and sbx is the hard boundary (ADR 0011) |
 | Writing outside the task                    | `PreToolUse` file-scope check against task `files` and locks                                                                |
 | Pushing to the default branch               | Provider protection + pre-push hook + hook check                                                                            |
-| Token theft from the workspace              | sbx: tokens never enter the VM. Lite: credential helper, no token in env or files; issuance audited and limited, but code running as the user can still ask the helper (fine-grained single-repo token; ADR 0018) |
+| Token theft from the workspace              | sbx: git and AI tokens never enter the VM (only the agent's own HQ token, carrying only its powers; ADR 0019). Lite: credential helper, no token in env or files; issuance audited and limited, but code running as the user can still ask the helper (fine-grained single-repo token; ADR 0018) |
 | Over-broad git token                        | Fine-grained, single-repo token by default                                                                                  |
 | Malicious or changed skill                  | Commit-pinned, hashed, trust tier shown, scripts listed, update diff                                                        |
 | Data exfiltration over network              | sbx deny-by-default with per-agent allowlist; Lite mode shows a persistent warning                                          |
@@ -756,7 +756,7 @@ winget install -h Docker.sbx
 curl -fsSL https://get.docker.com | sudo SBX=1 sh
 
 sbx login
-sbx policy init balanced
+sbx policy init deny-all   # HQ allows each agent's own list per sandbox (ADR 0019)
 ```
 
 Install commands are re-verified against official docs before each release; the wizard links to them.
@@ -1030,7 +1030,7 @@ export interface Watchdog {
 
 export interface SandboxAdapter {
   mode: "sbx" | "lite";
-  create(agent: Agent, workspace: string): Promise<SandboxHandle>;
+  create(agent: Agent, workspace: string): Promise<SandboxHandle>; // handle.wrap?: sbx runs the agent itself (ADR 0019)
   applyNetwork(agent: Agent, allow: string[]): Promise<void>;
   setSecret(
     scope: "global" | { agentId: string },
