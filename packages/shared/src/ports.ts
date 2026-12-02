@@ -219,6 +219,11 @@ export interface AgentAdapter {
    * also makes its CLI read HQ's role file, `.kdsah-hq-role.md` (ADR 0014).
    */
   readonly generatedFiles: readonly string[];
+  /**
+   * Workspace-relative folder the CLI reads skills from (§1.10.1, ADR 0028): `.claude/skills` for
+   * Claude Code, `.agents/skills` for Codex. HQ copies each resolved skill into `<skillsDir>/<name>/`.
+   */
+  readonly skillsDir: string;
   launchCommand(agent: Agent): string[];
   writeConfig(agent: Agent, workspace: string): Promise<void>;
   /** Undoes what `writeConfig` set up outside the workspace (when the agent is removed). */
