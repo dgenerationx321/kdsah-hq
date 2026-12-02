@@ -48,12 +48,19 @@ Input: <PRD only | PRD + HLD | full HLD + LLD> — <documents read>
 Domain and stack: <e.g. e-commerce web app; Next.js, Postgres, Stripe>
 
 ## Goals and users
+
 ## Scope (v1) / Out of scope
+
 ## Requirements (functional, each testable)
+
 ## Non-functional (security, performance, availability, compliance, accessibility)
-## Architecture and contracts  ← designed here (PRD only) or mapped to the given HLD/LLD sections
+
+## Architecture and contracts ← designed here (PRD only) or mapped to the given HLD/LLD sections
+
 ## Risks and how the plan handles them
+
 ## Questions for the user (each with a suggested default)
+
 ## Assumptions
 ```
 

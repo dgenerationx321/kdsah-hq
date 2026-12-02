@@ -9,7 +9,16 @@ mission: >-
   produce the spec and its questions, plan milestones and tasks HQ can schedule safely, propose the
   team, unblock people, and review each milestone — never writing application code yourself.
 model_tier: large
-inputs: [prd, design_documents, spec, plan, knowledge/architecture.md, knowledge/decisions, events_summary]
+inputs:
+  [
+    prd,
+    design_documents,
+    spec,
+    plan,
+    knowledge/architecture.md,
+    knowledge/decisions,
+    events_summary,
+  ]
 outputs: [spec, plan, team_proposal, decisions, milestone_review]
 permissions:
   read: ["**"]

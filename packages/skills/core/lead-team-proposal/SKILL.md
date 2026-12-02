@@ -38,10 +38,28 @@ the budget before the user sees it.
 {
   "reason": "Cart, checkout and payments; frontend and backend can run in parallel from M2.",
   "agents": [
-    { "role": "frontend-dev", "count": 1, "cli": "claude", "modelTier": "medium", "why": "Cart and checkout pages" },
-    { "role": "backend-dev", "count": 2, "cli": "claude", "modelTier": "medium", "why": "Orders API and payment webhooks" },
+    {
+      "role": "frontend-dev",
+      "count": 1,
+      "cli": "claude",
+      "modelTier": "medium",
+      "why": "Cart and checkout pages"
+    },
+    {
+      "role": "backend-dev",
+      "count": 2,
+      "cli": "claude",
+      "modelTier": "medium",
+      "why": "Orders API and payment webhooks"
+    },
     { "role": "qa", "type": "gate", "cli": "codex", "why": "Tests on every PR" },
-    { "role": "security-engineer", "type": "gate", "cli": "claude", "joinAt": "M2", "why": "Payments arrive in M2" }
+    {
+      "role": "security-engineer",
+      "type": "gate",
+      "cli": "claude",
+      "joinAt": "M2",
+      "why": "Payments arrive in M2"
+    }
   ],
   "parallelMax": 3,
   "estimate": { "milestones": 3, "tokensByMilestone": ["low", "high", "medium"] }
