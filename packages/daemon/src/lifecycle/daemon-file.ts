@@ -17,6 +17,33 @@ export const readDaemonFile = (path: string): DaemonJson | undefined => {
   }
 };
 
+/** Windows refuses a rename while another program (antivirus, indexer, a reader) holds the target. */
+const TRANSIENT = new Set(["EPERM", "EBUSY", "EACCES"]);
+const RENAME_TRIES = 8;
+
+/** Sleeps synchronously: `daemon.json` is written during start-up and shutdown, outside the event loop. */
+const pause = (ms: number): void => {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+};
+
+/** `rename`, retried with a short back-off (about 0.7 s in all) while Windows reports the target busy. */
+export const renameRetrying = (
+  from: string,
+  to: string,
+  rename: (from: string, to: string) => void = renameSync,
+): void => {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      rename(from, to);
+      return;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code ?? "";
+      if (!TRANSIENT.has(code) || attempt >= RENAME_TRIES) throw error;
+      pause(25 * attempt);
+    }
+  }
+};
+
 /** Writes `daemon.json` atomically (temp file + rename) with owner-only permissions. */
 export const writeDaemonFile = (path: string, data: DaemonJson): void => {
   const temp = `${path}.${String(process.pid)}.tmp`;
@@ -24,7 +51,7 @@ export const writeDaemonFile = (path: string, data: DaemonJson): void => {
     mode: 0o600,
   });
   try {
-    renameSync(temp, path);
+    renameRetrying(temp, path);
   } catch (error) {
     rmSync(temp, { force: true });
     throw error;
