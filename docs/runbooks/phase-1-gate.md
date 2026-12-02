@@ -63,8 +63,9 @@ gate() { node "$HQ/packages/daemon/dist/testing/gate-run.js" "$@"; }
 Each run has its own agent, task and file, so runs in the same repository never share a file or a lock
 (ADR 0023) and their branches never conflict. For each run:
 
-1. In the test repository: `hq` → note the project id. Open HQ in the browser once and add a passkey
-   (agents start only after one exists, ADR 0011).
+1. In the test repository: `hq` → note the project id. The first time only: `hq passkeys add` opens
+   HQ's passkey page in your browser; add a passkey there (Windows Hello, Touch ID or a security key).
+   Agents start only after one exists (ADR 0011).
 2. Connect the repository token (once per provider). The token is read without echo and piped, so it
    never lands in shell history or a process list; the OS keychain is the only place it is kept:
    ```bash

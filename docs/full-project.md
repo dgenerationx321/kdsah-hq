@@ -771,6 +771,8 @@ npx kdsah-hq pause <project>  # stop a project's agents, free RAM
 npx kdsah-hq resume <project>
 npx kdsah-hq stop             # stop the daemon
 npx kdsah-hq doctor           # re-run setup checks
+npx kdsah-hq passkeys add     # open the passkey page in the browser (agents start only after one, ADR 0011/0024)
+npx kdsah-hq passkeys reset   # forget every passkey (stops every agent first)
 npx kdsah-hq --port 8420      # custom port
 ```
 

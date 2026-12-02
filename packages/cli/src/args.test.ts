@@ -4,10 +4,11 @@ import { parseCli, UsageError } from "./args.js";
 import { formatProjects, resolveProject } from "./commands/projects.js";
 
 describe("parseCli", () => {
-  it("reads passkeys reset (ADR 0011) and refuses other passkeys commands", () => {
+  it("reads passkeys add and reset (ADR 0011, P1-18) and refuses other passkeys commands", () => {
     expect(parseCli(["passkeys", "reset"])).toEqual({ command: "passkeys-reset" });
-    expect(() => parseCli(["passkeys"])).toThrow(/passkeys reset/);
-    expect(() => parseCli(["passkeys", "add"])).toThrow(/passkeys reset/);
+    expect(parseCli(["passkeys", "add"])).toEqual({ command: "passkeys-add" });
+    expect(() => parseCli(["passkeys"])).toThrow(/passkeys add/);
+    expect(() => parseCli(["passkeys", "remove"])).toThrow(/passkeys reset/);
   });
 
   it.each([
