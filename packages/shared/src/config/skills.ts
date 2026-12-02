@@ -12,7 +12,10 @@ export const SkillFrontmatterSchema = z.object({
 });
 export type SkillFrontmatter = z.infer<typeof SkillFrontmatterSchema>;
 
-const SlugListSchema = z.array(z.string().regex(/^[a-z0-9][a-z0-9.-]{0,59}$/u)).min(1).max(50);
+const SlugListSchema = z
+  .array(z.string().regex(/^[a-z0-9][a-z0-9.-]{0,59}$/u))
+  .min(1)
+  .max(50);
 
 /**
  * Which agents a skill is for (ADR 0028): each list, when present, must match — the agent's role, its

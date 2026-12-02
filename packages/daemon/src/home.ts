@@ -14,6 +14,8 @@ export interface HqHome {
   projectDb(projectId: string): string;
   projectLogsDir(projectId: string): string;
   agentsDir(projectId: string): string;
+  /** Third-party skills, pinned by commit and shared by every project (§1.10.1). */
+  skillsCacheDir: string;
 }
 
 /** `KDSAH_HQ_HOME` overrides the location (tests, multiple installs); default `~/.kdsah-hq`. */
@@ -32,6 +34,7 @@ export const resolveHome = (env: NodeJS.ProcessEnv = process.env): HqHome => {
     projectDb: (id) => join(projectDir(id), "project.db"),
     projectLogsDir: (id) => join(projectDir(id), "logs"),
     agentsDir: (id) => join(projectDir(id), "agents"),
+    skillsCacheDir: join(root, "skills-cache"),
   };
 };
 

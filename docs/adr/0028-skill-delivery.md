@@ -58,8 +58,7 @@ folder the repository itself tracks is protected.
    "Stack" section (each detected stack with its versions and notes); the network stack layer gets the
    entries' domains.
 9. **Knowledge.** The role file's "Project knowledge" section is built from `knowledge/`: the opening of
-   `architecture.md` and `conventions.md` (about 600 characters each), the names of `decisions/` (up to
-   10) and the last five lines of `lessons.md`, at most 2,000 characters, each with the path of the full
+   `architecture.md` and `conventions.md` (about 600 characters each), the names of `decisions/` (up to 10) and the last five lines of `lessons.md`, at most 2,000 characters, each with the path of the full
    file. With no `knowledge/` folder the section says so. The role's mission and checklist come from its
    role file in `packages/skills/roles/`.
 

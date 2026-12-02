@@ -135,7 +135,7 @@ describe("resolveSkills", () => {
       "p1",
       "p2",
     ]);
-    expect(result.warnings.filter((w) => /at most 6/u.test(w))).toHaveLength(2);
+    expect(result.warnings.filter((w) => w.includes("at most 6"))).toHaveLength(2);
     expect(names(input({ max: 2 }))).toHaveLength(4);
   });
 });

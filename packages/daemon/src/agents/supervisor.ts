@@ -19,6 +19,7 @@ import {
 } from "@kdsah-hq/shared";
 import type { HqHome } from "../home.js";
 import type { ProjectRegistry } from "../projects/registry.js";
+import type { SkillContext } from "../skills/context.js";
 import type { ProjectRuntime } from "../projects/runtime.js";
 import type { TerminalMirrors } from "../terminals/mirrors.js";
 import { provisionWorkspace } from "../workspace/plain.js";
@@ -117,6 +118,8 @@ export const createAgentSupervisor = (deps: {
   canStartAgents?: () => boolean;
   /** Terminal mirrors fed from every session this supervisor starts (ADR 0012). */
   mirrors?: TerminalMirrors;
+  /** Skill delivery (§1.10.1); absent: workspaces get the role file only (tests of other parts). */
+  skills?: SkillContext;
 }): AgentSupervisor => {
   const { home, registry, wiring, logger } = deps;
   const tokens = new Map<string, string>();
@@ -252,6 +255,8 @@ export const createAgentSupervisor = (deps: {
         adapter: runtime.adapterFor(agent),
         repoRoot: summary.repoRoot,
         projectName: summary.name,
+        logger,
+        ...(deps.skills === undefined ? {} : { skills: deps.skills }),
       });
       await runtime.sessionHost.kill(agentId);
       // Again right before the session starts: a passkey reset may have run while provisioning.

@@ -1,0 +1,94 @@
+import { createHash } from "node:crypto";
+import { lstatSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { SkillFiles } from "@kdsah-hq/core";
+import { HqError } from "@kdsah-hq/shared";
+
+/** Limits for a skill folder (ADR 0028 §4): a skill is instructions, not a code base. */
+export const MAX_SKILL_FILES = 200;
+export const MAX_SKILL_BYTES = 5 * 1024 * 1024;
+
+export interface SkillFile {
+  /** POSIX path relative to the skill folder. */
+  path: string;
+  bytes: Buffer;
+}
+
+const sha256 = (data: Buffer | string): string => createHash("sha256").update(data).digest("hex");
+
+/**
+ * Every file of a skill folder, sorted by path. Refuses symbolic links (a link could point anywhere on
+ * the machine), more than 200 files or more than 5 MB. `.git` is skipped.
+ */
+export const readSkillFolder = (dir: string): SkillFile[] => {
+  const files: SkillFile[] = [];
+  let total = 0;
+  const walk = (abs: string, rel: string): void => {
+    for (const entry of readdirSync(abs, { withFileTypes: true })) {
+      if (entry.name === ".git") continue;
+      const path = rel === "" ? entry.name : `${rel}/${entry.name}`;
+      const full = join(abs, entry.name);
+      const stat = lstatSync(full);
+      if (stat.isSymbolicLink()) {
+        throw new HqError("VALIDATION_FAILED", `The skill contains a symbolic link (${path})`, {
+          fix: "Skills are copied, never linked; remove the link from the skill.",
+        });
+      }
+      if (stat.isDirectory()) {
+        walk(full, path);
+        continue;
+      }
+      if (!stat.isFile()) continue;
+      total += stat.size;
+      if (files.length >= MAX_SKILL_FILES || total > MAX_SKILL_BYTES) {
+        throw new HqError(
+          "VALIDATION_FAILED",
+          `The skill is too large (at most ${String(MAX_SKILL_FILES)} files and 5 MB)`,
+        );
+      }
+      files.push({ path, bytes: readFileSync(full) });
+    }
+  };
+  walk(dir, "");
+  return files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+};
+
+/**
+ * The skill's content hash (ADR 0028 §4): SHA-256 over `<sha256 of the file>  <path>\n` lines sorted by
+ * POSIX path — the `sha256sum` manifest — so it is the same on every OS.
+ */
+export const hashSkillFiles = (files: readonly SkillFile[]): string =>
+  sha256(
+    [...files]
+      .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
+      .map((f) => `${sha256(f.bytes)}  ${f.path}\n`)
+      .join(""),
+  );
+
+const SCRIPT_EXTENSIONS =
+  /\.(?:sh|bash|zsh|fish|py|pyw|js|mjs|cjs|ts|mts|cts|ps1|psm1|bat|cmd|rb|pl|php)$/iu;
+
+/** Files that can run (listed to the user before install): `scripts/`, script extensions, `#!`. */
+export const listScripts = (files: readonly SkillFile[]): string[] =>
+  files
+    .filter(
+      (f) =>
+        f.path.startsWith("scripts/") ||
+        f.path.includes("/scripts/") ||
+        SCRIPT_EXTENSIONS.test(f.path) ||
+        f.bytes.subarray(0, 2).toString("latin1") === "#!",
+    )
+    .map((f) => f.path);
+
+/** Text files as text, others as their hash (for an update's diff). */
+export const toSkillFiles = (files: readonly SkillFile[]): SkillFiles => {
+  const out: Record<string, string | { sha256: string }> = {};
+  for (const f of files) {
+    const text = f.bytes.includes(0)
+      ? undefined
+      : new TextDecoder("utf-8", { fatal: false }).decode(f.bytes);
+    out[f.path] =
+      text === undefined || text.includes("\uFFFD") ? { sha256: sha256(f.bytes) } : text;
+  }
+  return out;
+};
