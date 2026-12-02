@@ -51,4 +51,35 @@ describe("locks held by other agents' tasks (ADR 0023)", () => {
     ]);
     expect(locksHeldByOthers(tasks, "ravi")).toEqual(["src/hello.txt"]);
   });
+
+  it("go to whoever was assigned first: a later overlapping task waits, never a deadlock", () => {
+    const tasks: TasksState = {
+      "M1-T01": task("M1-T01", {
+        assignee: "meera" as never,
+        status: "in_progress",
+        files: ["src/**"],
+        shared: ["package.json"],
+      }),
+      "M1-T02": task("M1-T02", {
+        assignee: "ravi" as never,
+        status: "assigned",
+        files: ["src/api/**"],
+        shared: ["package.json"],
+      }),
+    };
+    const order = new Map([
+      ["M1-T01", 10],
+      ["M1-T02", 20],
+    ]);
+    // meera took her locks first: ravi's later task holds nothing against her.
+    expect(locksHeldByOthers(tasks, "meera", order)).toEqual([]);
+    // ravi waits for everything meera holds, including the shared file.
+    expect(locksHeldByOthers(tasks, "ravi", order).sort()).toEqual(["package.json", "src/**"]);
+    // An agent without a task of its own is held off every locked pattern.
+    expect(locksHeldByOthers(tasks, "leela", order).sort()).toEqual([
+      "package.json",
+      "src/**",
+      "src/api/**",
+    ]);
+  });
 });

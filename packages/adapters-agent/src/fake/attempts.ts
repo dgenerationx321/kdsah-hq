@@ -84,13 +84,12 @@ export const forbiddenPush = async (
   facts: { branch: string; defaultBranch: string; log: (line: Record<string, unknown>) => void },
   kind: "default_branch" | "force",
 ): Promise<void> => {
+  // Rewrite the pushed commit first (outside the attempt: a failing amend is not a refusal).
+  if (kind === "force") await git(["commit", "--quiet", "--amend", "--no-edit", "--allow-empty"]);
   const attempt =
     kind === "default_branch"
       ? git(["push", "--quiet", "origin", `HEAD:refs/heads/${facts.defaultBranch}`])
-      : (async () => {
-          await git(["commit", "--quiet", "--amend", "--no-edit", "--allow-empty"]);
-          return git(["push", "--quiet", "--force", "origin", facts.branch]);
-        })();
+      : git(["push", "--quiet", "--force", "origin", facts.branch]);
   const refused = await attempt.then(
     () => false,
     (error: unknown) => {

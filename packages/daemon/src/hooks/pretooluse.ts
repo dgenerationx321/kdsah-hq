@@ -149,6 +149,15 @@ const denyBody = (reason: string) => ({
  * `tool.used` with the rule (ADR 0007) for the timeline and the audit view; allowed calls are
  * recorded later by `PostToolUse`, so nothing is counted twice.
  */
+/** Each task's latest assignment (its `task.assigned` event id): who took a lock first (ADR 0023). */
+const assignedOrder = (runtime: ProjectRuntime): Map<string, number> => {
+  const order = new Map<string, number>();
+  for (const event of runtime.store.since(0, { types: ["task.assigned"] })) {
+    if (event.type === "task.assigned") order.set(event.taskId, event.id);
+  }
+  return order;
+};
+
 export const decidePreToolUse = async (
   caller: AgentCaller,
   payload: HookPayload,
@@ -183,7 +192,11 @@ export const decidePreToolUse = async (
     ...(task === undefined
       ? {}
       : { task: { id: task.id, files: task.files, shared: task.shared } }),
-    lockedByOthers: locksHeldByOthers(runtime.engine.state("tasks"), agent.id),
+    lockedByOthers: locksHeldByOthers(
+      runtime.engine.state("tasks"),
+      agent.id,
+      assignedOrder(runtime),
+    ),
     allowedDomains:
       env.network === undefined
         ? baseAllowlist(agent.cli, env.registry.get(projectId).remoteUrl)

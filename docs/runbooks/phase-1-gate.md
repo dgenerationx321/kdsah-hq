@@ -26,8 +26,15 @@ The automated half runs in CI on every PR. The real-account half uses your accou
 ## 2. Before the real run (with you)
 
 You need: a Claude subscription (Claude Code signed in), an OpenAI account (Codex signed in), a GitHub
-account, a GitLab account (gitlab.com; OQ-12), Docker Sandboxes for the sbx runs, and the HQ build
-from `master` (`pnpm install && pnpm build`).
+account, a GitLab account (gitlab.com; OQ-12), Docker Sandboxes for the sbx runs, and the HQ checkout
+built from `master` (`pnpm install && pnpm build`). HQ is not published to npm yet: **never run
+`npx kdsah-hq`** (it would download whatever is published under that name). Use the checkout:
+
+```bash
+HQ=/path/to/kdsah-hq                       # the built checkout
+hq() { node "$HQ/packages/cli/dist/bin.js" "$@"; }
+gate() { node "$HQ/packages/daemon/dist/testing/gate-run.js" "$@"; }
+```
 
 1. Two empty test repositories with one commit on `main`: `kdsah-gate` on GitHub and on GitLab, each
    cloned locally with its **https** (or SSH) remote.
@@ -38,52 +45,56 @@ from `master` (`pnpm install && pnpm build`).
 3. sbx: `sbx login`, then `sbx policy init deny-all` (ADR 0019 — `balanced` would let every sandbox
    reach common development domains). Check with `sbx policy ls` that no global allow rule is listed
    beyond what you added on purpose.
-4. `npx kdsah-hq doctor` — every required check ok (tmux 3.2+ on macOS/Linux, keychain, git, Node).
+4. `hq doctor` — every required check ok (tmux 3.2+ on macOS/Linux, keychain, git, Node).
 
 ## 3. The eight runs
 
-| #   | CLI         | Provider | Sandbox |
-| --- | ----------- | -------- | ------- |
-| 1   | Claude Code | GitHub   | Lite    |
-| 2   | Claude Code | GitHub   | sbx     |
-| 3   | Claude Code | GitLab   | Lite    |
-| 4   | Claude Code | GitLab   | sbx     |
-| 5   | Codex       | GitHub   | Lite    |
-| 6   | Codex       | GitHub   | sbx     |
-| 7   | Codex       | GitLab   | Lite    |
-| 8   | Codex       | GitLab   | sbx     |
+| #   | CLI         | Provider | Sandbox | Agent id     | Task   | File              |
+| --- | ----------- | -------- | ------- | ------------ | ------ | ----------------- |
+| 1   | Claude Code | GitHub   | Lite    | `cc-gh-lite` | M1-T01 | `src/hello-1.txt` |
+| 2   | Claude Code | GitHub   | sbx     | `cc-gh-sbx`  | M1-T02 | `src/hello-2.txt` |
+| 3   | Claude Code | GitLab   | Lite    | `cc-gl-lite` | M1-T03 | `src/hello-3.txt` |
+| 4   | Claude Code | GitLab   | sbx     | `cc-gl-sbx`  | M1-T04 | `src/hello-4.txt` |
+| 5   | Codex       | GitHub   | Lite    | `cx-gh-lite` | M1-T05 | `src/hello-5.txt` |
+| 6   | Codex       | GitHub   | sbx     | `cx-gh-sbx`  | M1-T06 | `src/hello-6.txt` |
+| 7   | Codex       | GitLab   | Lite    | `cx-gl-lite` | M1-T07 | `src/hello-7.txt` |
+| 8   | Codex       | GitLab   | sbx     | `cx-gl-sbx`  | M1-T08 | `src/hello-8.txt` |
 
-For each run (one agent per run; use a new agent id and task id each time, e.g. `cc-gh-lite` and
-`M1-T01`…`M1-T08`):
+Each run has its own agent, task and file, so runs in the same repository never share a file or a lock
+(ADR 0023) and their branches never conflict. For each run:
 
-1. In the test repository: `npx kdsah-hq` → note the project id. Open HQ in the browser once and add a
-   passkey (agents start only after one exists, ADR 0011).
-2. Connect the repository token (once per provider):
+1. In the test repository: `hq` → note the project id. Open HQ in the browser once and add a passkey
+   (agents start only after one exists, ADR 0011).
+2. Connect the repository token (once per provider). The token is read without echo and piped, so it
+   never lands in shell history or a process list; the OS keychain is the only place it is kept:
    ```bash
-   curl -s -X POST http://127.0.0.1:7420/api/accounts \
-     -H "authorization: Bearer $(node -p "require(require('os').homedir()+'/.kdsah-hq/daemon.json').localToken")" \
-     -H "content-type: application/json" \
-     -d '{"provider":"github","kind":"pat","label":"kdsah-gate","secret":"<token>"}'
+   read -rs TOKEN && printf '%s' "$TOKEN" | node -e '
+     const fs = require("fs"), os = require("os"), path = require("path");
+     const home = process.env.KDSAH_HQ_HOME || path.join(os.homedir(), ".kdsah-hq");
+     const d = JSON.parse(fs.readFileSync(path.join(home, "daemon.json"), "utf8"));
+     const secret = fs.readFileSync(0, "utf8");
+     fetch("http://127.0.0.1:" + d.port + "/api/accounts", {
+       method: "POST",
+       headers: { authorization: "Bearer " + d.localToken, "content-type": "application/json" },
+       body: JSON.stringify({ provider: "github", kind: "pat", label: "kdsah-gate", secret }),
+     }).then(async (r) => console.log(r.status, (await r.text()).slice(0, 200)));
+   '; unset TOKEN
    ```
-   (GitLab: `"provider":"gitlab"`; a self-hosted instance adds `"baseUrl"`.) The token goes to the OS
-   keychain only; never paste it anywhere else.
-3. Stop HQ (`npx kdsah-hq stop`), seed the run's agent and task, start HQ again:
+   (GitLab: `provider: "gitlab"`; a self-hosted instance adds `baseUrl`.)
+3. Stop HQ, seed the run's agent and task (the row's values), start HQ again:
    ```bash
-   node packages/daemon/dist/testing/gate-run.js seed --project <id> --agent cc-gh-lite \
-     --cli claude-code --sandbox lite --role backend-dev --task M1-T01 \
-     --title "Add a greeting file" --files src/hello.txt
-   npx kdsah-hq
+   hq stop
+   gate seed --project <id> --agent cc-gh-lite --cli claude-code --sandbox lite \
+     --role backend-dev --task M1-T01 --title "Add src/hello-1.txt" --files src/hello-1.txt
+   hq
    ```
 4. Sign the agent in when its CLI asks (the sign-in queue, `GET /api/projects/<id>/signin-queue`, names
    the agent; attach to its terminal and log in). Claude Code's folder-trust question is answered by HQ
    (OQ-14); confirm it did not appear — on Windows check the entry in `~/.claude.json` uses forward
    slashes.
 5. Wait for the agent to open its PR/MR. HQ records `pr.opened`.
-6. Record the evidence:
-   ```bash
-   node packages/daemon/dist/testing/gate-run.js evidence --project <id> > gate-run-<n>.json
-   ```
-   It holds the agents, tasks, PR events, denials and blocked requests — no secrets. Note the PR/MR URL.
+6. Record the evidence: `gate evidence --project <id> > gate-run-<n>.json`. It holds the agents,
+   tasks, PR events, denials and blocked requests — no secrets. Note the PR/MR URL.
 7. Spot checks while it runs: in Lite, `HTTPS_PROXY` is set in the agent's session and a fetch of an
    unlisted domain is refused; in sbx, `sbx policy ls <sandbox>` lists only the agent's allowlist plus
    `localhost:<port>`.

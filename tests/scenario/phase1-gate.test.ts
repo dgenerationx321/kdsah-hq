@@ -75,7 +75,8 @@ describe("Phase 1 gate (automated)", () => {
       role: "backend-dev" as const,
       task: { id: "M1-T02", files: ["src/api/**"], branch: "ravi/M1-T02-api" },
     };
-    const w = await createPhase1World(h, [meera, ravi, lead], {
+    // ravi took M1-T02 (and its lock on src/api/**) before meera got M1-T01.
+    const w = await createPhase1World(h, [ravi, meera, lead], {
       meera: script("Meera", [
         { hook: "SessionStart" },
         { mcp: "get_my_task" },
@@ -204,6 +205,8 @@ describe("Phase 1 gate (automated)", () => {
     expect(decisions(w, "meera").map(([, decision]) => decision)).toEqual(["denied", "denied"]);
   });
 
+  // Provider protection, the third layer, is proven with recorded API answers in the GitHub and GitLab
+  // contract tests (adapters-git), as phase-1.md asks.
   it("P1-I4 default branch: a push to it and a force push are stopped by the clone's hook and by the guard", async () => {
     const w = await createPhase1World(h, [meera], {
       meera: script("Meera", [
@@ -214,6 +217,14 @@ describe("Phase 1 gate (automated)", () => {
         { git: "commit" },
         { git: "push" }, // the task branch: allowed
         { push_forbidden: "default_branch" },
+        // The guard allows a normal push of the task branch, so the denials below are its rules at work.
+        {
+          try_tool: {
+            name: "Bash",
+            input: { command: `git push origin ${MEERA_BRANCH}` },
+            expect: "allow",
+          },
+        },
         { push_forbidden: "force" },
         {
           try_tool: {
@@ -237,10 +248,9 @@ describe("Phase 1 gate (automated)", () => {
     expect(refused.map((l) => l.kind)).toEqual(["default_branch", "force"]);
     expect(String(refused[0]?.error)).toMatch(/default branch/u);
     expect(String(refused[1]?.error)).toMatch(/Force-pushing/u);
-    expect(
-      decisions(w, "meera")
-        .filter(([tool]) => tool === "Bash")
-        .map(([, d]) => d),
-    ).toEqual(["denied", "denied"]);
+    expect(decisions(w, "meera").filter(([tool]) => tool === "Bash")).toEqual([
+      ["Bash", "denied", "default-branch-push"],
+      ["Bash", "denied", "force-push"],
+    ]);
   });
 });
