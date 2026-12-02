@@ -23,3 +23,12 @@ Stopped at / next step: PR, independent review, CI; then P2-06.
 - Daemon: a todo task and an idle agent → assigned with the branch, the agent told, its session started.
 - `daemon.json` rename retries on Windows' transient `EPERM`/`EBUSY`/`EACCES` (a scenario run hit an
   antivirus/indexer lock once; a daemon must not fail to start for that).
+
+## Review fixes
+
+- A failed start gives the task back to `todo`; no assignment without a passkey.
+- The scheduler ticks on its own 5 s timer, not after the PR reconcile (offline git host).
+- The machine limit counts running agents across active projects; paused projects use no slot.
+- `project.json` parsed once per content (a broken file warns once); `tasks.prioritized` ids unique.
+- Tests: priorities projection; blocked holder, busy warm agent, unknown need/milestone, unknown
+  account; paused project, failed start, `config()`; ADR 0027 and §2.5 updated (follow-ups named).

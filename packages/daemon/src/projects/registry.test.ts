@@ -99,6 +99,28 @@ describe("POST /api/projects", () => {
     expect(JSON.stringify(events)).not.toContain("tok@");
   });
 
+  it("config() follows project.json's content; a broken file reads as defaults", async () => {
+    const daemon = await h.daemon(h.home());
+    const repo = await h.repo("cfg");
+    const { project } = (await (
+      await h.api(daemon, "/api/projects", { body: { path: repo } })
+    ).json()) as RegisterProjectResult;
+    const path = join(repo, ".kdsah-hq", "project.json");
+    const good = readFileSync(path, "utf8");
+    expect(daemon.registry.config(project.id)?.limits.maxParallel).toBe(3);
+    const config = readConfig(repo);
+    writeFileSync(
+      path,
+      JSON.stringify({ ...config, limits: { ...config.limits, maxParallel: 5 } }),
+    );
+    expect(daemon.registry.config(project.id)?.limits.maxParallel).toBe(5);
+    writeFileSync(path, "{ not json");
+    expect(daemon.registry.config(project.id)).toBeUndefined();
+    expect(daemon.registry.config(project.id)).toBeUndefined();
+    writeFileSync(path, good);
+    expect(daemon.registry.config(project.id)?.limits.maxParallel).toBe(3);
+  });
+
   it("returns the same project when the same folder registers again", async () => {
     const daemon = await h.daemon(h.home());
     const repo = await h.repo("app");

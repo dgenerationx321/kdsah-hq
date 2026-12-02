@@ -89,7 +89,11 @@ export const PlanTaskRemoved = defineEvent("plan.task.removed", {
  * does the assigning; tasks not listed keep their natural order after the listed ones.
  */
 export const TasksPrioritized = defineEvent("tasks.prioritized", {
-  taskIds: z.array(TaskIdSchema).min(1).max(200),
+  taskIds: z
+    .array(TaskIdSchema)
+    .min(1)
+    .max(200)
+    .refine((ids) => new Set(ids).size === ids.length, { error: "lists a task more than once" }),
 });
 
 export const planEvents = [

@@ -161,6 +161,38 @@ describe("scheduler tick (§2.5)", () => {
   });
 });
 
+describe("scheduler tick edge cases (review of P2-05)", () => {
+  it("a blocked task still holds its paths", () => {
+    const tasks = [
+      task("M1-T01", { status: "blocked", assignee: "asha", files: ["src/a.ts"] }),
+      task("M1-T02", { files: ["src/a.ts"] }),
+    ];
+    expect(pairs(input(tasks, [agent("ravi")]))).toEqual([]);
+  });
+
+  it("falls back to another agent when the warm one is busy", () => {
+    const tasks = [
+      task("M1-T01", { status: "done", assignee: "kiran" }),
+      task("M1-T05", { status: "in_progress", assignee: "kiran" }),
+      task("M1-T02", { needs: ["M1-T01"] }),
+    ];
+    expect(pairs(input(tasks, [agent("kiran"), agent("ravi")]))).toEqual(["M1-T02→ravi"]);
+  });
+
+  it("never treats an unknown need as done; an unknown milestone sorts last", () => {
+    expect(pairs(input([task("M1-T01", { needs: ["M9-T01"] })], [agent("ravi")]))).toEqual([]);
+    const tasks = [task("M7-T01", { milestoneId: "M7" }), task("M2-T01")];
+    const one = { limits: { machineFree: 10, projectMaxParallel: 1 } };
+    expect(pairs(input(tasks, [agent("ravi")], one))).toEqual(["M2-T01→ravi"]);
+  });
+
+  it("an account with no known limit does not stop its agents", () => {
+    const team = [agent("a1", { accountId: "acct_9" })];
+    const limits = { machineFree: 9, projectMaxParallel: 3, accountFree: { acct_1: 0 } };
+    expect(pairs(input([task("M1-T01")], team, { limits }))).toEqual(["M1-T01→a1"]);
+  });
+});
+
 describe("branch names (§1.11)", () => {
   it("are <agent>/<task-id>-<slug>, valid for the task.assigned schema", () => {
     expect(branchSlug("Add Cart Page — with qty!")).toBe("add-cart-page-with-qty");

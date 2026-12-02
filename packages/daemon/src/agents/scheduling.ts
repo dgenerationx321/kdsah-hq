@@ -1,16 +1,17 @@
 import { availableParallelism, totalmem } from "node:os";
-import { tick, type Assignment } from "@kdsah-hq/core";
-import type { HqEvent, TaskStatus } from "@kdsah-hq/shared";
+import { tick, WORKING, type Assignment } from "@kdsah-hq/core";
+import type { AgentStatus, HqEvent } from "@kdsah-hq/shared";
 import { newOpaqueId } from "../crypto.js";
 import type { ProjectRegistry } from "../projects/registry.js";
 import { suggestedMaxAgents } from "../setup/checks.js";
 
-/** Task states whose agent is working (they use a machine slot, §2.5). */
-const WORKING: ReadonlySet<TaskStatus> = new Set<TaskStatus>([
-  "assigned",
-  "in_progress",
-  "checks",
-  "gates",
+/** Agent states that run a session doing work (the lead and gate agents count too, §1.4). */
+const RUNNING: ReadonlySet<AgentStatus> = new Set<AgentStatus>([
+  "provisioning",
+  "signing_in",
+  "working",
+  "needs_input",
+  "stuck",
 ]);
 
 /** The machine's agent limit (§1.17 suggestion: CPUs and RAM) when the wiring sets none. */
@@ -35,16 +36,24 @@ export const scheduleProject = (
 ): Scheduled => {
   const { registry } = deps;
   const project = registry.runtime(projectId);
-  const workingEverywhere = deps
+  // The machine limit counts concurrent agents across projects (§1.4): every agent running a session
+  // for work, plus every agent holding a working task. A paused project has stopped its sandboxes and
+  // uses no slot.
+  const runningEverywhere = deps
     .projects()
-    .reduce(
-      (sum, id) =>
-        sum +
-        Object.values(registry.runtime(id).engine.state("tasks")).filter((t) =>
-          WORKING.has(t.status),
-        ).length,
-      0,
-    );
+    .filter((id) => registry.get(id).status === "active")
+    .reduce((sum, id) => {
+      const engine = registry.runtime(id).engine;
+      const running = new Set(
+        Object.values(engine.state("agents"))
+          .filter((a) => RUNNING.has(a.status))
+          .map((a) => a.id as string),
+      );
+      for (const t of Object.values(engine.state("tasks"))) {
+        if (WORKING.has(t.status) && t.assignee !== undefined) running.add(t.assignee);
+      }
+      return sum + running.size;
+    }, 0);
   const tasks = project.engine.state("tasks");
   const assignments = tick({
     paused: registry.get(projectId).status !== "active",
@@ -53,7 +62,7 @@ export const scheduleProject = (
     milestones: project.engine.state("milestones"),
     priorities: project.engine.state("priorities"),
     limits: {
-      machineFree: deps.machineMax - workingEverywhere,
+      machineFree: deps.machineMax - runningEverywhere,
       projectMaxParallel: registry.config(projectId)?.limits.maxParallel ?? 3,
     },
   });

@@ -25,18 +25,30 @@ learns about its task.
    time — waiting for a merge still counts), account not full; the agent that did one of the task's
    needs first, else the earliest hired. Within one tick each assignment holds its paths and its agent at
    once. Branch: `<agent>/<task-id>-<slug>` (§1.11, title slug of at most 40 characters).
-3. **Daemon**: the supervisor runs the tick in each project's queue after every PR reconcile (every poll,
-   default 2 s, real wiring 10 s — inside §2.5's "every 5 s"); it records `task.assigned` and a message
-   from HQ to the agent; an agent whose session runs gets the wake nudge (§1.6), one without a session is
-   started with its task as the prompt. The machine's agent limit is the wiring's `machineMax`, else the
-   §1.17 suggestion from CPUs and RAM; the project limit is `project.json` `limits.maxParallel`, read on
-   each pass (`ProjectRegistry.config`).
+3. **Daemon**: the supervisor ticks every 5 s (§2.5; `scheduleMs`) in each project's queue, on its own
+   timer — the tick is local, so an offline or slow git host never stops assignment; a project still
+   recovering waits for its recovery. Nothing is assigned while agents may not start (no passkey, ADR
+   0011). It records `task.assigned` and a message from HQ to the agent; an agent whose session runs
+   gets the wake nudge (§1.6), one without a session is started with its task as the prompt. If that start
+   fails, the task goes back to `todo` (branch kept, as recovery does) and the agent is offline, so the
+   next tick may choose another agent.
+4. **Limits**: the machine limit (§1.4 "maximum concurrent agents across all projects") is the wiring's
+   `machineMax`, else the §1.17 suggestion from CPUs and RAM. It counts, across active projects, every
+   agent running a session for work (`provisioning`, `signing_in`, `working`, `needs_input`,
+   `stuck` — the lead and gate agents too) plus every agent holding a working task; a paused project
+   uses no slot. Idle agents are not counted. Projects are scheduled in the registry's order (project
+   priority, then age), so a higher-priority project gets free machine slots first. The project limit is
+   `project.json` `limits.maxParallel`, read on each tick (`ProjectRegistry.config`, parsed once per
+   file content; a broken file warns once and reads as the defaults).
 
 ## Consequences
 
 - Locks are not separate rows: a task's paths are held while it is in a holding state, the same rule the
   guard uses, so the scheduler and the guard can never disagree. The §1.5 `locks` table stays unused.
-- Account limits per account plug into `limits.accountFree` once accounts carry agent limits.
+- Not wired yet, each carried by a later task: per-account limits (`limits.accountFree`) with the
+  hiring pipeline and accounts (P2-09); emergency stop (P2-13) and budget pause (P2-15) set the tick's
+  `paused` input; the user's own machine limit comes with the Settings screen (Phase 3) — until then the
+  CPU/RAM suggestion applies.
 
 ## Spec sections changed
 

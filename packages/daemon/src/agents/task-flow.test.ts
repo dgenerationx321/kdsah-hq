@@ -96,6 +96,7 @@ const wiringFor = (
   wrapHost: (host: Host) => Host = (host) => host,
 ): AgentWiring => ({
   pollMs: 150,
+  scheduleMs: 150,
   forProject: (projectId, tokens) => ({
     adapterFor: () =>
       createFakeAgentAdapter({
@@ -116,7 +117,9 @@ const wiringFor = (
 });
 
 /** A daemon with agent wiring, a bare remote, a registered project and task M1-T01 assigned to meera. */
-const setup = async (options: { wrapHost?: (host: Host) => Host; scheduled?: boolean } = {}) => {
+const setup = async (
+  options: { wrapHost?: (host: Host) => Host; scheduled?: boolean; paused?: boolean } = {},
+) => {
   const home = h.home();
   const port = await freePort();
   const base = join(home.root, "..", `flow-${String(Date.now())}`);
@@ -130,6 +133,7 @@ const setup = async (options: { wrapHost?: (host: Host) => Host; scheduled?: boo
   // The user adds a passkey before any agent exists (ADR 0011).
   const passkey = await addPasskey(h, daemon);
   const runtime = daemon.registry.runtime(project.id);
+  if (options.paused === true) daemon.registry.pause(project.id);
   runtime.store.appendMany(
     options.scheduled === true
       ? // An idle agent and a todo task: the scheduler assigns it (P2-05).
@@ -241,6 +245,32 @@ describe("scheduler (P2-05)", () => {
     );
     expect(told?.body).toMatch(/Task M1-T01 is yours/u);
     await until(() => s.sessions.isAlive("meera"), "the assigned agent to start");
+  });
+
+  it("assigns nothing while the project is paused", async () => {
+    const s = await setup({ scheduled: true, paused: true });
+    await new Promise((r) => setTimeout(r, 1_000));
+    expect(task(s.daemon, s.projectId)?.status).toBe("todo");
+  });
+
+  it("gives the task back when its agent cannot start", async () => {
+    const s = await setup({
+      scheduled: true,
+      wrapHost: (host) => ({
+        ...host,
+        start: () => Promise.reject(new Error("no terminal")),
+      }),
+    });
+    await until(
+      () =>
+        [...s.runtime.store.since(0)].some(
+          (e) => e.type === "task.status" && e.to === "todo" && e.from === "assigned",
+        ),
+      "the task to go back to the queue",
+    );
+    expect(task(s.daemon, s.projectId)?.status).toBe("todo");
+    // Its agent went offline (revoked), so it is not picked again in a loop.
+    expect(s.runtime.engine.state("agents").meera?.status).toBe("offline");
   });
 });
 

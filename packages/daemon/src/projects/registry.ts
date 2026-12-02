@@ -80,6 +80,8 @@ export const createProjectRegistry = (deps: {
   const { home, globalDb, clock, logger } = deps;
   const db = globalDb.db;
   const runtimes = new Map<string, ProjectRuntime>();
+  /** `project.json` per project as last read: its text and what it parsed to (undefined: none/invalid). */
+  const configs = new Map<string, { text: string | undefined; value: ProjectJson | undefined }>();
 
   const row = (id: string): ProjectRow | undefined =>
     db.select().from(projects).where(eq(projects.id, id)).get();
@@ -252,15 +254,29 @@ export const createProjectRegistry = (deps: {
         .map(summary),
     get: (id) => summary(requireRow(id)),
     config: (id) => {
+      // Read on every scheduler tick: parsed once per file content, and a broken file warns once
+      // (not on every tick) until it changes.
+      const path = join(requireRow(id).repoRoot, PROJECT_JSON_PATH);
+      let text: string | undefined;
       try {
-        return readProjectJson(requireRow(id).repoRoot);
+        text = readFileSync(path, "utf8");
+      } catch {
+        text = undefined;
+      }
+      const hit = configs.get(id);
+      if (hit !== undefined && hit.text === text) return hit.value;
+      let value: ProjectJson | undefined;
+      try {
+        value = text === undefined ? undefined : parseProjectJson(text);
       } catch (error) {
         deps.logger.warn(
           { err: error, projectId: id },
-          "project.json is not valid; using defaults",
+          "project.json is not valid; using defaults until it is fixed",
         );
-        return undefined;
+        value = undefined;
       }
+      configs.set(id, { text, value });
+      return value;
     },
     runtime,
 

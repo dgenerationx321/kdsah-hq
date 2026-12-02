@@ -23,7 +23,7 @@ const HOLDING: ReadonlySet<TaskStatus> = new Set<TaskStatus>([
 ]);
 
 /** Task states an agent is actively working in (they use a parallel slot). */
-const WORKING: ReadonlySet<TaskStatus> = new Set<TaskStatus>([
+export const WORKING: ReadonlySet<TaskStatus> = new Set<TaskStatus>([
   "assigned",
   "in_progress",
   "checks",

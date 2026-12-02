@@ -21,16 +21,20 @@ export const readDaemonFile = (path: string): DaemonJson | undefined => {
 const TRANSIENT = new Set(["EPERM", "EBUSY", "EACCES"]);
 const RENAME_TRIES = 8;
 
-/** Sleeps synchronously: `daemon.json` is written during start-up and shutdown, outside the event loop. */
+/** Sleeps synchronously: `daemon.json` is written once, during start-up, by synchronous code. */
 const pause = (ms: number): void => {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 };
 
-/** `rename`, retried with a short back-off (about 0.7 s in all) while Windows reports the target busy. */
+/**
+ * `rename`, retried with a short back-off (about 0.7 s in all) while Windows reports the target busy.
+ * Elsewhere these codes are real permission errors and are thrown at once.
+ */
 export const renameRetrying = (
   from: string,
   to: string,
   rename: (from: string, to: string) => void = renameSync,
+  windows: boolean = process.platform === "win32",
 ): void => {
   for (let attempt = 1; ; attempt += 1) {
     try {
@@ -38,7 +42,7 @@ export const renameRetrying = (
       return;
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code ?? "";
-      if (!TRANSIENT.has(code) || attempt >= RENAME_TRIES) throw error;
+      if (!windows || !TRANSIENT.has(code) || attempt >= RENAME_TRIES) throw error;
       pause(25 * attempt);
     }
   }
