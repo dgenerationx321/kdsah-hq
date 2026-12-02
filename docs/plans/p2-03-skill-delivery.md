@@ -48,3 +48,5 @@ Stopped at / next step: PR, independent review, CI.
 - Tests for each, including a hostile record, committed links, autocrlf and concurrent starts.
 - Second review: tree names unsafe on Windows (backslash, colon, devices, trailing dot) refused and
   every write confined to its folder; tracked folders compared case-insensitively.
+- Third review: files that collide by case or Unicode normalization refused; HQ's own folders compared
+  by exact name (Linux keeps `React` and `react` apart).

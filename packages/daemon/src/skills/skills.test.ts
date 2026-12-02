@@ -18,7 +18,7 @@ import { loadShippedRegistry } from "@kdsah-hq/skills";
 import { cachedSkillDir, createSkillCache } from "./cache.js";
 import { createSkillContext, type Deliverable } from "./context.js";
 import { deliverSkills, manifestPaths } from "./deliver.js";
-import { hashSkillFiles, listScripts, readSkillFolder } from "./folder.js";
+import { assertNoCollisions, hashSkillFiles, listScripts, readSkillFolder } from "./folder.js";
 import { installSkill, previewSkill, trustOf } from "./install.js";
 import { readStackManifest } from "./manifest.js";
 import {
@@ -360,6 +360,23 @@ describe("third-party skills: cache, verify, install (§1.10 skill safety)", () 
     expect(existsSync(join(cacheDir, "escaped.txt"))).toBe(false);
   });
 
+  it("refuses files that are one on Windows and macOS (case, Unicode normalization)", async () => {
+    const { repo } = await sourceRepo({ "README.md": "vendor" });
+    const cache = createSkillCache({ cacheDir: temp(), gitUrl: () => repo });
+    await expect(
+      cache.fetch({ source: "a/b", skill: "evil", ref: commitOddName(repo, "skill.md") }),
+    ).rejects.toThrow(/one on Windows and macOS/u);
+    expect(() => {
+      assertNoCollisions(["docs/café.md", "docs/café.md"]);
+    }).toThrow(/one on Windows and macOS/u);
+    expect(() => {
+      assertNoCollisions(["Docs/a.md", "docs/b.md"]);
+    }).toThrow(/one on Windows and macOS/u);
+    expect(() => {
+      assertNoCollisions(["docs/a.md", "docs/b.md", "..notes"]);
+    }).not.toThrow();
+  });
+
   it("previews tier, scripts and an update's diff, then writes the lock", async () => {
     const { repo, sha } = await sourceRepo({ "skills/pdf-tools/SKILL.md": skillMd("pdf-tools") });
     const project = temp();
@@ -502,6 +519,18 @@ describe("delivery into a workspace (§1.10.1, ADR 0028 §7)", () => {
     expect(result.paths).toEqual([]);
     expect(result.warnings.join(" ")).toMatch(/is a link or a file/u);
     expect(existsSync(join(outside, "skills"))).toBe(false);
+  });
+
+  it("replaces only folders it wrote under that exact name", async () => {
+    const { ws, manifest } = await workspace();
+    const deliver = (skills: Deliverable[]) =>
+      deliverSkills({ workspace: ws, skillsDir: ".claude/skills", manifestPath: manifest, skills });
+    await deliver([skill("Upper")]);
+    const result = await deliver([skill("upper")]);
+    // Its old folder is removed and the record names only the new one (exact names, as on Linux).
+    expect(manifestPaths(manifest)).toEqual(result.paths);
+    expect(result.paths).toEqual([".claude/skills/upper/"]);
+    expect(readFileSync(join(ws, ".claude/skills/upper/SKILL.md"), "utf8")).toContain("upper");
   });
 
   it("treats a tracked folder as the repository's whatever its case", async () => {

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { SkillFiles } from "@kdsah-hq/core";
 import { HqError } from "@kdsah-hq/shared";
 
@@ -53,6 +53,7 @@ export const readSkillFolder = (dir: string): SkillFile[] => {
     }
   };
   walk(dir, "");
+  assertNoCollisions(files.map((f) => f.path));
   return files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 };
 
@@ -126,9 +127,33 @@ export const writeSkillFile = (base: string, file: SkillFile): void => {
   }
   const target = resolve(base, ...file.path.split("/"));
   const rel = relative(resolve(base), target);
-  if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) {
+  if (rel === "" || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
     throw new HqError("VALIDATION_FAILED", `The skill file ${file.path} would leave its folder`);
   }
   mkdirSync(dirname(target), { recursive: true });
   writeFileSync(target, file.bytes);
+};
+
+/**
+ * Refuses two paths that are one file on Windows or macOS (case, Unicode normalization) — the agent
+ * would read whichever was written last, not what the user reviewed. Every prefix is compared, so a
+ * file and a folder differing only in case are caught too.
+ */
+export const assertNoCollisions = (paths: readonly string[]): void => {
+  const seen = new Map<string, string>();
+  for (const path of paths) {
+    const parts = path.split("/");
+    for (let i = 1; i <= parts.length; i += 1) {
+      const prefix = parts.slice(0, i).join("/");
+      const key = prefix.normalize("NFC").toLowerCase();
+      const other = seen.get(key);
+      if (other !== undefined && other !== prefix) {
+        throw new HqError(
+          "VALIDATION_FAILED",
+          `The skill has two files that are one on Windows and macOS (${other} and ${prefix})`,
+        );
+      }
+      seen.set(key, prefix);
+    }
+  }
 };

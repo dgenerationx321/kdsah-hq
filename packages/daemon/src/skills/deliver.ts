@@ -116,9 +116,7 @@ export const deliverSkills = async (input: {
   if (previous !== undefined && confined(workspace, previous.skillsDir)) {
     const tracked = await trackedNames(workspace, previous.skillsDir);
     for (const name of previous.names) {
-      const keep =
-        previous.skillsDir === skillsDir &&
-        wanted.some((s) => s.name.toLowerCase() === name.toLowerCase());
+      const keep = previous.skillsDir === skillsDir && wanted.some((s) => s.name === name);
       if (!keep && !tracked.has(name.toLowerCase())) {
         rmSync(join(workspace, previous.skillsDir, name), { recursive: true, force: true });
       }
@@ -136,9 +134,8 @@ export const deliverSkills = async (input: {
   }
 
   const tracked = await trackedNames(workspace, skillsDir);
-  const ours = new Set(
-    (previous?.skillsDir === skillsDir ? previous.names : []).map((n) => n.toLowerCase()),
-  );
+  // Exact names: on Linux `React` and `react` are two folders, and only HQ's own may be replaced.
+  const ours = new Set(previous?.skillsDir === skillsDir ? previous.names : []);
   const toWrite = wanted.filter((skill) => {
     if (tracked.has(skill.name.toLowerCase())) {
       warnings.push(
@@ -146,7 +143,7 @@ export const deliverSkills = async (input: {
       );
       return false;
     }
-    if (existsSync(join(workspace, skillsDir, skill.name)) && !ours.has(skill.name.toLowerCase())) {
+    if (existsSync(join(workspace, skillsDir, skill.name)) && !ours.has(skill.name)) {
       warnings.push(
         `${skillsDir}/${skill.name} exists and was not written by HQ, so it was left as is`,
       );

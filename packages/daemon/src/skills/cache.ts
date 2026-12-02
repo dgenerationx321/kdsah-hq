@@ -5,6 +5,7 @@ import { parse as parseYaml } from "yaml";
 import { readGitBlob, runGit } from "@kdsah-hq/adapters-git";
 import { HqError, type LockedSkill } from "@kdsah-hq/shared";
 import {
+  assertNoCollisions,
   hashSkillFiles,
   isSafeSkillPath,
   MAX_SKILL_BYTES,
@@ -157,6 +158,7 @@ const readSkillFromTree = async (repo: string, pin: SkillPin): Promise<SkillFile
       { fix: "Skills are copied, never linked; only plain files are accepted." },
     );
   }
+  assertNoCollisions(inside.map((e) => e.path.slice(prefix.length + 1)));
   const total = inside.reduce((sum, e) => sum + e.size, 0);
   if (inside.length > MAX_SKILL_FILES || total > MAX_SKILL_BYTES) {
     throw new HqError(
