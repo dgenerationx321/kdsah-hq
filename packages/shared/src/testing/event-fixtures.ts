@@ -109,6 +109,7 @@ export const EVENT_FIXTURES: Readonly<Record<HqEventType, Record<string, unknown
     taskId: "M1-T01",
     reason: "Merged into M1-T02",
   },
+  "tasks.prioritized": { type: "tasks.prioritized", taskIds: ["M1-T02", "M1-T01"] },
   "task.created": {
     type: "task.created",
     taskId: "M1-T01",

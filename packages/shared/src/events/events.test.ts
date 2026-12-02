@@ -61,6 +61,8 @@ const ADR_0025_EVENT_TYPES = [
   "plan.task.drafted",
   "plan.task.revised",
   "plan.task.removed",
+  // ADR 0027
+  "tasks.prioritized",
 ];
 
 const meta = { at: "2026-11-30T12:00:00.000Z", actor: "hq" as const };
