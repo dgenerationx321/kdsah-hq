@@ -50,8 +50,6 @@ export const createPtySessionHost = (options: {
   /** Where an agent's session log lives. */
   logFileOf: (agentId: string) => string;
   onError?: (error: unknown, agentId: string) => void;
-  /** The OS (tests); Windows programs are found through PATH with .exe/.com. */
-  platform?: NodeJS.Platform;
 }): SessionHost => {
   const sessions = new Map<string, Session>();
   /** Per agent, not per session: a listener keeps receiving output after the agent restarts. */
@@ -85,9 +83,7 @@ export const createPtySessionHost = (options: {
       try {
         // ConPTY looks a bare name up without .exe; find the program the way a shell would.
         const program =
-          (options.platform ?? process.platform) === "win32"
-            ? resolveWindowsExecutable(file, childEnv)
-            : file;
+          process.platform === "win32" ? resolveWindowsExecutable(file, childEnv) : file;
         child = pty.spawn(program, args, {
           name: "xterm-256color",
           cols: 200,

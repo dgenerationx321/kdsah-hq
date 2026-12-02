@@ -23,17 +23,23 @@ const isFile = (path: string): boolean => {
 export const resolveWindowsExecutable = (file: string, env: Record<string, string>): string => {
   if (isAbsolute(file) || file.includes("\\") || file.includes("/")) return file;
   const pathVar = env.PATH ?? env.Path ?? env.path ?? "";
-  const dirs = pathVar.split(";").filter((d) => d.trim() !== "");
+  // Only absolute folders, with surrounding quotes removed (Windows allows a quoted entry): a relative
+  // entry such as "." would make the daemon's current folder — maybe a repository — a place to run from.
+  const dirs = pathVar
+    .split(";")
+    .map((d) => d.trim().replace(/^"(.*)"$/u, "$1"))
+    .filter((d) => d !== "" && isAbsolute(d));
   const ext = extname(file).toLowerCase();
   const names = RUNNABLE.includes(ext) ? [file] : RUNNABLE.map((e) => `${file}${e}`);
   for (const dir of dirs) {
     for (const name of names) {
-      const candidate = join(dir.trim(), name);
+      const candidate = join(dir, name);
       if (isFile(candidate)) return candidate;
     }
   }
+  // A runnable .exe anywhere on PATH wins over a .cmd shim earlier on PATH: ConPTY cannot run the shim.
   const shim = dirs
-    .flatMap((dir) => SCRIPTS.map((e) => join(dir.trim(), `${file}${e}`)))
+    .flatMap((dir) => SCRIPTS.map((e) => join(dir, `${file}${e}`)))
     .find((candidate) => isFile(candidate));
   if (shim !== undefined) {
     throw new HqError("PREREQUISITE_MISSING", `${file} is installed only as a script (${shim})`, {

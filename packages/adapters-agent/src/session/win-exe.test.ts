@@ -29,6 +29,14 @@ describe("Windows program lookup for node-pty", () => {
     expect(resolveWindowsExecutable("claude.exe", { PATH: bin })).toBe(join(bin, "claude.exe"));
   });
 
+  it("never looks in a relative PATH entry (the current folder), and accepts a quoted entry", () => {
+    const bin = folder(["claude.exe"]);
+    expect(resolveWindowsExecutable("claude", { PATH: `.;bin;node_modules\\.bin;"${bin}"` })).toBe(
+      join(bin, "claude.exe"),
+    );
+    expect(() => resolveWindowsExecutable("claude", { PATH: ".;bin" })).toThrow(/not found/u);
+  });
+
   it("takes a path as given", () => {
     expect(resolveWindowsExecutable("C:\\Program Files\\nodejs\\node.exe", {})).toBe(
       "C:\\Program Files\\nodejs\\node.exe",
