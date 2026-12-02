@@ -74,7 +74,7 @@ describe("one check command", () => {
     const started = Date.now();
     const result = await runCommand(
       node(
-        "require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { stdio: 'inherit', detached: true, cwd: require('os').tmpdir() }).unref(); console.log('parent done')",
+        "require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 5000)'], { stdio: 'inherit', detached: true, cwd: require('os').tmpdir() }).unref(); console.log('parent done')",
       ),
       { cwd: temp(), timeoutMs: 60_000, maxOutput: 1024 },
     );

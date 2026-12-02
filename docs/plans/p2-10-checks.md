@@ -36,3 +36,6 @@ Stopped at / next step: PR, independent review, CI.
 - The author's message keeps which check failed when shortened; env allowlist wording and Windows
   build variables.
 - Tests: background process, abort and close, error vs red, dependency reset, flow without an author.
+- Second review: no retry owed for an aborted run, a task's older heads forgotten; abort checked during
+  setup; stop waits for runs (after clearing its timers first, so nothing ticks during shutdown —
+  a Windows CI run caught a tick on a closed database); depth-1 fetch; Windows orphan limit in the ADR.

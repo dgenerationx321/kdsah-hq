@@ -65,6 +65,9 @@ const message = (error: unknown): string =>
 const tail = (output: string, chars: number): string =>
   output.length <= chars ? output.trimEnd() : `…${output.slice(output.length - chars).trimEnd()}`;
 
+/** Read through a call, so each check sees the signal as it is now. */
+const stopped = (signal: AbortSignal): boolean => signal.aborted;
+
 const LOCKFILES = ["pnpm-lock.yaml", "yarn.lock", "package-lock.json"];
 
 /** The lockfile's content hash, or undefined without one. */
@@ -124,6 +127,7 @@ export const createChecksRunner = (deps: ChecksRunnerDeps): GateRunner => {
     }
     const started = Date.now();
     await prepareChecksClone({ dir: deps.cloneDir, source: author.workspace, headSha: pr.headSha });
+    if (stopped(signal)) return couldNotRun("the run was stopped before it finished");
     const lock = lockHash(deps.cloneDir);
     const previous = readDeps();
     // Dependencies left by an earlier run are a cache only when that run passed with this very
@@ -131,6 +135,7 @@ export const createChecksRunner = (deps: ChecksRunnerDeps): GateRunner => {
     if (lock === undefined || previous === undefined || !previous.ok || previous.lock !== lock) {
       await cleanAll(deps.cloneDir);
     }
+    if (stopped(signal)) return couldNotRun("the run was stopped before it finished");
     writeFileSync(depsFile, JSON.stringify({ lock, ok: false }));
     const commands = checkCommands(deps.config(), deps.cloneDir);
     if (commands.length === 0) {
@@ -144,6 +149,7 @@ export const createChecksRunner = (deps: ChecksRunnerDeps): GateRunner => {
     }
     const env = checksEnv();
     for (const check of commands) {
+      if (stopped(signal)) return couldNotRun(`the run was stopped before ${check.name}`);
       const left = limits.runMs - (Date.now() - started);
       if (left <= 0) {
         return red(

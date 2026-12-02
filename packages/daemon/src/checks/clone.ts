@@ -35,7 +35,7 @@ export const prepareChecksClone = async (input: {
   rmSync(join(dir, ".git"), { recursive: true, force: true });
   await runGit(["init", "--quiet", dir], { cwd: dir });
   try {
-    await runGit(["fetch", "--quiet", "--no-tags", source, headSha], {
+    await runGit(["fetch", "--quiet", "--no-tags", "--depth", "1", source, headSha], {
       cwd: dir,
       timeoutMs: 300_000,
     });

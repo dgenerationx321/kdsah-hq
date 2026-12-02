@@ -56,6 +56,10 @@ host — and how to run them inside a sandbox is not settled (OQ-21).
 - Lite mode already trusts the author's code on the host (ADR 0011); running its tests there adds no new
   trust.
 - Projects that are not Node-based get checks only through `project.json` until detection grows.
+- On Windows a process a check started in the background and left running after its shell exited is not
+  killed (it is no longer in the shell's process tree); HQ stops waiting for it, and the next run's fresh
+  clone does not depend on it. On POSIX the command's process group is killed when it exits.
+- The checks clone fetches only the PR head (depth 1), so a large history is never copied per run.
 - The checks clone needs the author's workspace; a removed agent's PR is reported as "could not fetch".
 
 ## Spec sections changed
