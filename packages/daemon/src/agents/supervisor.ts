@@ -165,6 +165,26 @@ export const createAgentSupervisor = (deps: {
   let clockTimer: NodeJS.Timeout | undefined;
   /** When the machine last woke (or HQ started): the watchdog never counts idleness before it. */
   let awakeSince = Date.now();
+  let lastClock = Date.now();
+  /**
+   * Sleep (§1.12): a wall-clock gap well past the check interval means the machine slept; idleness then
+   * restarts from the wake and every project runs its recovery pass. Called by the clock timer and before
+   * each watchdog pass, so neither can act on a sleep it has not seen.
+   */
+  const checkClock = (): void => {
+    const now = Date.now();
+    const slept = sleptBetween(lastClock, now, wiring.clockMs ?? 15_000);
+    const gapMs = now - lastClock;
+    lastClock = now;
+    if (!slept || stopping) return;
+    awakeSince = now;
+    logger.info({ gapMs }, "woke from sleep; checking every project");
+    for (const projectId of wiredProjects()) {
+      void queued(projectId, () => runRecovery(projectId)).catch((error: unknown) => {
+        logger.warn({ err: error, projectId }, "recovery after sleep failed; will retry");
+      });
+    }
+  };
   /**
    * Timer jobs already waiting in a project's queue, by kind ("poll", "tick"): a timer never queues a
    * second one of the same kind, so a slow git host cannot grow the queue or bury the scheduler behind
@@ -289,6 +309,9 @@ export const createAgentSupervisor = (deps: {
         fix: "Open HQ in your browser and add a passkey (Windows Hello, Touch ID or a security key).",
       });
     }
+    if (registry.get(projectId).status !== "active") {
+      throw new HqError("CONFLICT", "The project is paused; resume it before starting agents");
+    }
     const project = registry.runtime(projectId);
     const runtime = runtimeFor(projectId);
     if (project.engine.state("agents")[agentId] === undefined) {
@@ -359,7 +382,7 @@ export const createAgentSupervisor = (deps: {
         .sandboxFor?.(agent)
         ?.stop(agent)
         .catch(() => undefined);
-      revoke(project, projectId, agentId);
+      revoke(project, projectId, agentId, "session_lost");
       throw error;
     }
     logger.info({ projectId, agentId }, "agent session started");
@@ -635,6 +658,8 @@ export const createAgentSupervisor = (deps: {
       handoffs,
     )) {
       if (action.kind === "restart") {
+        // A paused (or emergency-stopped) project keeps its agents stopped until it is resumed.
+        if (registry.get(projectId).status !== "active") continue;
         await startAgentNow(projectId, action.agentId, action.prompt);
       } else {
         append(project, [
@@ -768,6 +793,9 @@ export const createAgentSupervisor = (deps: {
    * with work is restarted, and on escalation its task goes back to the queue.
    */
   const watchdogNow = async (projectId: string): Promise<void> => {
+    checkClock(); // a pass right after a sleep must see the wake first
+    if (registry.get(projectId).status !== "active") return; // paused or emergency-stopped
+    if (deps.canStartAgents?.() === false) return; // nothing could be restarted: no strikes
     const project = registry.runtime(projectId);
     const runtime = runtimeFor(projectId);
     const tasks = project.engine.state("tasks");
@@ -815,9 +843,11 @@ export const createAgentSupervisor = (deps: {
   const escalateStuck = (
     projectId: string,
     d: WatchdogDecision,
-    task: TaskRow | undefined,
+    seen: TaskRow | undefined,
   ): void => {
     const project = registry.runtime(projectId);
+    const task = seen === undefined ? undefined : project.engine.state("tasks")[seen.id];
+    const requeue = d.offline && (task?.status === "assigned" || task?.status === "in_progress");
     const what = task === undefined ? "" : ` on task ${task.id}`;
     const events: HqEvent[] = [];
     if (!d.offline) {
@@ -830,19 +860,18 @@ export const createAgentSupervisor = (deps: {
     }
     const tried = d.offline ? "restarted it twice" : "nudged it and restarted it";
     const body = `${d.agentId}${what} has shown no activity for ${String(d.idleMinutes)} minutes; HQ ${tried} without result.`;
-    const next =
-      d.offline && task !== undefined
-        ? "Its task goes back to the queue."
-        : "Help it, or change the plan.";
-    events.push({
-      type: "message.sent",
-      messageId: opaqueIds.next(),
-      threadId: opaqueIds.next(),
-      fromId: "hq",
-      toId: "lead",
-      kind: "blocker",
-      body: `${body} ${next}`,
-    });
+    const next = requeue ? "Its task goes back to the queue." : "Help it, or change the plan.";
+    const isLead = project.engine.state("agents")[d.agentId]?.role === "lead";
+    if (!isLead)
+      events.push({
+        type: "message.sent",
+        messageId: opaqueIds.next(),
+        threadId: opaqueIds.next(),
+        fromId: "hq",
+        toId: "lead",
+        kind: "blocker",
+        body: `${body} ${next}`,
+      });
     const ref = `watchdog:${d.agentId}:${task?.id ?? "-"}`;
     const open = Object.values(project.engine.state("actions")).some(
       (a) => a.ref === ref && a.status === "open",
@@ -859,7 +888,7 @@ export const createAgentSupervisor = (deps: {
         ref,
       });
     }
-    if (d.offline && (task?.status === "assigned" || task?.status === "in_progress")) {
+    if (requeue && (task.status === "assigned" || task.status === "in_progress")) {
       events.push({
         type: "task.status",
         taskId: task.id,
@@ -948,22 +977,8 @@ export const createAgentSupervisor = (deps: {
       }, wiring.watchdogMs ?? 60_000);
       watchdogTimer.unref();
       // Sleep (§1.12): a clock gap means the machine slept; every project runs its recovery pass.
-      const clockMs = wiring.clockMs ?? 15_000;
-      let lastClock = Date.now();
-      clockTimer ??= setInterval(() => {
-        const now = Date.now();
-        const slept = sleptBetween(lastClock, now, clockMs);
-        const gapMs = now - lastClock;
-        lastClock = now;
-        if (!slept || stopping) return;
-        awakeSince = now;
-        logger.info({ gapMs }, "woke from sleep; checking every project");
-        for (const projectId of wiredProjects()) {
-          void queued(projectId, () => runRecovery(projectId)).catch((error: unknown) => {
-            logger.warn({ err: error, projectId }, "recovery after sleep failed; will retry");
-          });
-        }
-      }, clockMs);
+      lastClock = Date.now();
+      clockTimer ??= setInterval(checkClock, wiring.clockMs ?? 15_000);
       clockTimer.unref();
     },
     async emergencyStop(projectId) {
@@ -979,6 +994,10 @@ export const createAgentSupervisor = (deps: {
             { actor: "user" },
           );
         registry.pause(id, "emergency");
+        const project = registry.runtime(id);
+        for (const agent of Object.values(project.engine.state("agents"))) {
+          if (agent.status !== "stopped") revoke(project, id, agent.id);
+        }
       }
       const results = await Promise.allSettled(
         targets.map((id) => queued(id, () => stopProjectNow(id))),

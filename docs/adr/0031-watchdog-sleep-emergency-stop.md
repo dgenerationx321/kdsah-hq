@@ -16,8 +16,10 @@ watchdog avoids counting sleep as idleness, and what an emergency stop records.
 
 1. **Activity.** Any event an agent records itself (its hooks and Team MCP calls: actor = the agent) is
    activity. A `watchdog` projection keeps, per agent, the last activity and the current strike
-   (`watchdog.stuck` 1, 2, 3); activity resets the strike. Events HQ records about the agent (a restart,
-   a nudge) are not activity, so a restart cannot reset the count.
+   (`watchdog.stuck` 1, 2, 3). Only progress resets the strike: the agent's own lifecycle events
+   (`agent.state` from SessionStart, UserPromptSubmit, Stop) move the clock but not the strike, so a
+   restarted session that does nothing still reaches strike 3. Events HQ records about the agent (a
+   restart, a nudge) are not activity at all.
 2. **Windows.** The role file's `watchdog.idle_minutes` (default 20 for a role without a file). Time spent
    asleep does not count: after a wake, idleness is measured from the wake.
 3. **Working agents** (pure `core/recovery/watchdog.ts`): idle for a window → strike 1, nudge (the fixed
@@ -25,16 +27,20 @@ watchdog avoids counting sleep as idleness, and what an emergency stop records.
    again with the resume prompt and the last handoff); a window after strike 2 → strike 3, escalate:
    the agent becomes `stuck` (reason `watchdog`), the lead gets a `blocker` message, and the user an
    `escalation` item (once per agent and task). A stuck agent is left alone until it shows activity again.
-4. **Offline agents with active work** (an assigned task in `assigned` … `gates`): strikes 1 and 2
-   restart it, a window apart; strike 3 escalates as above and gives the task back to `todo` (branch kept),
-   so the scheduler can pick another agent.
+4. **Offline agents with active work** (an assigned task in `assigned` … `gates`) whose session was lost
+   (not stopped by the user, an emergency stop or a passkey reset — reason `user` — which stay stopped):
+   strikes 1 and 2 restart it, a window apart; strike 3 escalates as above and, for a task in `assigned`
+   or `in_progress`, gives it back to `todo` (branch kept), so the scheduler can pick another agent. The
+   watchdog acts only in active projects and only while agents may start (a passkey exists). A stuck
+   agent's own hooks bring it back to work once it shows life.
 5. **Sleep.** The daemon checks the wall clock every 15 s; a gap of more than a minute beyond that means
    the machine slept: every project runs its recovery pass (sessions checked, dead ones restarted with the
    resume prompt, PRs reconciled) and the watchdog's clock restarts from the wake.
 6. **Emergency stop.** `POST /api/projects/:id/emergency-stop` and `POST /api/emergency-stop` (all
    projects), and `kdsah-hq emergency-stop [project]`: HQ records `emergency.stop` and pauses the project
-   (`project.paused`, reason `emergency`, so nothing is scheduled), then stops every agent at once
-   (tokens revoked first, sandboxes and sessions ended). No passkey is needed — stopping is always safe;
+   (`project.paused`, reason `emergency`, so nothing is scheduled), then revokes every agent's token at once
+   and ends sandboxes and sessions. No agent starts in a paused project (recovery reconciles but restarts
+   nobody there) until it is resumed. No passkey is needed — stopping is always safe;
    resuming is the ordinary resume, and work picks up through recovery and the watchdog.
 
 ## Consequences

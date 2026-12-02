@@ -53,9 +53,11 @@ export const scanWatchdog = (input: {
   }
   const decisions: WatchdogDecision[] = [];
   for (const agent of Object.values(input.agents)) {
-    const offline = agent.status === "offline";
+    // Offline because the user (or an emergency stop) stopped it: left alone; a lost session is not.
+    const offline = agent.status === "offline" && agent.reason !== "user";
     const task = activeTask.get(agent.id);
     if (agent.status !== "working" && !(offline && task !== undefined)) continue;
+    if (agent.status === "offline" && !offline) continue;
     const row = input.watchdog[agent.id];
     if (row === undefined || row.strike >= 3) continue;
     const window = input.windowMinutes(agent.role) * MINUTE;

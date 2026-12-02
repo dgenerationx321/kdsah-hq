@@ -39,7 +39,8 @@ Commands:
   pause <project>    Stop a project's agents and free RAM
   resume <project>   Start a paused project again
   stop               Stop the daemon
-  emergency-stop [project]  Stop every agent now (one project, or all of them) and pause
+  emergency-stop [project]
+                     Stop every agent now (one project, or all) and pause
   doctor             Check this machine's setup
   passkeys add       Open HQ's passkey page in your browser (agents start only after one exists)
   passkeys reset     Forget every passkey (stops every agent first); then add a new one

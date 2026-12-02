@@ -106,10 +106,10 @@ export const runCli = async (argv: readonly string[], deps: CliDeps): Promise<nu
       }
       case "emergency-stop": {
         const info = await runningDaemon();
-        if (info === undefined)
-          throw new HqError("NOT_FOUND", NO_DAEMON, {
-            fix: "No agents run while the daemon is stopped.",
-          });
+        if (info === undefined) {
+          io.out(`${NO_DAEMON}, so no agent is running.`);
+          return 0;
+        }
         const path =
           args.project === undefined
             ? "/api/emergency-stop"

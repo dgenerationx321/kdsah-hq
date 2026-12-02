@@ -443,6 +443,18 @@ describe("watchdog and emergency stop (P2-13)", () => {
     expect(lead?.body).toMatch(/meera on task M1-T01 has shown no activity/u);
   });
 
+  it("after an emergency stop the watchdog restarts nobody", async () => {
+    const s = await setup({ wiring: fast });
+    await s.daemon.supervisor?.startAgent(s.projectId, "meera");
+    await until(() => s.sessions.isAlive("meera"), "the agent to start");
+    await h.api(s.daemon, `/api/projects/${s.projectId}/emergency-stop`, { method: "POST" });
+    // Many watchdog windows pass: a stopped agent with work must stay stopped.
+    await new Promise((r) => setTimeout(r, 2_000));
+    expect(events(s).some((e) => e.type === "watchdog.stuck")).toBe(false);
+    expect(await s.sessions.isAlive("meera")).toBe(false);
+    expect(s.runtime.engine.state("agents").meera?.status).toBe("offline");
+  });
+
   it("emergency stop pauses the project and stops every agent at once", async () => {
     const s = await setup();
     await s.daemon.supervisor?.startAgent(s.projectId, "meera");

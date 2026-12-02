@@ -1,5 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import type { AgentSupervisor } from "../../agents/supervisor.js";
+import { mintAgentToken } from "../../agents/tokens.js";
 import type { ProjectRegistry } from "../../projects/registry.js";
 
 interface IdParams {
@@ -25,8 +26,23 @@ export const registerEmergencyRoutes = (
 ): void => {
   /** A project this daemon runs no agents for: recorded and paused, nothing to stop. */
   const stopUnwired = (id: string, scope: "project" | "all"): void => {
-    registry.runtime(id).store.append({ type: "emergency.stop", scope }, { actor: "user" });
+    const runtime = registry.runtime(id);
+    runtime.store.append({ type: "emergency.stop", scope }, { actor: "user" });
     registry.pause(id, "emergency");
+    // Sessions can outlive a daemon restart: whatever still runs loses its token now.
+    for (const agent of Object.values(runtime.engine.state("agents"))) {
+      if (agent.status === "stopped") continue;
+      runtime.store.append(
+        {
+          type: "agent.state",
+          agentId: agent.id,
+          status: "offline",
+          reason: "user",
+          tokenHash: mintAgentToken().tokenHash,
+        },
+        { actor: "hq" },
+      );
+    }
   };
 
   app.post<{ Params: IdParams }>(

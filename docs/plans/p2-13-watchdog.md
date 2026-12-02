@@ -23,3 +23,17 @@ Stopped at / next step: PR, independent review, CI.
 - Sleep: gap detection.
 - Daemon: a silent working agent is nudged, then restarted, then escalated (short windows); emergency
   stop pauses and stops every agent, records the event; CLI argument parsing.
+
+## Review fixes (independent review of PR #47)
+
+- The watchdog never restarts an agent the user stopped (emergency stop, agent stop, passkey reset —
+  reason `user`); it acts only in active projects and while agents may start; failed starts are marked
+  `session_lost`; no agent starts in a paused project (recovery there restarts nobody).
+- A restarted session's lifecycle events move the clock but not the strike, so a hung agent reaches
+  strike 3; stuck agents return to work through their own hooks.
+- A watchdog pass checks the clock first (no false strike after sleep); an emergency stop revokes every
+  token at once, also for a project this daemon does not run.
+- Escalation re-reads the task and says whether it was requeued; no blocker message to a stuck lead;
+  CLI `emergency-stop` with no daemon says so and exits 0.
+- Tests: user-stopped agents ignored; lifecycle vs progress in the projection; emergency stop then no
+  watchdog action.

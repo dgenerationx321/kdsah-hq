@@ -95,6 +95,13 @@ describe("watchdog (§2.5)", () => {
     );
   });
 
+  it("never restarts an agent the user (or an emergency stop) stopped", () => {
+    const stopped = { ...agent("ravi", "offline"), reason: "user" } as AgentRow;
+    expect(
+      scan({ agents: [stopped], tasks: [task("ravi")], watchdog: row("ravi", 0), now: min(500) }),
+    ).toEqual([]);
+  });
+
   it("restarts an offline agent with active work twice, then escalates; ignores one without work", () => {
     const agents = [agent("ravi", "offline")];
     const tasks = [task("ravi", "gates")];
@@ -123,5 +130,44 @@ describe("sleep detection (§1.12)", () => {
     expect(sleptBetween(min(0), min(0) + 15_000, 15_000)).toBe(false);
     expect(sleptBetween(min(0), min(1), 15_000)).toBe(false);
     expect(sleptBetween(min(0), min(5), 15_000)).toBe(true);
+  });
+});
+
+describe("watchdog projection (ADR 0031)", () => {
+  it("lets an agent's own lifecycle move the clock, but only progress clear the strike", async () => {
+    const { watchdogProjection } = await import("../projections/watchdog.js");
+    const at = (m: number) => iso(m);
+    const stored = (e: Record<string, unknown>, actor: string, m: number) =>
+      ({ ...e, id: m, at: at(m), actor }) as never;
+    let state = watchdogProjection.apply(
+      {},
+      stored({ type: "agent.hired", agentId: "ravi" }, "hq", 0),
+    );
+    state = watchdogProjection.apply(
+      state,
+      stored(
+        { type: "watchdog.stuck", agentId: "ravi", strike: 2, action: "restart", idleMinutes: 40 },
+        "hq",
+        40,
+      ),
+    );
+    // The restarted session starts (SessionStart → agent.state by the agent): clock moves, strike stays.
+    state = watchdogProjection.apply(
+      state,
+      stored({ type: "agent.state", agentId: "ravi", status: "idle" }, "ravi", 41),
+    );
+    expect(state.ravi).toMatchObject({ strike: 2, lastActivityAt: at(41) });
+    // HQ's own events about it are not activity at all.
+    state = watchdogProjection.apply(
+      state,
+      stored({ type: "agent.state", agentId: "ravi", status: "working" }, "hq", 42),
+    );
+    expect(state.ravi?.lastActivityAt).toBe(at(41));
+    // Real progress clears the strike.
+    state = watchdogProjection.apply(
+      state,
+      stored({ type: "tool.used", agentId: "ravi", tool: "Edit", target: "src/a.ts" }, "ravi", 43),
+    );
+    expect(state.ravi).toMatchObject({ strike: 0, lastActivityAt: at(43) });
   });
 });

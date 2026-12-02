@@ -58,4 +58,6 @@ export const HOOK_MOVABLE: readonly AgentStatus[] = [
   "idle",
   "working",
   "offline",
+  // Flagged by the watchdog (ADR 0031): its own hooks bring it back once it shows life.
+  "stuck",
 ];
