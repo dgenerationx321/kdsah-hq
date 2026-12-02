@@ -121,7 +121,8 @@ export const blockedHosts = (json: string): BlockedHost[] => {
 /**
  * The resources of a sandbox's allow rules, from `sbx policy ls <sandbox> --json` (schema not
  * documented, ADR 0019): every `resources` (a list or comma-joined) or `resource` anywhere in the
- * answer. `undefined` when the answer cannot be read.
+ * answer. `undefined` when the answer cannot be read — including entries that name no resource at
+ * all (an unknown shape must fail closed, never read as "no rules").
  */
 export const ruleResources = (json: string): Set<string> | undefined => {
   let value: unknown;
@@ -131,10 +132,14 @@ export const ruleResources = (json: string): Set<string> | undefined => {
     return undefined;
   }
   const found = new Set<string>();
+  let entries = 0;
   const visit = (node: unknown, depth: number): void => {
     if (depth > 8) return;
     if (Array.isArray(node)) {
-      for (const item of node) visit(item, depth + 1);
+      for (const item of node) {
+        if (record(item) !== undefined) entries += 1;
+        visit(item, depth + 1);
+      }
       return;
     }
     const entry = record(node);
@@ -152,7 +157,7 @@ export const ruleResources = (json: string): Set<string> | undefined => {
     }
   };
   visit(value, 0);
-  return found;
+  return entries > 0 && found.size === 0 ? undefined : found;
 };
 
 export interface SbxSandboxOptions {
@@ -223,20 +228,11 @@ export const createSbxSandbox = (
 
   /** The allow rules HQ added to the sandbox, as sbx has them now; unreadable: fail closed. */
   const liveRules = async (name: string): Promise<Set<string>> => {
-    const live = ruleResources(
-      await sbx([
-        "policy",
-        "ls",
-        name,
-        "--json",
-        "--type",
-        "network",
-        "--decision",
-        "allow",
-        "--created-via",
-        "added",
-      ]),
-    );
+    const base = ["policy", "ls", name, "--json", "--type", "network", "--decision", "allow"];
+    // Only the rules HQ added; an sbx that does not know the filter value lists them all (HQ then
+    // removes any it does not want for this sandbox).
+    const out = await sbx([...base, "--created-via", "added"]).catch(() => sbx(base));
+    const live = ruleResources(out);
     if (live === undefined) {
       throw new HqError("INTERNAL", `HQ could not read the network rules of sandbox ${name}`, {
         fix: "Update sbx, or remove the sandbox (sbx rm) so HQ creates it again.",
@@ -353,6 +349,8 @@ export const createSbxSandbox = (
       seen.delete(agent.id);
     },
 
-    pollBlocked: (agent) => readBlocked(agent, false),
+    // First look since HQ started (the session survived a restart): remember the history, record none.
+    pollBlocked: async (agent) =>
+      seen.has(agent.id) ? readBlocked(agent, false) : readBlocked(agent, true).then(() => 0),
   };
 };

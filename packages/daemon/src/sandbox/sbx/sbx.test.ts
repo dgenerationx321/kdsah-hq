@@ -125,6 +125,15 @@ describe("sbx sandbox (ADR 0019)", () => {
     expect(changes).toEqual(["localhost:7420", "docs.stripe.com", "**", "localhost:7000"]);
   });
 
+  it("after a restart with the session still running, the first poll only remembers the history", async () => {
+    const fake = fakeSbx({
+      "policy log": JSON.stringify([{ host: "old.example.com", decision: "blocked", count: 2 }]),
+    });
+    const s = sandbox(fake);
+    expect(await s.adapter.pollBlocked(agent)).toBe(0);
+    expect(s.events).toEqual([]);
+  });
+
   it("refuses to start when it cannot read the sandbox's rules (fails closed)", async () => {
     const fake = fakeSbx({ "ls --json": "[]", "policy ls": "not json" });
     await expect(sandbox(fake).adapter.create(agent, workspace())).rejects.toThrow(
@@ -251,5 +260,8 @@ describe("sbx helpers", () => {
       ruleResources(JSON.stringify({ policies: [{ rules: [{ resource: "c.com" }] }] })),
     ).toEqual(new Set(["c.com"]));
     expect(ruleResources("{")).toBeUndefined();
+    // Entries in a shape HQ cannot read: fail closed, never "no rules".
+    expect(ruleResources(JSON.stringify([{ domains: ["x.com"] }]))).toBeUndefined();
+    expect(ruleResources("[]")).toEqual(new Set());
   });
 });

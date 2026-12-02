@@ -57,6 +57,9 @@ proven at the real-account gate run. Open points the docs settle or leave open:
 
 - Git over HTTPS to GitHub relies on the sbx proxy injecting the `github` secret (inferred from the docs;
   confirmed at the gate run); GitLab and custom secrets need `sbx secret set-custom` later.
+- `--created-via added` (rules HQ added) is listed in the docs without its values; if sbx refuses it, HQ
+  lists all allow rules of the sandbox instead. Confirmed at the gate run. After a restart with the
+  session still running, the first log read is a baseline (no events).
 - How a Windows `C:\…` workspace appears inside the Linux VM is not documented; sbx mode on Windows is
   confirmed at the gate run.
 
