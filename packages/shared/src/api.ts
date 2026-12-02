@@ -118,6 +118,8 @@ export interface ProjectSnapshot {
   sessions: { kind: SessionHostKind; survivesRestart: boolean } | null;
   /** Each agent's effective allowlist with the layer of every entry (§1.7 Settings → Network). */
   allowlists: Record<string, AllowlistView>;
+  /** Why `.kdsah-hq/network.yaml` was refused; agents get the strict preset until it is fixed. */
+  networkConfigError: string | null;
 }
 
 /** One agent's effective allowlist (§1.7); `open`: the project uses the open preset. */

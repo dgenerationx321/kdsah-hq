@@ -28,6 +28,7 @@ export const registerProjectRoutes = (
   /** Where a project's agents run, for the snapshot (ADR 0012); null when none are run. */
   sessionsOf: (projectId: string) => ProjectSnapshot["sessions"] = () => null,
   allowlistsOf: (projectId: string) => ProjectSnapshot["allowlists"] = () => ({}),
+  networkErrorOf: (projectId: string) => string | null = () => null,
 ): void => {
   app.get("/api/projects", (_request, reply) => reply.send(registry.list()));
 
@@ -83,6 +84,7 @@ export const registerProjectRoutes = (
       grants: { ...runtime.engine.state("grants") },
       sessions: sessionsOf(project.id),
       allowlists: allowlistsOf(project.id),
+      networkConfigError: networkErrorOf(project.id),
     };
     return reply.send(body);
   });

@@ -25,3 +25,11 @@ Stopped at / next step: PR, independent review, CI; then P1-11.
 - Daemon: request → approve for an hour → guard allows → clock +1 h → guard denies → sweeper revokes;
   deny; missing scope refused; `network.yaml` read, damaged → strict, open → everything; snapshot
   allowlists.
+
+## Review fixes (independent review of PR #28)
+
+Nothing blocking. Fixed: access decisions checked before the passkey is spent; `network.yaml` cached by
+content; damaged file in the snapshot (`networkConfigError`); `.kdsah-hq/` protected from agents;
+metadata / link-local addresses denied even under `open`; time comparisons via `Date.parse`; lasting
+entries win in the list. Tests: agent and project scope, second decision 409, secret approval refused
+before the passkey, same-size edit, metadata under open, `.kdsah-hq/` write denied.
