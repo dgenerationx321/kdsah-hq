@@ -1,0 +1,54 @@
+{
+  "projectId": "kdsah-gate-c0d9fd",
+  "at": "2026-12-02T18:57:32.410Z",
+  "agents": [
+    {
+      "id": "cc-gh-lite",
+      "cli": "claude-code",
+      "sandboxMode": "lite",
+      "status": "idle"
+    }
+  ],
+  "tasks": [
+    {
+      "id": "M1-T01",
+      "status": "in_progress",
+      "assignee": "cc-gh-lite"
+    }
+  ],
+  "prs": [
+    {
+      "type": "pr.opened",
+      "prNumber": 1,
+      "branch": "cc-gh-lite/M1-T01-gate-run",
+      "title": "M1-T01: Add src/hello-1.txt",
+      "headSha": "af4780176c00b92c458ba91d7a3e34c17c6907b4",
+      "id": 18,
+      "at": "2026-12-02T18:46:44.015Z",
+      "actor": "hq"
+    }
+  ],
+  "denials": [],
+  "blocked": [
+    {
+      "type": "network.blocked",
+      "agentId": "cc-gh-lite",
+      "host": "http-intake.logs.us5.datadoghq.com",
+      "port": 443,
+      "via": "proxy",
+      "id": 16,
+      "at": "2026-12-02T18:46:39.571Z",
+      "actor": "hq"
+    },
+    {
+      "type": "network.blocked",
+      "agentId": "cc-gh-lite",
+      "host": "http-intake.logs.us5.datadoghq.com",
+      "port": 443,
+      "via": "proxy",
+      "id": 22,
+      "at": "2026-12-02T18:55:26.791Z",
+      "actor": "hq"
+    }
+  ]
+}

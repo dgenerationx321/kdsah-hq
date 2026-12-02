@@ -5,8 +5,8 @@ Also consulted: §1.5 (event types, accounts table), §1.12 (pre-push hook, hand
 §1.20 (packages, stack), §2.3 (accounts route, WS `term` messages), §3.3 (Phase 1 prompt), §3.4.
 What exists: docs/plans/phase-0.md (Phase 0 gate signed off by the user on 2026-12-01).
 
-Status: In progress (autonomous mode)
-Stopped at / next step: every task merged (P1-01…P1-17, #16–#34). Next: the user's real-account gate run (docs/runbooks/phase-1-gate.md), a green manual macos workflow, then the user signs the gate off.
+Status: Done — gate partially signed off by the user 2026-12-03 (docs/gates/phase-1.md)
+Stopped at / next step: closed. Real runs 2–8 deferred until before the v1 release (OQ-16); Phase 2 next.
 
 ---
 
