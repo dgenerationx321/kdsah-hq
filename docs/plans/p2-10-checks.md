@@ -4,8 +4,8 @@ Spec: full-project.md §1.9, §2.5 (gate pipeline: checks first), §1.12; ADR 00
 Goal: HQ's own clone at the PR head runs the project's lint, typecheck, test and build (from
 `project.json`, or detected), bounded in time and output; red goes back to the author with the output.
 Branch: `feat/p2-checks`
-Status: In progress (autonomous mode)
-Stopped at / next step: PR, independent review, CI.
+Status: Done (PR #45 merged 2026-12-03)
+Stopped at / next step: — (next: P2-11).
 
 ## Design (ADR 0029)
 

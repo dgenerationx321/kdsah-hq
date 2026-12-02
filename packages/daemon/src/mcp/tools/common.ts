@@ -1,5 +1,5 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { isHqError } from "@kdsah-hq/shared";
+import { isHqError, type ProjectJson } from "@kdsah-hq/shared";
 import type { AgentCaller } from "../../agents/identify.js";
 import { mayCall, type TeamTool } from "../acl.js";
 
@@ -8,6 +8,8 @@ export interface ToolContext {
   caller: AgentCaller;
   /** Wakes an idle agent with the fixed nudge (§1.6); a no-op when agents are not run here. */
   wake: (agentId: string) => void;
+  /** The project's committed `project.json` (limits such as `maxGateRounds`); absent in some tests. */
+  config?: () => ProjectJson | undefined;
 }
 
 /** `text` cut to at most `max` characters, with an ellipsis when it was cut. */

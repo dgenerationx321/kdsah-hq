@@ -59,6 +59,13 @@ export type RoleId = z.infer<typeof RoleIdSchema>;
 export const GateKindSchema = z.enum(["checks", "qa", "security", "review"]);
 export type GateKind = z.infer<typeof GateKindSchema>;
 
+/** The gate each v1 gate role reviews for (§1.10, ADR 0030). */
+export const GATE_OF_ROLE: Readonly<Record<string, Exclude<GateKind, "checks">>> = {
+  qa: "qa",
+  "security-engineer": "security",
+  reviewer: "review",
+};
+
 export const PrStateSchema = z.enum(["open", "merged", "closed"]);
 export type PrState = z.infer<typeof PrStateSchema>;
 

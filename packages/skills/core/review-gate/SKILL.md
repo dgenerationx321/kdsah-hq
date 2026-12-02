@@ -46,6 +46,16 @@ Security run beside you; you own correctness, design fit and clarity.
 
 ## Expected HQ rejections
 
-HQ checks the report's fields (verdict, findings with severity) and that your role may file it ("Your
-role (…) may not call …" otherwise). Check yourself before submitting: a `fail` names at least one
-finding, and every finding has a severity, a location when you know it, and a fix.
+HQ checks the report against the review it asked for and your role file's blocking rules:
+
+- "Your role (…) may not call …" → only gate roles file reports.
+- "HQ has not asked you to review PR #…; wait until it does (get_my_task shows your reviews)" → report
+  only on a PR `get_my_task` lists, once.
+- "PR #… has a newer push than the one you reviewed; HQ will ask you again" → wait for the new request.
+- "PR #… is not waiting for gate reports right now" → it went back to its author; nothing to report.
+- "PR #… is not open" → it was merged or closed; nothing to report.
+- "A fail needs at least one finding of severity …; report pass and list the others as notes" → for
+  your role only critical, high or medium findings block.
+- "Your report says pass but lists a … finding, which blocks: report fail" → a blocking finding means fail.
+
+Check yourself before submitting: every finding has a severity, a location when you know it, and a fix.

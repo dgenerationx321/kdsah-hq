@@ -22,7 +22,14 @@ const Step = z.union([
       .optional(),
   }),
   z.strictObject({
-    mcp: z.enum(["get_my_task", "set_my_status", "write_handoff", "check_inbox"]),
+    mcp: z.enum([
+      "get_my_task",
+      "set_my_status",
+      "write_handoff",
+      "check_inbox",
+      // A gate agent's report (P2-11).
+      "submit_gate_report",
+    ]),
     args: z.record(z.string(), z.unknown()).default({}),
   }),
   z.strictObject({ write: z.strictObject({ path: RelativePath, content: z.string() }) }),
