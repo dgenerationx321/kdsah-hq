@@ -28,4 +28,8 @@ Stopped at / next step: PR, independent review, CI; then P2-03.
 - The core skill folders are exactly the §1.10.1 set (13), each in the §2.7 shape with matching
   frontmatter; every role gets the base skills first and stays within ~12.
 - The lead's input classification and design rule are in its role and skills.
-- The "expected HQ rejections" text is matched against the validators when they exist (P2-04, P2-07).
+- Every quoted refusal in "Expected HQ rejections" is found in HQ's source (a test walks the other
+  packages); where HQ does not check something yet, the section says so and lists a self-check instead.
+- Loader: slug names only, BOM and CRLF tolerated, headings inside code blocks ignored; broken fixtures
+  (no frontmatter, renamed, vague description, missing section) refused.
+- `git-workflow` gives the PR title HQ links to its task (`[M2-T07] …`, §1.11).

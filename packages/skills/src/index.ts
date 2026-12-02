@@ -79,12 +79,25 @@ export const loadRole = (id: RoleId): RoleFile => {
 
 export const loadRoles = (): RoleFile[] => V1_ROLES.map((id) => loadRole(id));
 
-/** Reads a core skill and checks its frontmatter and its four §2.7 parts. */
-export const loadCoreSkill = (name: string): CoreSkill => {
-  const dir = join(SKILLS_ROOT, "core", name);
+const SKILL_NAME = /^[a-z][a-z0-9-]{1,63}$/u;
+
+/** Fenced code blocks, which may contain headings that are not the skill's own sections. */
+const withoutFences = (markdown: string): string => markdown.replaceAll(/^```[\s\S]*?^```/gmu, "");
+
+/**
+ * Reads a core skill and checks its frontmatter and its four §2.7 parts. `root` is this package by
+ * default (tests pass their own).
+ */
+export const loadCoreSkill = (name: string, root: string = SKILLS_ROOT): CoreSkill => {
+  if (!SKILL_NAME.test(name)) {
+    throw new HqError("VALIDATION_FAILED", `"${name}" is not a skill name`);
+  }
+  const dir = join(root, "core", name);
   const path = join(dir, "SKILL.md");
   if (!existsSync(path)) throw new HqError("NOT_FOUND", `There is no core skill ${name}`);
-  const text = readFileSync(path, "utf8").replaceAll("\r\n", "\n");
+  const text = readFileSync(path, "utf8")
+    .replace(/^\uFEFF/u, "")
+    .replaceAll("\r\n", "\n");
   const match = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/u.exec(text);
   if (match === null) {
     throw new HqError("CONFIG_INVALID", `core/${name}/SKILL.md has no frontmatter`);
@@ -99,7 +112,8 @@ export const loadCoreSkill = (name: string): CoreSkill => {
     throw new HqError("CONFIG_INVALID", `core/${name}/SKILL.md is named ${front.data.name}`);
   }
   const body = match[2] ?? "";
-  const missing = REQUIRED_SECTIONS.filter((section) => !section.test(body));
+  const outline = withoutFences(body);
+  const missing = REQUIRED_SECTIONS.filter((section) => !section.test(outline));
   if (missing.length > 0) {
     throw new HqError(
       "CONFIG_INVALID",

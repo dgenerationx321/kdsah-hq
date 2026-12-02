@@ -43,7 +43,7 @@ description: Use when turning an approved spec into milestones and tasks, or re-
 ## Expected HQ rejections
 
 - "… needs creates a cycle (…); reorder the needs" → reorder
-- "…'s files overlap with running task … (…); add a need on … or move the shared part into its own task"
+- "…'s files overlap with approved task … (…); add a need on … or move the shared part into its own task"
   → add the need, or split the shared part out
 - "… can run at the same time but both change …; add a need between them, or list the path in both
   tasks' shared" → order them, or mark the path shared in both

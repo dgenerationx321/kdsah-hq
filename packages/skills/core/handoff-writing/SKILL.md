@@ -38,5 +38,5 @@ The handoff is attached to the task and the PR. Gates read it first; a clear one
 
 ## Expected HQ rejections
 
-- "howToTest must list at least one step" (or another field named with what it needs) → fix that field.
+- "… must list at least one step" (HQ names the field first, e.g. howToTest) → fix that field.
 - "Task … is not the task you are working on" → use your current task's id.

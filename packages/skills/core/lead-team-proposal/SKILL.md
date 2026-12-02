@@ -69,7 +69,7 @@ the budget before the user sees it.
 ## Expected HQ rejections
 
 - "The plan has … tasks but the team has no …; add one or change those tasks" → cover the role
-- "The team has … agents but this machine runs … at once; reduce count or parallelMax" → smaller team
+- "The team has … agents (with the lead) but this machine allows …; propose fewer agents" → smaller team
 - "…but the connected … accounts allow …; reduce count or switch some to another CLI" → fit the accounts
 - "parallelMax is … but only … agents take tasks; lower parallelMax" → lower it
 - "… names no milestone in the plan; use a milestone id from the plan" → fix `joinAt`
