@@ -93,3 +93,37 @@ export const runGit = (args: readonly string[], options: RunGitOptions): Promise
       },
     );
   });
+
+/**
+ * Reads one blob's bytes exactly as committed (`git cat-file blob`): no checkout, so no line-ending
+ * conversion, smudge filter or symlink handling from the user's git config can change them.
+ */
+export const readGitBlob = (cwd: string, sha: string, maxBytes: number): Promise<Buffer> =>
+  new Promise((resolve, reject) => {
+    if (!/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/u.test(sha)) {
+      reject(new HqError("VALIDATION_FAILED", `"${sha}" is not a git object id`));
+      return;
+    }
+    execFile(
+      "git",
+      ["cat-file", "blob", sha],
+      {
+        cwd,
+        env: baseEnv(),
+        encoding: "buffer",
+        timeout: 60_000,
+        maxBuffer: maxBytes,
+        windowsHide: true,
+      },
+      (error, stdout, stderr) => {
+        if (error === null) {
+          resolve(stdout);
+          return;
+        }
+        const exitCode = typeof error.code === "number" ? error.code : undefined;
+        reject(
+          new GitCommandError(["cat-file", "blob", sha], exitCode, stderr.toString("utf8"), error),
+        );
+      },
+    );
+  });

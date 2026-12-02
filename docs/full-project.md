@@ -1315,10 +1315,9 @@ Committed config lives in `<repo>/.kdsah-hq/`; machine and secret state lives in
 ├── .claude/skills/<name>/SKILL.md  # resolved skills (Claude Code)
 ├── .git/kdsah-hq/claude/mcp.json   # Team MCP entry with this agent's own token, --mcp-config --strict-mcp-config (Claude Code)
 ├── (Codex: no config file — MCP proxy and hooks passed as -c overrides; token in .git/kdsah-hq/agent.json, ADR 0016)
-├── .agents/skills/<name>/SKILL.md  # resolved skills (Codex)
+├── .agents/skills/<name>/SKILL.md  # resolved skills (Codex); what HQ copied is recorded in HQ's home (agents/<agent>.skills.json, ADR 0028)
 └── .git/
     ├── info/exclude                # lists every generated file above
-    ├── kdsah-hq/skills.json        # the skill folders HQ copied last time (only these are ever removed, ADR 0028)
     └── hooks/pre-push, pre-commit, commit-msg  # default branch, --force, secrets, identity, HQ-Task trailer (ADR 0014)
 ```
 

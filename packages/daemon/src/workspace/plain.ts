@@ -11,7 +11,7 @@ import {
 } from "@kdsah-hq/shared";
 import type { HqHome } from "../home.js";
 import type { AgentSkills, SkillContext } from "../skills/context.js";
-import { deliverSkills } from "../skills/deliver.js";
+import { deliverSkills, manifestPaths } from "../skills/deliver.js";
 import { writeExcludeBlock } from "./exclude.js";
 import { renderRoleFile, writeRoleFile } from "./role-file.js";
 
@@ -61,18 +61,29 @@ export const provisionWorkspace = async (input: {
   let planned: AgentSkills | undefined;
   let skillPaths: string[] = [];
   if (input.skills !== undefined && input.repoRoot !== undefined) {
-    planned = await input.skills.forAgent({ repoRoot: input.repoRoot, agent });
-    const delivered = await deliverSkills({
-      workspace,
-      skillsDir: adapter.skillsDir,
-      skills: planned.deliverables,
-    });
-    skillPaths = delivered.paths;
-    const warnings = [...planned.warnings, ...delivered.warnings];
-    if (warnings.length > 0) {
+    // Skills help an agent; a broken file in the repository must never stop it from starting.
+    const manifestPath = join(input.home.agentsDir(input.projectId), `${agent.id}.skills.json`);
+    try {
+      planned = await input.skills.forAgent({ repoRoot: input.repoRoot, agent });
+      const delivered = await deliverSkills({
+        workspace,
+        skillsDir: adapter.skillsDir,
+        skills: planned.deliverables,
+        manifestPath,
+      });
+      skillPaths = delivered.paths;
+      const warnings = [...planned.warnings, ...delivered.warnings];
+      if (warnings.length > 0) {
+        input.logger?.warn(
+          { agentId: agent.id, warnings },
+          "some skills were not delivered as asked",
+        );
+      }
+    } catch (error) {
+      skillPaths = manifestPaths(manifestPath);
       input.logger?.warn(
-        { agentId: agent.id, warnings },
-        "some skills were not delivered as asked",
+        { err: error, agentId: agent.id },
+        "skills could not be delivered; the agent starts with its role file only",
       );
     }
   }

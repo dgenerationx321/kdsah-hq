@@ -17,7 +17,6 @@ import {
   type NetworkYaml,
 } from "@kdsah-hq/shared";
 import type { ProjectRegistry } from "../projects/registry.js";
-import type { SkillContext } from "../skills/context.js";
 
 /** No file: the default (balanced, nothing extra). */
 const DEFAULT_NETWORK = NetworkYamlSchema.parse({});
@@ -52,8 +51,6 @@ export const createNetworkService = (deps: {
   registry: ProjectRegistry;
   clock: Clock;
   logger?: Logger;
-  /** Detected stacks give the stack layer's domains (§1.7, ADR 0028); absent: no stack layer. */
-  skills?: Pick<SkillContext, "stacksOf">;
 }): NetworkService => {
   const { registry, clock, logger } = deps;
   /** Parsed per file content: the file is tiny, and content (not mtime) can never miss an edit. */
@@ -88,18 +85,6 @@ export const createNetworkService = (deps: {
     return entry;
   };
 
-  const stackDomains = (projectId: string): string[] => {
-    if (deps.skills === undefined) return [];
-    try {
-      return deps.skills
-        .stacksOf(registry.get(projectId).repoRoot)
-        .stacks.flatMap((s) => s.domains);
-    } catch (error) {
-      logger?.warn({ err: error, projectId }, "could not detect the project's stacks");
-      return [];
-    }
-  };
-
   const allowlistFor = (projectId: string, agentId: string): Allowlist => {
     const runtime = registry.runtime(projectId);
     const agent = runtime.engine.state("agents")[agentId];
@@ -108,7 +93,6 @@ export const createNetworkService = (deps: {
       agentId: agent.id,
       role: agent.role,
       base: baseAllowlist(agent.cli, registry.get(projectId).remoteUrl),
-      stackDomains: stackDomains(projectId),
       network: load(projectId).value,
       grants: runtime.engine.state("grants"),
       now: clock.now().toISOString(),

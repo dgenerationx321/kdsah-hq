@@ -187,10 +187,10 @@ export const startDaemon = async (options: StartDaemonOptions): Promise<RunningD
       registry.closeAll();
     });
 
-    // Skill delivery's per-project inputs (§1.10): shared by the network's stack layer and the
-    // workspaces, so the repository's package files are read once per change.
+    // Skill delivery (§1.10): one context per daemon, so package files are read once per change
+    // and one third-party skill is fetched at a time.
     const skills = createSkillContext({ cacheDir: home.skillsCacheDir });
-    const network = createNetworkService({ registry, clock, logger: logger.port, skills });
+    const network = createNetworkService({ registry, clock, logger: logger.port });
     // §1.7: one-hour grants end on time even while nobody is looking.
     const sweeper = setInterval(() => {
       network.sweepExpired();

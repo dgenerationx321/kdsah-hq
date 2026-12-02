@@ -36,11 +36,16 @@ folder the repository itself tracks is protected.
    than 200 files or more than 5 MB is refused. Scripts: files under `scripts/`, files with a script
    extension (`.sh`, `.py`, `.js`, `.ts`, `.ps1`, `.bat`, `.cmd`, `.rb`, `.pl`, `.php` and their variants)
    or starting with `#!`.
-5. **Cache and verification.** Third-party skills are fetched with git (one commit, shallow) from
-   `https://github.com/<source>` into `~/.kdsah-hq/skills-cache/<source>@<sha>/<skill>/`. The skill is the
-   folder whose `SKILL.md` names it (`skills/<skill>/` first). Before every delivery the cached copy is
+5. **Cache and verification.** Third-party skills are fetched with git (one commit, shallow; a full
+   fetch when a server refuses one) from `https://github.com/<source>` into a temporary bare repository,
+   and the skill's files are read straight from the commit's tree (`ls-tree` + `cat-file`) — no
+   checkout, so the user's git settings (line endings, filters, links) cannot change a byte, and a
+   committed symbolic link is never followed (a link or submodule inside the skill refuses it). The skill
+   is the folder whose `SKILL.md` names it (`skills/<skill>/` first). The files go to
+   `~/.kdsah-hq/skills-cache/<owner>/<repo>@<sha>/<skill>/`, staged and moved into place. One skill is
+   fetched or verified at a time (single flight per skill). Before every delivery the cached copy is
    hashed again; a mismatch is refetched once, and a skill still not matching the lock is not delivered
-   (fail closed, warning).
+   (fail closed, warning), removed from the cache and not retried for five minutes.
 6. **Trust tier.** `official` when a shipped stack registry entry lists the skill (the vendor's own),
    `verified` when its source is on HQ's shipped verified list, else `community`. The tier is stored in
    the lock at install. Install and update are service functions (`previewSkill`: tier, scripts, files
@@ -48,15 +53,24 @@ folder the repository itself tracks is protected.
    them is Phase 3's Settings.
 7. **Delivery.** `AgentAdapter.skillsDir` names the folder (`.claude/skills` for Claude Code,
    `.agents/skills` for Codex and the fake agent; a §1.6 interface addition). On every hire or restart HQ
-   copies each resolved skill to `<skillsDir>/<name>/`, removes the ones it wrote before and no longer
-   delivers (recorded in `.git/kdsah-hq/skills.json`), never touches a folder git tracks or one it did not
-   write (warning), and lists each delivered folder in `.git/info/exclude`.
+   writes each resolved skill to `<skillsDir>/<name>/` from the exact bytes it read and verified (never
+   re-read from disk at copy time), removes the ones it wrote before and no longer delivers, never touches
+   a folder git tracks, one it did not write, or a skills folder that is a link (warnings), and lists each
+   delivered folder in `.git/info/exclude`. What it wrote is recorded in HQ's home
+   (`projects/<id>/agents/<agent>.skills.json`, outside the workspace), validated on read — only the two
+   known skill folders and single-segment names — and written before any copy, so a crash midway is
+   cleaned up next time. Skill delivery never stops an agent from starting: on any error the agent starts
+   with its role file, and every folder the record names stays excluded.
 8. **Stack.** Detection reads `package.json`, `composer.json`, `requirements.txt`, `go.mod` and the
    lockfiles (`pnpm-lock.yaml`, `package-lock.json`, `yarn.lock`, `composer.lock`) for package names and
    exact versions; registry entries come from `packages/skills/registry/` and the project's
    `.kdsah-hq/registry/` (project entries replace shipped ones with the same id). The role file gets a
-   "Stack" section (each detected stack with its versions and notes); the network stack layer gets the
-   entries' domains.
+   "Stack" section (each detected stack with its versions — exact from a lockfile, else the declared range,
+   marked so — and notes). A yarn.lock name with several versions counts the one whose specs include the
+   range `package.json` declares. Only the repository root's files are read (packages inside a monorepo
+   are not yet). Detection is cached per project for 5 s and re-read only when a file changes. The
+   detected entries' domains are **not** added to the network list yet: §1.7 says stack domains are
+   confirmed at setup, and that is the user's decision (OQ-20).
 9. **Knowledge.** The role file's "Project knowledge" section is built from `knowledge/`: the opening of
    `architecture.md` and `conventions.md` (about 600 characters each), the names of `decisions/` (up to 10) and the last five lines of `lessons.md`, at most 2,000 characters, each with the path of the full
    file. With no `knowledge/` folder the section says so. The role's mission and checklist come from its
@@ -65,10 +79,9 @@ folder the repository itself tracks is protected.
 ## Consequences
 
 - The lock stays the single truth for third-party code; a skill never runs unpinned or unverified.
-- Detected stacks widen the balanced preset's network list without a confirmation screen until the
-  Phase 3 setup wizard shows them (OQ-20).
+- The network stack layer stays empty until OQ-20 is answered; `SkillContext.stacksOf` is ready for it.
 - Unknown stacks (the lead proposes an entry, the user confirms) arrive with the lead's tools (P2-06/07).
 
 ## Spec sections changed
 
-§1.6 (`skillsDir`), §1.10 (scope, order, hash, tier), §2.6 (`.git/kdsah-hq/skills.json`).
+§1.6 (`skillsDir`), §1.10 (scope, order, hash, tier), §2.6 (what HQ copied is recorded in HQ's home).

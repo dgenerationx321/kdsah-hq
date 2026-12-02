@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { parse as parseYaml } from "yaml";
 import type { KnowledgeFiles, ProjectSkillRef } from "@kdsah-hq/core";
@@ -6,10 +6,11 @@ import {
   parseSkillsLock,
   ProjectSkillFrontmatterSchema,
   SKILLS_LOCK_PATH,
+  parseStackEntry,
   type LockedSkill,
   type StackEntry,
 } from "@kdsah-hq/shared";
-import { loadRegistryDir } from "@kdsah-hq/skills";
+
 import { readSkillFolder } from "./folder.js";
 
 /** `<repo>/.kdsah-hq/skills/` (§1.10.1 project skills, committed). */
@@ -54,7 +55,7 @@ const FRONTMATTER = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/u;
 /** The project's own skills: each folder with a valid SKILL.md named after it, no links, not too big. */
 export const readProjectSkills = (repoRoot: string): Read<ProjectSkill[]> => {
   const root = join(repoRoot, PROJECT_SKILLS_DIR);
-  if (!existsSync(root)) return { value: [], warnings: [] };
+  if (!isDir(root)) return { value: [], warnings: [] };
   const skills: ProjectSkill[] = [];
   const warnings: string[] = [];
   for (const entry of readdirSync(root, { withFileTypes: true }).sort((a, b) =>
@@ -85,15 +86,33 @@ export const readProjectSkills = (repoRoot: string): Read<ProjectSkill[]> => {
   return { value: skills, warnings };
 };
 
-/** The project's confirmed stack entries; a damaged one is skipped with a warning. */
+/** The project's confirmed stack entries, each file on its own: a damaged one is skipped with a warning. */
 export const readProjectRegistry = (repoRoot: string): Read<StackEntry[]> => {
+  const dir = join(repoRoot, PROJECT_REGISTRY_DIR);
+  if (!isDir(dir)) return { value: [], warnings: [] };
+  const value: StackEntry[] = [];
+  const warnings: string[] = [];
+  for (const file of readdirSync(dir)
+    .filter((f) => f.endsWith(".yaml"))
+    .sort()) {
+    const label = `${PROJECT_REGISTRY_DIR}/${file}`;
+    try {
+      const entry = parseStackEntry(readFileSync(join(dir, file), "utf8"), label);
+      if (`${entry.id}.yaml` !== file) throw new Error(`it says its id is ${entry.id}`);
+      value.push(entry);
+    } catch (error) {
+      warnings.push(`${label} was not used: ${message(error)}`);
+    }
+  }
+  return { value, warnings };
+};
+
+/** A folder (a file of that name — or nothing — reads as no folder). */
+const isDir = (path: string): boolean => {
   try {
-    return {
-      value: loadRegistryDir(join(repoRoot, PROJECT_REGISTRY_DIR), PROJECT_REGISTRY_DIR),
-      warnings: [],
-    };
-  } catch (error) {
-    return { value: [], warnings: [`${PROJECT_REGISTRY_DIR} was not used: ${message(error)}`] };
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
   }
 };
 
@@ -108,9 +127,9 @@ const readText = (path: string): string | undefined => {
 /** `knowledge/` (§1.10): undefined when the repository has none. */
 export const readKnowledge = (repoRoot: string): KnowledgeFiles | undefined => {
   const root = join(repoRoot, "knowledge");
-  if (!existsSync(root)) return undefined;
+  if (!isDir(root)) return undefined;
   const decisionsDir = join(root, "decisions");
-  const decisions = existsSync(decisionsDir)
+  const decisions = isDir(decisionsDir)
     ? readdirSync(decisionsDir, { withFileTypes: true })
         .filter((e) => e.isFile())
         .map((e) => e.name)

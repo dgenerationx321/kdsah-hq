@@ -55,17 +55,19 @@ describe("resolveSkills", () => {
       locked("next-guide", { scope: { stacks: ["nextjs"] } }),
       locked("prisma-guide", { source: "prisma/skills" }),
     ];
-    const without = names(input({ locked: skills }));
+    const registry = [{ stack: "prisma", source: "Prisma/skills", skill: "prisma-guide" }];
+    const without = names(input({ locked: skills, stackSkills: registry }));
     expect(without).toContain("custom:api-style");
     expect(without).toContain("custom:ravi-notes");
-    expect(without).toContain("custom:prisma-guide");
+    // A registry entry's skill goes only where its stack is detected — never to everyone.
+    expect(without.some((n) => n.endsWith("prisma-guide"))).toBe(false);
     expect(without).not.toContain("custom:ui-kit");
     expect(without.some((n) => n.endsWith("next-guide"))).toBe(false);
     const withStacks = names(
       input({
         locked: skills,
         stacks: ["nextjs", "prisma"],
-        stackSkills: [{ source: "Prisma/skills", skill: "prisma-guide" }],
+        stackSkills: registry,
       }),
     );
     expect(withStacks).toContain("stack:next-guide");
@@ -89,12 +91,16 @@ describe("resolveSkills", () => {
     expect(result.skills.find((s) => s.name === "hq-protocol")?.addendum).toBeUndefined();
     expect(result.skills.map((s) => s.name)).toContain("our-api");
     expect(result.skills.map((s) => s.name)).not.toContain("lead-planning");
-    expect(result.warnings.join("\n")).toMatch(/cannot be changed/u);
+    const said = result.warnings.join(" | ");
+    expect(said).toMatch(/cannot be changed/u);
+    expect(said).toMatch(/lead-planning amends a core skill this role does not get/u);
   });
 
-  it("never lets a third-party skill replace a core skill or another skill's name", () => {
+  it("never lets a third-party skill replace a core skill or another skill's name (any case)", () => {
     const result = resolveSkills(
-      input({ locked: [locked("hq-protocol"), locked("dup"), locked("dup", { source: "x/y" })] }),
+      input({
+        locked: [locked("hq-protocol"), locked("dup"), locked("Dup", { source: "x/y" })],
+      }),
     );
     expect(result.skills.filter((s) => s.name === "hq-protocol")).toHaveLength(1);
     expect(result.skills.find((s) => s.name === "hq-protocol")?.origin.kind).toBe("core");

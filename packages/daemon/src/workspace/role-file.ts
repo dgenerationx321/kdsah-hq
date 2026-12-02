@@ -48,7 +48,7 @@ const optionalSections = (input: RoleInput): string => {
   }
   if (input.stacks !== undefined && input.stacks.length > 0) {
     parts.push(
-      `## Stack\n\nThese exact versions are installed; read their current docs before relying on memory.\n\n${renderStacks(input.stacks)}\n`,
+      `## Stack\n\nVersions come from the lockfile (exact) or, marked "declared", from the package file; read the current docs for these versions before relying on memory.\n\n${renderStacks(input.stacks)}\n`,
     );
   }
   if (input.knowledge !== undefined) parts.push(`## Project knowledge\n\n${input.knowledge}\n`);

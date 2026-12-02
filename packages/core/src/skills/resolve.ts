@@ -37,8 +37,8 @@ export interface SkillInput {
   roleSkills: readonly { source: string; skill: string; ref: string }[];
   /** Ids of the stacks detected in the repository. */
   stacks: readonly string[];
-  /** Third-party skills the detected stacks' registry entries list. */
-  stackSkills: readonly { source: string; skill: string }[];
+  /** Third-party skills every registry entry lists, with the entry's stack id (detected or not). */
+  stackSkills: readonly { stack: string; source: string; skill: string }[];
   /** `skills-lock.json`: the only third-party skills that may be delivered. */
   locked: readonly LockedSkill[];
   /** `<repo>/.kdsah-hq/skills/`. */
@@ -77,17 +77,20 @@ const thirdParty = (entry: LockedSkill): SkillOrigin => ({
 export const resolveSkills = (input: SkillInput): SkillResolution => {
   const warnings: string[] = [];
   const skills: ResolvedSkill[] = [];
+  // Names compare case-insensitively: on Windows and macOS `React` and `react` are one folder.
   const byName = new Map<string, ResolvedSkill>();
+  const coreNames = new Set([...input.coreNames].map((n) => n.toLowerCase()));
   const add = (skill: ResolvedSkill, what: string): void => {
-    if (input.coreNames.has(skill.name) && skill.origin.kind !== "core") {
+    const key = skill.name.toLowerCase();
+    if (coreNames.has(key) && skill.origin.kind !== "core") {
       warnings.push(`${what} is named after the core skill ${skill.name} and was skipped`);
       return;
     }
-    if (byName.has(skill.name)) {
+    if (byName.has(key)) {
       warnings.push(`${what} has the same name as another skill (${skill.name}) and was skipped`);
       return;
     }
-    byName.set(skill.name, skill);
+    byName.set(key, skill);
     skills.push(skill);
   };
 
@@ -115,23 +118,29 @@ export const resolveSkills = (input: SkillInput): SkillResolution => {
   for (const ref of input.project) {
     if (!inScope(ref.scope, input)) continue;
     const what = `The project skill ${ref.name}`;
-    if (ref.name === PROTOCOL_SKILL) {
+    if (ref.name.toLowerCase() === PROTOCOL_SKILL) {
       warnings.push(
         `${what} would amend ${PROTOCOL_SKILL}, which cannot be changed, and was ignored`,
       );
       continue;
     }
-    const core = byName.get(ref.name);
+    const core = byName.get(ref.name.toLowerCase());
     if (core?.origin.kind === "core") {
       core.addendum = ref.name;
       continue;
     }
-    if (input.coreNames.has(ref.name)) continue; // a core skill this role does not get
+    if (coreNames.has(ref.name.toLowerCase())) {
+      warnings.push(`${what} amends a core skill this role does not get, so it was not delivered`);
+      continue;
+    }
     add({ name: ref.name, layer: "custom", origin: { kind: "project", name: ref.name } }, what);
   }
 
-  const isStack = (entry: LockedSkill): boolean =>
-    entry.scope?.stacks !== undefined || input.stackSkills.some((s) => same(s, entry));
+  // A stack skill: scoped to stacks, or listed by any registry entry. It goes only to repositories
+  // where one of its stacks is detected — never to everyone as a custom skill.
+  const stacksOf = (entry: LockedSkill): string[] =>
+    entry.scope?.stacks ?? input.stackSkills.filter((s) => same(s, entry)).map((s) => s.stack);
+  const isStack = (entry: LockedSkill): boolean => stacksOf(entry).length > 0;
   for (const entry of input.locked) {
     if (used.has(entry) || isStack(entry) || !inScope(entry.scope, input)) continue;
     add(
@@ -141,6 +150,7 @@ export const resolveSkills = (input: SkillInput): SkillResolution => {
   }
   for (const entry of input.locked) {
     if (used.has(entry) || !isStack(entry) || !inScope(entry.scope, input)) continue;
+    if (!stacksOf(entry).some((s) => input.stacks.includes(s))) continue;
     add(
       { name: entry.skill, layer: "stack", origin: thirdParty(entry) },
       `The stack skill ${entry.source}/${entry.skill}`,

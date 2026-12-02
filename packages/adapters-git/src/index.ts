@@ -4,6 +4,7 @@ export { defaultBranch, originUrl, repoRoot } from "./git/read.js";
 export {
   GitCommandError,
   redactUrlCredentials,
+  readGitBlob,
   runGit,
   type GitResult,
   type RunGitOptions,

@@ -11,7 +11,7 @@ export interface StackManifest {
 export interface DetectedStack {
   id: string;
   label: string;
-  /** Detecting package → its exact version (the lockfile's, else the declared range). */
+  /** Detecting package → the lockfile's exact version, or "<range> (declared)" without a lockfile. */
   versions: Record<string, string>;
   domains: string[];
   env: string[];
@@ -43,8 +43,8 @@ export const detectStacks = (
     const versions: Record<string, string> = {};
     for (const name of entry.detect.packages) {
       const found = manifest.packages[name];
-      const version = found?.locked ?? found?.declared;
-      if (version !== undefined) versions[name] = version;
+      if (found?.locked !== undefined) versions[name] = found.locked;
+      else if (found?.declared !== undefined) versions[name] = `${found.declared} (declared)`;
     }
     const byFile = entry.detect.files.some((f) => manifest.files.has(f));
     if (Object.keys(versions).length === 0 && !byFile) return [];

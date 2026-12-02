@@ -11,8 +11,8 @@ import {
   type StackEntry,
 } from "@kdsah-hq/shared";
 import { loadShippedRegistry, VERIFIED_SOURCES } from "@kdsah-hq/skills";
-import { fetchSkill, verifiedSkill, type SkillCacheOptions, type SkillPin } from "./cache.js";
-import { hashSkillFiles, listScripts, readSkillFolder, toSkillFiles } from "./folder.js";
+import type { SkillCache, SkillPin } from "./cache.js";
+import { hashSkillFiles, listScripts, toSkillFiles } from "./folder.js";
 import { readSkillsLock } from "./project.js";
 
 export interface SkillPreview {
@@ -51,10 +51,9 @@ export const trustOf = (
 export const previewSkill = async (
   repoRoot: string,
   pin: SkillPin & { scope?: SkillScope },
-  options: SkillCacheOptions & { shipped?: readonly StackEntry[] },
+  options: { cache: SkillCache; shipped?: readonly StackEntry[] },
 ): Promise<SkillPreview> => {
-  const dir = await fetchSkill(pin, options);
-  const files = readSkillFolder(dir);
+  const files = await options.cache.fetch(pin);
   const entry: LockedSkill = {
     source: pin.source,
     skill: pin.skill,
@@ -68,8 +67,8 @@ export const previewSkill = async (
   let diff: SkillDiff | undefined;
   if (replaces !== undefined) {
     try {
-      const before = await verifiedSkill(replaces, options);
-      diff = diffSkillFiles(toSkillFiles(before.files), toSkillFiles(files));
+      const before = await options.cache.verified(replaces);
+      diff = diffSkillFiles(toSkillFiles(before), toSkillFiles(files));
     } catch {
       diff = undefined; // the old version is gone or changed: the user sees the new files in full
     }

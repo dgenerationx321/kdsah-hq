@@ -88,23 +88,41 @@ const readers: Record<(typeof MANIFEST_FILES)[number], (text: string, packages: 
     "yarn.lock": (text, packages) => {
       // Classic: `"next@^15.0.0", next@^15.1.0:` then `  version "15.1.4"`.
       // Berry: `"next@npm:^15.0.0":` then `  version: 15.1.4`.
-      let names: string[] = [];
+      // A name can appear in several blocks (one per resolved version, sorted by spec): the version
+      // that counts is the block whose specs include the range package.json declares.
+      const blocks = new Map<string, { ranges: string[]; version: string }[]>();
+      let specs: { name: string; range: string }[] = [];
       for (const line of text.replaceAll("\r\n", "\n").split("\n")) {
         if (line.startsWith("#") || line.trim() === "") continue;
         if (!line.startsWith(" ")) {
-          names = line
+          specs = line
             .replace(/:$/u, "")
             .split(",")
             .map((spec) => spec.trim().replaceAll('"', ""))
-            .map((spec) => spec.slice(0, spec.indexOf("@", 1)))
-            .filter((name) => name !== "" && name !== "__metadata");
+            .flatMap((spec) => {
+              const at = spec.indexOf("@", 1);
+              if (at < 1) return [];
+              return [{ name: spec.slice(0, at), range: spec.slice(at + 1).replace(/^npm:/u, "") }];
+            });
           continue;
         }
         const version = /^\s+version:?\s+"?([^"\s]+)"?/u.exec(line)?.[1];
-        if (version !== undefined) {
-          for (const name of names) lock(packages, name, version);
-          names = [];
+        if (version === undefined) continue;
+        for (const { name, range } of specs) {
+          const list = blocks.get(name) ?? [];
+          const block = list.find((b) => b.version === version);
+          if (block === undefined) list.push({ ranges: [range], version });
+          else block.ranges.push(range);
+          blocks.set(name, list);
         }
+        specs = [];
+      }
+      for (const [name, list] of blocks) {
+        const declared = packages[name]?.declared;
+        const match =
+          list.find((b) => declared !== undefined && b.ranges.includes(declared)) ??
+          (list.length === 1 ? list[0] : undefined);
+        if (match !== undefined) lock(packages, name, match.version);
       }
     },
     "composer.json": (text, packages) => {

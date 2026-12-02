@@ -33,3 +33,16 @@ Stopped at / next step: PR, independent review, CI.
 - Install: preview (tier, scripts, diff) and lock entry written.
 - Delivery: copies to the adapter's folder, removes stale HQ copies, leaves tracked or foreign folders,
   exclude lists them; a real provision gives the role file its mission, stack and knowledge.
+
+## Review fixes (independent review of PR #44)
+
+- Delivery record moved to HQ's home and validated (known folders, single-segment names); skills folders
+  reached through a link are never written; record written before copying; copies from verified bytes.
+- Third-party skills read from the commit's tree (no checkout: line endings, filters and links cannot
+  change a byte or escape the repository); single flight per skill; a lasting mismatch backs off.
+- A broken repository file never stops an agent (delivery errors are warnings; guarded folder reads;
+  each project registry file on its own).
+- Stack detection cached (5 s, re-read on change); stack domains not wired into the network until OQ-20.
+- yarn.lock picks the declared range's version; declared ranges marked; registry skills go only where
+  their stack is detected; skill names compare case-insensitively; every skip warns.
+- Tests for each, including a hostile record, committed links, autocrlf and concurrent starts.

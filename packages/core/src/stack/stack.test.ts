@@ -35,7 +35,7 @@ describe("detectStacks", () => {
     });
     expect(stacks.map((s) => [s.id, s.versions])).toEqual([
       ["nextjs", { next: "15.1.4" }],
-      ["django", { django: "5.1" }],
+      ["django", { django: "5.1 (declared)" }],
       ["docker", {}],
     ]);
     expect(stacks[0]).toMatchObject({ domains: ["nextjs.org"], notes: [expect.any(String)] });
