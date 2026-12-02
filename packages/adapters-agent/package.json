@@ -23,6 +23,9 @@
     },
     "./mcp-proxy": {
       "default": "./dist/bridge/mcp-proxy.js"
+    },
+    "./git-credential": {
+      "default": "./dist/bridge/git-credential.js"
     }
   },
   "files": [
