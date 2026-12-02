@@ -1,9 +1,11 @@
 import {
   SIZE_WEIGHT,
+  type AgentId,
   type AgentRow,
   type AgentsState,
   type MilestonesState,
   type PrioritiesState,
+  type TaskId,
   type TaskRow,
   type TaskStatus,
   type TasksState,
@@ -48,8 +50,8 @@ export interface SchedulerInput {
 }
 
 export interface Assignment {
-  taskId: string;
-  agentId: string;
+  taskId: TaskId;
+  agentId: AgentId;
   branch: string;
 }
 

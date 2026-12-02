@@ -22,6 +22,7 @@ import type { ProjectRegistry } from "../projects/registry.js";
 import type { ProjectRuntime } from "../projects/runtime.js";
 import type { TerminalMirrors } from "../terminals/mirrors.js";
 import { provisionWorkspace } from "../workspace/plain.js";
+import { defaultMachineMax, scheduleProject } from "./scheduling.js";
 import { validateSessionEnv } from "./session-env.js";
 import { mintAgentToken } from "./tokens.js";
 
@@ -55,6 +56,8 @@ export interface AgentWiring {
   pollMs?: number;
   /** Stops the wiring's own background work (timers); called when the supervisor stops. */
   close?(): void | Promise<void>;
+  /** How many agents this machine runs at once (default: the §1.17 suggestion from CPUs and RAM). */
+  machineMax?: number;
 }
 
 export interface AgentSupervisor {
@@ -295,6 +298,41 @@ export const createAgentSupervisor = (deps: {
     logger.info({ projectId, agentId }, "agent session started");
   };
 
+  const machineMax = wiring.machineMax ?? defaultMachineMax();
+
+  /**
+   * The scheduler (§2.5, ADR 0027): ready tasks to free agents, recorded with a message to each; an agent
+   * whose session runs gets the wake nudge, one without a session is started with its task.
+   */
+  const assignNow = async (projectId: string): Promise<void> => {
+    const { assignments, events } = scheduleProject(projectId, {
+      registry,
+      machineMax,
+      projects: wiredProjects,
+    });
+    if (events.length === 0) return;
+    append(registry.runtime(projectId), events);
+    const runtime = runtimeFor(projectId);
+    for (const a of assignments) {
+      try {
+        if (await runtime.sessionHost.isAlive(a.agentId)) {
+          runtime.sessionHost.write(a.agentId, WAKE_NUDGE);
+        } else {
+          await startAgentNow(
+            projectId,
+            a.agentId,
+            `You have been assigned task ${a.taskId}. Call get_my_task to start; your branch is ${a.branch}.`,
+          );
+        }
+      } catch (error) {
+        logger.warn(
+          { err: error, projectId, agentId: a.agentId },
+          "could not start assigned agent",
+        );
+      }
+    }
+  };
+
   const reconcileNow = async (projectId: string): Promise<void> => {
     const project = registry.runtime(projectId);
     const runtime = runtimeFor(projectId);
@@ -510,7 +548,11 @@ export const createAgentSupervisor = (deps: {
           const recovering = pendingRecovery.has(projectId);
           void queued(projectId, async () => {
             const pending = pendingRecovery.get(projectId);
-            if (pending === undefined) return reconcileNow(projectId);
+            if (pending === undefined) {
+              await reconcileNow(projectId);
+              await assignNow(projectId);
+              return;
+            }
             if (Date.now() < pending.nextAt) return; // backing off
             await runRecovery(projectId);
             logger.info({ projectId }, "recovery completed on retry");

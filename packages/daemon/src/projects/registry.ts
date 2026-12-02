@@ -29,6 +29,11 @@ export type RegisterOutcome =
 export interface ProjectRegistry {
   list(): ProjectSummary[];
   get(id: string): ProjectSummary;
+  /**
+   * The project's committed `project.json` (§2.6: checks, mode, limits), read from its folder on each
+   * call so an edit takes effect; undefined when missing or invalid (callers use the defaults).
+   */
+  config(id: string): ProjectJson | undefined;
   runtime(id: string): ProjectRuntime;
   register(body: RegisterProjectBody): Promise<RegisterOutcome>;
   pause(id: string): ProjectSummary;
@@ -246,6 +251,17 @@ export const createProjectRegistry = (deps: {
         .all()
         .map(summary),
     get: (id) => summary(requireRow(id)),
+    config: (id) => {
+      try {
+        return readProjectJson(requireRow(id).repoRoot);
+      } catch (error) {
+        deps.logger.warn(
+          { err: error, projectId: id },
+          "project.json is not valid; using defaults",
+        );
+        return undefined;
+      }
+    },
     runtime,
 
     register(body) {
