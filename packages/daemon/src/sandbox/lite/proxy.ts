@@ -59,9 +59,11 @@ export const startAgentProxy = async (policy: ProxyPolicy): Promise<AgentProxy> 
     const port = url.port === "" ? 80 : Number(url.port);
     if (!policy.allows(host)) {
       policy.onBlocked(host, port);
-      res.writeHead(403, { "content-type": "text/plain" }).end(
-        `KDSah-HQ: ${host} is not on this agent's allowlist; ask for it with request_access.\n`,
-      );
+      res
+        .writeHead(403, { "content-type": "text/plain" })
+        .end(
+          `KDSah-HQ: ${host} is not on this agent's allowlist; ask for it with request_access.\n`,
+        );
       return;
     }
     const headers = { ...req.headers };

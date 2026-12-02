@@ -86,6 +86,8 @@ export interface SandboxHandle {
   agentId: AgentId;
   mode: SandboxMode;
   workspace: string;
+  /** Extra environment the sandbox gives the agent's session (Lite: its proxy; never secrets, ADR 0018). */
+  env?: Record<string, string>;
 }
 
 /** Pointer to a secret in the OS keychain or sbx secret store; never the secret itself. */

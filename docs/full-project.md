@@ -296,7 +296,7 @@ Every agent starts with no internet beyond what its role and stack need, and any
 **Enforcement by mode**
 
 - sbx: hard boundary. HQ writes the merged allowlist into the agent's sandbox network policy (deny-by-default) and updates it on every grant or expiry.
-- Lite: best effort, shown as such in the UI. Agent processes run with an HQ-owned HTTP(S) proxy in their environment that allows only listed domains and logs the rest; `PreToolUse` also checks web-fetch tools and `curl`/`wget` commands against the list. A process that ignores proxy settings is not stopped, which is why Lite mode carries a warning.
+- Lite: best effort, shown as such in the UI. Agent processes run with an HQ-owned HTTP(S) proxy in their environment — one port per agent, so the log names the agent (ADR 0018) — that allows only listed domains and logs the rest as `network.blocked` events; `PreToolUse` also checks web-fetch tools and `curl`/`wget` commands against the list. A process that ignores proxy settings is not stopped, which is why Lite mode carries a warning.
 
 **Visibility.** Settings → Network shows each agent's effective list with the layer each entry came from, plus a log of blocked requests (Lite proxy log; sbx where the policy reports it) with one-click "request on the agent's behalf". Domains that let data out easily (paste sites, file-sharing, generic webhooks) show a warning before approval.
 

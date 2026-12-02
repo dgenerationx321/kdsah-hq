@@ -11,6 +11,7 @@ import {
   type GateRunner,
   type GitProvider,
   type HqEvent,
+  type SandboxAdapter,
   type IdGen,
   type Logger,
   type SessionHost,
@@ -35,6 +36,8 @@ export interface AgentRuntime {
   requiredGates?: readonly GateKind[];
   /** Extra environment for agent sessions (never secrets; agents get an allowlisted env otherwise). */
   sessionEnv?: Record<string, string>;
+  /** Where the agent runs (Lite proxy and credential helper, or sbx); absent: a plain process. */
+  sandbox?: SandboxAdapter;
 }
 
 export interface AgentWiring {
@@ -249,7 +252,9 @@ export const createAgentSupervisor = (deps: {
           fix: "Open HQ in your browser and add a passkey (Windows Hello, Touch ID or a security key).",
         });
       }
+      const handle = await runtime.sandbox?.create(agent, workspace);
       await runtime.sessionHost.start(agent, runtime.adapter.launchCommand(agent), workspace, {
+        ...handle?.env,
         ...runtime.sessionEnv,
         ...(prompt === undefined ? {} : { HQ_RESUME_PROMPT: prompt }),
       });
@@ -420,6 +425,7 @@ export const createAgentSupervisor = (deps: {
     for (const agent of Object.values(project.engine.state("agents"))) {
       // Revoked first, so the agent cannot act while its session is being ended.
       if (agent.status !== "stopped") revoke(project, projectId, agent.id);
+      await runtime.sandbox?.stop(agent).catch(() => undefined);
       await runtime.sessionHost.kill(agent.id).catch((error: unknown) => {
         failed.push(agent.id);
         logger.warn({ err: error, projectId, agentId: agent.id }, "could not stop agent");

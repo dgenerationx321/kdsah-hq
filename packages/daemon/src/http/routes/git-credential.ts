@@ -20,7 +20,9 @@ const repoPath = (path: string): string =>
     .toLowerCase();
 
 /** The host and repo path of an HTTPS remote; undefined for SSH remotes (no helper needed). */
-export const httpsRemote = (remote: string | undefined): { host: string; path: string } | undefined => {
+export const httpsRemote = (
+  remote: string | undefined,
+): { host: string; path: string } | undefined => {
   if (remote === undefined) return undefined;
   try {
     const url = new URL(remote);
@@ -68,14 +70,22 @@ export const registerGitCredentialRoute = (
     }
     const parsed = CredentialRequestSchema.safeParse(request.body);
     if (!parsed.success) {
-      throw hqErrorFromZod("VALIDATION_FAILED", "The credential request is not valid", parsed.error);
+      throw hqErrorFromZod(
+        "VALIDATION_FAILED",
+        "The credential request is not valid",
+        parsed.error,
+      );
     }
     const remote = httpsRemote(registry.get(caller.projectId).remoteUrl);
     const asked = { host: parsed.data.host.toLowerCase(), path: repoPath(parsed.data.path) };
-    if (remote === undefined || remote.host !== asked.host || remote.path !== asked.path) {
-      throw new HqError("FORBIDDEN", "HQ gives credentials only for this project's own repository", {
-        fix: "Push to the project's origin remote.",
-      });
+    if (remote?.host !== asked.host || remote.path !== asked.path) {
+      throw new HqError(
+        "FORBIDDEN",
+        "HQ gives credentials only for this project's own repository",
+        {
+          fix: "Push to the project's origin remote.",
+        },
+      );
     }
     const account = accountFor(await accounts.list(), caller.projectId, remote.host);
     const secret = account === undefined ? undefined : await accounts.secretOf(account.id);
