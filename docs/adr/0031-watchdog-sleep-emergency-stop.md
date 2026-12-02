@@ -28,10 +28,12 @@ watchdog avoids counting sleep as idleness, and what an emergency stop records.
    the agent becomes `stuck` (reason `watchdog`), the lead gets a `blocker` message, and the user an
    `escalation` item (once per agent and task). A stuck agent is left alone until it shows activity again.
 4. **Offline agents with active work** (an assigned task in `assigned` … `gates`) whose session was lost
-   (not stopped by the user, an emergency stop or a passkey reset — reason `user` — which stay stopped):
+   or that were stopped with their project (reason `session_lost`, none, or `project` — an emergency stop,
+   a pause or a passkey reset; only an agent the user stopped by itself, reason `user`, stays stopped):
    strikes 1 and 2 restart it, a window apart; strike 3 escalates as above and, for a task in `assigned`
    or `in_progress`, gives it back to `todo` (branch kept), so the scheduler can pick another agent. The
-   watchdog acts only in active projects and only while agents may start (a passkey exists). A stuck
+   watchdog acts only in active projects and only while agents may start (a passkey exists), so agents
+   stopped with their project come back once it is resumed. A stuck
    agent's own hooks bring it back to work once it shows life.
 5. **Sleep.** The daemon checks the wall clock every 15 s; a gap of more than a minute beyond that means
    the machine slept: every project runs its recovery pass (sessions checked, dead ones restarted with the

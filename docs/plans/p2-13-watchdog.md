@@ -35,5 +35,8 @@ Stopped at / next step: PR, independent review, CI.
   token at once, also for a project this daemon does not run.
 - Escalation re-reads the task and says whether it was requeued; no blocker message to a stuck lead;
   CLI `emergency-stop` with no daemon says so and exits 0.
+- Second review: stops with the project use reason `project` (the watchdog brings those agents back
+  after resume; only a single-agent user stop stays stopped); an agent back from stuck is watched
+  again; no duplicate revoke on emergency stop.
 - Tests: user-stopped agents ignored; lifecycle vs progress in the projection; emergency stop then no
   watchdog action.

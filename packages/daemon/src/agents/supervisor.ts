@@ -760,7 +760,12 @@ export const createAgentSupervisor = (deps: {
     const failed: string[] = [];
     for (const agent of Object.values(project.engine.state("agents"))) {
       // Revoked first, so the agent cannot act while its session is being ended.
-      if (agent.status !== "stopped") revoke(project, projectId, agent.id);
+      // Stopped with its project (pause, emergency, passkey reset): reason `project`, so the watchdog
+      // brings it back once the project runs again. Already revoked by an emergency stop: not twice.
+      const alreadyRevoked = agent.status === "offline" && agent.reason === "project";
+      if (agent.status !== "stopped" && !alreadyRevoked) {
+        revoke(project, projectId, agent.id, "project");
+      }
       await runtime
         .sandboxFor?.(agent)
         ?.stop(agent)
@@ -996,7 +1001,7 @@ export const createAgentSupervisor = (deps: {
         registry.pause(id, "emergency");
         const project = registry.runtime(id);
         for (const agent of Object.values(project.engine.state("agents"))) {
-          if (agent.status !== "stopped") revoke(project, id, agent.id);
+          if (agent.status !== "stopped") revoke(project, id, agent.id, "project");
         }
       }
       const results = await Promise.allSettled(

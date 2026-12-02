@@ -169,5 +169,19 @@ describe("watchdog projection (ADR 0031)", () => {
       stored({ type: "tool.used", agentId: "ravi", tool: "Edit", target: "src/a.ts" }, "ravi", 43),
     );
     expect(state.ravi).toMatchObject({ strike: 0, lastActivityAt: at(43) });
+    // Escalated (strike 3), then back through its own hooks: watched from scratch again.
+    state = watchdogProjection.apply(
+      state,
+      stored(
+        { type: "watchdog.stuck", agentId: "ravi", strike: 3, action: "escalate", idleMinutes: 60 },
+        "hq",
+        100,
+      ),
+    );
+    state = watchdogProjection.apply(
+      state,
+      stored({ type: "agent.state", agentId: "ravi", status: "working" }, "ravi", 101),
+    );
+    expect(state.ravi?.strike).toBe(0);
   });
 });

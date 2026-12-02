@@ -37,7 +37,7 @@ export const registerEmergencyRoutes = (
           type: "agent.state",
           agentId: agent.id,
           status: "offline",
-          reason: "user",
+          reason: "project",
           tokenHash: mintAgentToken().tokenHash,
         },
         { actor: "hq" },

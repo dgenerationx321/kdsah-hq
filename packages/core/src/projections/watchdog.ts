@@ -23,7 +23,11 @@ export const watchdogProjection: Projection<WatchdogState> = {
     if (e.actor === "user" || e.actor === "hq") return state;
     const row = state[e.actor];
     if (row === undefined) return state;
-    if (e.type === "agent.state") return { ...state, [e.actor]: { ...row, lastActivityAt: e.at } };
+    if (e.type === "agent.state") {
+      // Back from stuck (strike 3): watched from scratch again; otherwise only the clock moves.
+      const strike = row.strike === 3 ? 0 : row.strike;
+      return { ...state, [e.actor]: { ...row, lastActivityAt: e.at, strike } };
+    }
     return { ...state, [e.actor]: { agentId: row.agentId, lastActivityAt: e.at, strike: 0 } };
   },
 };
