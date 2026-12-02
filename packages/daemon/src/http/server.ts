@@ -17,6 +17,7 @@ import { registerAccountRoutes } from "./routes/accounts.js";
 import { registerGitCredentialRoute } from "./routes/git-credential.js";
 import { registerActionRoutes } from "./routes/actions.js";
 import { registerApprovalRoutes } from "./routes/approvals.js";
+import { registerPasskeyPage } from "./routes/passkey-page.js";
 import { registerDaemonRoutes } from "./routes/daemon.js";
 import { registerProjectRoutes } from "./routes/projects.js";
 import { registerSetupRoutes } from "./routes/setup.js";
@@ -73,6 +74,7 @@ export const buildServer = async (deps: ServerDeps): Promise<FastifyInstance> =>
   );
   registerDaemonRoutes(app, deps.onShutdown);
   registerSetupRoutes(app, deps.checkEnv);
+  registerPasskeyPage(app, deps.tokens, deps.port);
   registerHookRoutes(app, deps.registry, {
     home: deps.home,
     port: deps.port,

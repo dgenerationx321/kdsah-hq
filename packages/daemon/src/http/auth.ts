@@ -11,8 +11,9 @@ export type Caller = "local" | "browser";
  * - "local": local CLI token only (e.g. shutdown)
  * - "agent": the route checks the agent's own token itself (hooks, MCP — P0-09)
  * - "ws": WebSocket upgrade — token in the `bearer.<token>` subprotocol, plus the Origin check
+ * - "public": a static page asset with no secret in it (the passkey page, P1-18); the host check holds
  */
-export type RouteAuth = "token" | "local" | "agent" | "ws";
+export type RouteAuth = "token" | "local" | "agent" | "ws" | "public";
 
 /** The subprotocol a client offers next to its token, and the one the server answers with. */
 export const WS_PROTOCOL = "kdsah-hq.v1";
@@ -74,7 +75,7 @@ export const registerAuth = (
       return;
     }
     const mode: RouteAuth = request.routeOptions.config.auth ?? "token";
-    if (mode === "agent") {
+    if (mode === "agent" || mode === "public") {
       done();
       return;
     }

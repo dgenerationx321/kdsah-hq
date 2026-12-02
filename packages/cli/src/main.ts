@@ -3,11 +3,14 @@ import { z } from "zod";
 import { HqError, isHqError, ProjectSummarySchema } from "@kdsah-hq/shared";
 import { parseCli, USAGE, UsageError } from "./args.js";
 import { callOk } from "./client.js";
+import { openInBrowser } from "./commands/browser.js";
 import { formatSetupReport } from "./commands/doctor.js";
 import { openProject } from "./commands/open.js";
 import { formatProjects, listProjects, resolveProject } from "./commands/projects.js";
 import { ensureDaemon, findRunningDaemon, stopDaemon, type DaemonDeps } from "./daemon.js";
 import type { CliIo } from "./io.js";
+
+const BrowserLinkSchema = z.object({ url: z.string().startsWith("http://localhost:") });
 
 const PasskeyResetSchema = z.object({
   reset: z.literal(true),
@@ -23,6 +26,8 @@ export interface CliDeps {
   /** Daemon entry script (tests); defaults to @kdsah-hq/daemon/main. */
   daemonEntry?: string;
   checkEnv?: CheckEnv;
+  /** Opens a URL in the browser (tests inject one); default: the OS opener, no shell. */
+  openUrl?: (url: string) => Promise<boolean>;
 }
 
 const DEFAULT_PORT = 7420;
@@ -97,6 +102,23 @@ export const runCli = async (argv: readonly string[], deps: CliDeps): Promise<nu
         io.out(`Project ${updated.id} is now ${updated.status}`);
         return 0;
       }
+      case "passkeys-add": {
+        const port = parsePort(args.port);
+        const { info } = await ensureDaemon(daemonDeps, port, args.port !== undefined);
+        const { url } = await callOk(BrowserLinkSchema, info, "/api/browser-link");
+        if (await (deps.openUrl ?? openInBrowser)(url)) {
+          io.out(
+            "Opened HQ's passkey page in your browser. Add a passkey there (Windows Hello, Touch ID or a security key).",
+          );
+          return 0;
+        }
+        // The link holds this session's browser token: shown only on the user's own terminal.
+        io.out(
+          "Could not open a browser. Open this link yourself (keep it private, it works until HQ restarts):",
+        );
+        io.out(url);
+        return 0;
+      }
       case "passkeys-reset": {
         const info = await runningDaemon();
         if (info === undefined)
@@ -115,7 +137,7 @@ export const runCli = async (argv: readonly string[], deps: CliDeps): Promise<nu
             ? "Every passkey was removed and every agent stopped."
             : "Every passkey was removed (no agents were connected).",
         );
-        io.out("Open HQ in your browser and add a new passkey before starting agents again.");
+        io.out("Add a new passkey before starting agents again: npx kdsah-hq passkeys add");
         return 0;
       }
       case "stop": {

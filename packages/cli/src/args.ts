@@ -2,7 +2,16 @@ import { parseArgs } from "node:util";
 import { HqError } from "@kdsah-hq/shared";
 
 export type CliCommand =
-  "open" | "list" | "pause" | "resume" | "stop" | "doctor" | "passkeys-reset" | "help" | "version";
+  | "open"
+  | "list"
+  | "pause"
+  | "resume"
+  | "stop"
+  | "doctor"
+  | "passkeys-add"
+  | "passkeys-reset"
+  | "help"
+  | "version";
 
 export interface CliArgs {
   command: CliCommand;
@@ -30,7 +39,8 @@ Commands:
   resume <project>   Start a paused project again
   stop               Stop the daemon
   doctor             Check this machine's setup
-  passkeys reset     Forget every passkey (stops every agent first); add a new one in the browser
+  passkeys add       Open HQ's passkey page in your browser (agents start only after one exists)
+  passkeys reset     Forget every passkey (stops every agent first); then add a new one
 
 Options:
   --port <n>         Port for a daemon this run starts (default 7420)
@@ -71,10 +81,10 @@ export const parseCli = (argv: readonly string[]): CliArgs => {
   if (first !== undefined && !COMMANDS.has(first))
     throw new UsageError(`Unknown command: ${first}`);
   if (first === "passkeys") {
-    if (second !== "reset" || rest.length > 0) {
-      throw new UsageError("Use: npx kdsah-hq passkeys reset");
+    if ((second !== "reset" && second !== "add") || rest.length > 0) {
+      throw new UsageError("Use: npx kdsah-hq passkeys add, or npx kdsah-hq passkeys reset");
     }
-    return { command: "passkeys-reset" };
+    return { command: second === "add" ? "passkeys-add" : "passkeys-reset" };
   }
   const command = (first ?? "open") as CliCommand;
   if (
