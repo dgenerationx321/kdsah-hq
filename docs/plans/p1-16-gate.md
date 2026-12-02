@@ -5,8 +5,8 @@ ADR 0023.
 Goal: the automated half of the Phase 1 gate in CI, and a runbook plus tooling for the eight real runs
 that wait for the user.
 Branch: `feat/p1-gate`
-Status: In progress (autonomous mode)
-Stopped at / next step: PR, independent review, CI; then the user's real-account gate run (stop point).
+Status: Done (merged in PR #34)
+Stopped at / next step: merged; the real-account gate run (docs/runbooks/phase-1-gate.md) waits for the user.
 
 ## Design (ADR 0023)
 
