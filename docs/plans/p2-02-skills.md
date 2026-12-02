@@ -4,8 +4,8 @@ Spec: full-project.md §1.10, §1.10.1, §2.7; ADR 0025 (the lead takes any inpu
 Goal: `packages/skills` ships the seven v1 role files and every core skill, validated, so later tasks
 deliver them to agents (P2-03) and score them in benchmarks (P2-16).
 Branch: `feat/p2-skills`
-Status: In progress (autonomous mode)
-Stopped at / next step: PR, independent review, CI; then P2-03.
+Status: In progress (autonomous mode) — PR open
+Stopped at / next step: review fixes in; CI, then merge; then P2-03.
 
 ## Design
 
