@@ -88,7 +88,12 @@ describe("hook receiver", () => {
     ] as const) {
       const response = await hook(daemon, "meera", event, tokens.meera, body);
       expect(response.status, event).toBe(200);
-      expect(await response.json()).toEqual({});
+      const answer: unknown = await response.json();
+      if (event === "PreToolUse") {
+        expect(answer).toMatchObject({ hookSpecificOutput: { permissionDecision: "allow" } });
+      } else {
+        expect(answer).toEqual({});
+      }
     }
     const states = [...runtime.store.since(before)].map((e) =>
       e.type === "agent.state" ? e.status : e.type,

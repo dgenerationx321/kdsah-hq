@@ -1,6 +1,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
+import { readJsonLines } from "../usage/jsonl.js";
 import {
   HqError,
   type Agent,
@@ -88,19 +89,11 @@ export const createFakeAgentAdapter = (options: FakeAgentAdapterOptions): AgentA
   },
 
   parseUsage: (transcriptPath, sinceOffset) => {
-    if (!existsSync(transcriptPath)) return [];
-    const text = readFileSync(transcriptPath).subarray(sinceOffset).toString("utf8");
-    // Only complete lines: the agent may be appending right now, so the last line can be partial.
-    const complete = text.slice(0, text.lastIndexOf("\n") + 1);
+    const { lines, nextOffset } = readJsonLines(transcriptPath, sinceOffset);
     const usage: Usage[] = [];
-    for (const line of complete.split("\n")) {
-      if (line.trim() === "") continue;
-      let value: Record<string, unknown>;
-      try {
-        value = JSON.parse(line) as Record<string, unknown>;
-      } catch {
-        continue; // not a JSON line, or an offset in the middle of one
-      }
+    for (const { value: raw } of lines) {
+      if (typeof raw !== "object" || raw === null) continue;
+      const value = raw as Record<string, unknown>;
       if (value.type !== "usage" || typeof value.model !== "string") continue;
       usage.push({
         model: value.model,
@@ -110,7 +103,7 @@ export const createFakeAgentAdapter = (options: FakeAgentAdapterOptions): AgentA
         cacheWrite: Number(value.cacheWrite ?? 0),
       });
     }
-    return usage;
+    return { usage, nextOffset };
   },
 
   isAuthError: (signal) => signalText(signal).includes(AUTH_MARKER),

@@ -112,11 +112,11 @@ describe("fake agent adapter", () => {
         `${JSON.stringify({ type: "usage", step: 2, model: "fake-small", inputTokens: 5, outputTokens: 1, cacheRead: 0, cacheWrite: 0 })}\n`,
     );
     const a = adapter();
-    expect(a.parseUsage(transcript, 0)).toHaveLength(2);
-    expect(a.parseUsage(transcript, Buffer.byteLength(first))).toEqual([
+    expect(a.parseUsage(transcript, 0).usage).toHaveLength(2);
+    expect(a.parseUsage(transcript, Buffer.byteLength(first)).usage).toEqual([
       { model: "fake-small", inputTokens: 5, outputTokens: 1, cacheRead: 0, cacheWrite: 0 },
     ]);
-    expect(a.parseUsage(join(dir, "missing.jsonl"), 0)).toEqual([]);
+    expect(a.parseUsage(join(dir, "missing.jsonl"), 0).usage).toEqual([]);
   });
 
   it("detects scripted auth and rate-limit markers", () => {
@@ -138,7 +138,7 @@ describe("review of PR #12: usage parsing", () => {
       transcript,
       `${JSON.stringify({ type: "usage", step: 1, model: "m", inputTokens: 1, outputTokens: 1, cacheRead: 0, cacheWrite: 0 })}\n{"type":"usa`,
     );
-    expect(adapter().parseUsage(transcript, 0)).toHaveLength(1);
-    expect(adapter().parseUsage(transcript, 5)).toEqual([]);
+    expect(adapter().parseUsage(transcript, 0).usage).toHaveLength(1);
+    expect(adapter().parseUsage(transcript, 5).usage).toEqual([]);
   });
 });

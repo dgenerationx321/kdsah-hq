@@ -1,0 +1,13 @@
+{
+  "auth": [
+    "Invalid API key · Please run /login",
+    "OAuth token has expired. Please obtain a new token or refresh your existing token.",
+    "API Error: 401 {\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"message\":\"invalid x-api-key\"}}",
+    "Not logged in · Please run /login"
+  ],
+  "notAuth": ["Claude needs your permission to use Bash", "Claude is waiting for your input"],
+  "rateLimitEpoch": "Claude AI usage limit reached|1764669600",
+  "rateLimitWallClock": "5-hour limit reached ∙ resets 3pm (Asia/Kolkata)",
+  "rateLimitPlain": "Claude usage limit reached. Your limit will reset at 5:30pm (America/New_York).",
+  "rateLimitNoTime": "API Error: 429 {\"type\":\"error\",\"error\":{\"type\":\"rate_limit_error\",\"message\":\"Number of request tokens has exceeded your per-minute rate limit\"}}"
+}

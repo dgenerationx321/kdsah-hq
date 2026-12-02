@@ -110,6 +110,18 @@ const TEMP_DIRS = [
 ];
 
 /** The deny answer both Claude Code and Codex enforce (stdout JSON; "allow" is an empty answer). */
+/**
+ * An explicit allow (ADR 0015): an empty answer means "no decision" to the CLIs, which then ask a human
+ * for every edit — HQ's guard is the one decider (§1.2 enforce, don't ask).
+ */
+export const ALLOW_BODY = {
+  hookSpecificOutput: {
+    hookEventName: "PreToolUse",
+    permissionDecision: "allow",
+    permissionDecisionReason: "Checked by KDSah-HQ",
+  },
+} as const;
+
 const denyBody = (reason: string) => ({
   hookSpecificOutput: {
     hookEventName: "PreToolUse",
@@ -168,7 +180,7 @@ export const decidePreToolUse = async (
           reason: "HQ could not tell which tool this is",
         }
       : evaluatePreToolUse(ctx, call);
-  if (decision.decision === "allow") return { body: {}, events: [] };
+  if (decision.decision === "allow") return { body: ALLOW_BODY, events: [] };
   const target = toolTarget(payload.tool_input, payload.cwd);
   return {
     body: denyBody(decision.reason),
