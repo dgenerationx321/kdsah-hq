@@ -4,8 +4,8 @@ Spec: full-project.md §1.13, §1.17 (CLI); ADR 0011, ADR 0024.
 Goal: the user can add the first passkey without the Phase 3 UI, so the real-account gate run can start
 agents. Asked and approved by the user 2026-12-02.
 Branch: `feat/p1-passkey-page`
-Status: In progress (autonomous mode)
-Stopped at / next step: PR, independent review, CI green; then real-account run 1 with the user.
+Status: Done (merged in PR #36)
+Stopped at / next step: merged; real-account run 1 with the user.
 
 ## Design (ADR 0024)
 

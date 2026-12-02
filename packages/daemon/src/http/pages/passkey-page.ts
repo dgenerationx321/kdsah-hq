@@ -12,7 +12,7 @@ export const PASSKEY_HTML = `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<title>KDSah-HQ — Passkey</title>
+<title>KDSah-HQ — Passkey / पासकी</title>
 <link rel="stylesheet" href="/passkey.css">
 <script src="/passkey.js" defer></script>
 </head>
@@ -20,14 +20,14 @@ export const PASSKEY_HTML = `<!doctype html>
 <main>
   <h1>KDSah-HQ</h1>
   <p class="lead">Add a passkey so your agents can start. Every approval you give later needs it.</p>
-  <p class="lead" lang="hi">पासकी जोड़ें ताकि आपके एजेंट शुरू हो सकें। आगे हर मंज़ूरी के लिए इसकी ज़रूरत होगी।</p>
+  <p class="lead" lang="hi">पासकी जोड़ें ताकि आपके एजेंट शुरू हो सकें। आगे आप जो भी मंज़ूरी देंगे, हर एक के लिए इसकी ज़रूरत होगी।</p>
   <label for="name">Name for this passkey <span lang="hi">(पासकी का नाम)</span></label>
   <input id="name" maxlength="60" value="This computer" autocomplete="off">
   <button id="add" type="button">Add passkey <span lang="hi">/ पासकी जोड़ें</span></button>
   <p id="status" role="status" aria-live="polite"></p>
   <section aria-labelledby="have">
     <h2 id="have">Passkeys <span lang="hi">/ पासकियाँ</span></h2>
-    <ul id="list"><li>…</li></ul>
+    <ul id="list"><li>Loading / लोड हो रहा है</li></ul>
   </section>
 </main>
 </body>
@@ -66,7 +66,8 @@ ul { padding-left: 1.2rem; margin: 0; }
 export const PASSKEY_JS = `"use strict";
 (() => {
   const token = new URLSearchParams(location.hash.slice(1)).get("t");
-  // The fragment never reaches a server; drop it from the address bar and history too.
+  // The fragment never reaches a server. Drop it from the address bar (the browser's own history may
+  // still hold the first visit; the token works only until HQ restarts).
   history.replaceState(null, "", location.pathname);
   const $ = (id) => document.getElementById(id);
   const say = (text, kind) => { const s = $("status"); s.textContent = text; s.className = kind || ""; };
@@ -104,12 +105,12 @@ export const PASSKEY_JS = `"use strict";
         : keys.map((k) => Object.assign(document.createElement("li"), { textContent: k.name + " — " + new Date(k.createdAt).toLocaleString() }))));
       if (keys.length > 0) {
         $("add").disabled = true;
-        say("A passkey is set up; agents may start. More passkeys can be added from HQ's full screens later. / पासकी तैयार है।", "ok");
+        say("A passkey is set up; agents may start. More passkeys can be added from HQ's full screens later. / पासकी तैयार है; एजेंट शुरू हो सकते हैं। और पासकियाँ बाद में HQ की पूरी स्क्रीन से जोड़ी जा सकेंगी।", "ok");
       }
-    } catch (e) { list.replaceChildren(); say(String(e.message || e), "bad"); }
+    } catch (e) { list.replaceChildren(); say("HQ said / HQ का जवाब: " + String(e.message || e), "bad"); }
   };
   const add = async () => {
-    if (!window.PublicKeyCredential) { say("This browser cannot use passkeys. Try Chrome, Edge, Firefox or Safari.", "bad"); return; }
+    if (!window.PublicKeyCredential) { say("This browser cannot use passkeys; try Chrome, Edge, Firefox or Safari. / यह ब्राउज़र पासकी नहीं चला सकता; Chrome, Edge, Firefox या Safari आज़माएँ।", "bad"); return; }
     $("add").disabled = true;
     say("Follow your device's prompt… / अपने डिवाइस के निर्देश का पालन करें…");
     try {
@@ -119,10 +120,16 @@ export const PASSKEY_JS = `"use strict";
       await refresh();
     } catch (e) {
       $("add").disabled = false;
-      say(e && e.name === "NotAllowedError" ? "Cancelled or timed out; try again. / रद्द हुआ, फिर से कोशिश करें।" : String(e.message || e), "bad");
+      say(e && e.name === "NotAllowedError" ? "Cancelled or timed out; try again. / रद्द हुआ या समय निकल गया; फिर से कोशिश करें।" : "HQ said / HQ का जवाब: " + String(e.message || e), "bad");
     }
   };
-  if (!token) { say("Open this page with: npx kdsah-hq passkeys add", "bad"); $("add").disabled = true; return; }
+  // WebAuthn accepts only the origin HQ expects (http://localhost:<port>, ADR 0011).
+  if (location.hostname !== "localhost") {
+    say("Open this page as localhost: run npx kdsah-hq passkeys add. / यह पेज localhost से खोलें: npx kdsah-hq passkeys add चलाएँ।", "bad");
+    $("add").disabled = true;
+    return;
+  }
+  if (!token) { say("Open this page with: npx kdsah-hq passkeys add / यह पेज npx kdsah-hq passkeys add से खोलें।", "bad"); $("add").disabled = true; return; }
   $("add").addEventListener("click", () => { void add(); });
   void refresh();
 })();

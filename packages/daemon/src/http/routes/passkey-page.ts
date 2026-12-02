@@ -13,6 +13,7 @@ const send = (reply: FastifyReply, type: string, body: string): FastifyReply =>
     .header("content-type", `${type}; charset=utf-8`)
     .header("content-security-policy", CSP)
     .header("x-content-type-options", "nosniff")
+    .header("x-frame-options", "DENY")
     .header("referrer-policy", "no-referrer")
     .header("cache-control", "no-store")
     .send(body);

@@ -65,7 +65,8 @@ Each run has its own agent, task and file, so runs in the same repository never 
 
 1. In the test repository: `hq` → note the project id. The first time only: `hq passkeys add` opens
    HQ's passkey page in your browser; add a passkey there (Windows Hello, Touch ID or a security key).
-   Agents start only after one exists (ADR 0011).
+   Agents start only after one exists (ADR 0011). Note which browser you used and that the page opened
+   as `localhost` (first real check of the page on a real browser and authenticator).
 2. Connect the repository token (once per provider). The token is read without echo and piped, so it
    never lands in shell history or a process list; the OS keychain is the only place it is kept:
    ```bash

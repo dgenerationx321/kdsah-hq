@@ -43,12 +43,19 @@ describe("passkey page (P1-18)", () => {
       expect(res.headers.get("content-security-policy")).toContain("default-src 'none'");
       expect(res.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
       expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+      expect(res.headers.get("x-frame-options")).toBe("DENY");
       const body = await res.text();
       expect(body).not.toContain(daemon.browserToken);
       expect(body).not.toContain(daemon.localToken);
     }
     // The host check still holds (DNS rebinding): another name for this address is refused.
-    expect(await getWithHost(daemon.port, "/passkey", "evil.example:80")).toBe(403);
+    for (const host of [
+      "evil.example:80",
+      `127.0.0.1.evil:${String(daemon.port)}`,
+      "localhost:1",
+    ]) {
+      expect(await getWithHost(daemon.port, "/passkey", host), host).toBe(403);
+    }
     // Everything else still needs a token.
     expect((await fetch(`${daemon.url}/api/passkeys`)).status).toBe(401);
   });
@@ -63,7 +70,7 @@ describe("passkey page (P1-18)", () => {
     expect(url).toBe(`http://localhost:${String(daemon.port)}/passkey#t=${daemon.browserToken}`);
   });
 
-  it("lets the page register the first passkey with the token from its link", async () => {
+  it("lets the token from the link register the first passkey through the API the page uses", async () => {
     const daemon = await h.daemon(h.home());
     const { url } = (await (await h.api(daemon, "/api/browser-link")).json()) as { url: string };
     const token = new URLSearchParams(new URL(url).hash.slice(1)).get("t") ?? "";
