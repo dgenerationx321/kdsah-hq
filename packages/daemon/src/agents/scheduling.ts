@@ -37,23 +37,20 @@ export const scheduleProject = (
   const { registry } = deps;
   const project = registry.runtime(projectId);
   // The machine limit counts concurrent agents across projects (§1.4): every agent running a session
-  // for work, plus every agent holding a working task. A paused project has stopped its sandboxes and
-  // uses no slot.
-  const runningEverywhere = deps
-    .projects()
-    .filter((id) => registry.get(id).status === "active")
-    .reduce((sum, id) => {
-      const engine = registry.runtime(id).engine;
-      const running = new Set(
-        Object.values(engine.state("agents"))
-          .filter((a) => RUNNING.has(a.status))
-          .map((a) => a.id as string),
-      );
-      for (const t of Object.values(engine.state("tasks"))) {
-        if (WORKING.has(t.status) && t.assignee !== undefined) running.add(t.assignee);
-      }
-      return sum + running.size;
-    }, 0);
+  // for work, plus every agent holding a working task — in paused projects too, since pausing assigns
+  // nothing new but does not stop the agents already running.
+  const runningEverywhere = deps.projects().reduce((sum, id) => {
+    const engine = registry.runtime(id).engine;
+    const running = new Set(
+      Object.values(engine.state("agents"))
+        .filter((a) => RUNNING.has(a.status))
+        .map((a) => a.id as string),
+    );
+    for (const t of Object.values(engine.state("tasks"))) {
+      if (WORKING.has(t.status) && t.assignee !== undefined) running.add(t.assignee);
+    }
+    return sum + running.size;
+  }, 0);
   const tasks = project.engine.state("tasks");
   const assignments = tick({
     paused: registry.get(projectId).status !== "active",

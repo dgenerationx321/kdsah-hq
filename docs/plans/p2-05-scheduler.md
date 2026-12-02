@@ -28,7 +28,8 @@ Stopped at / next step: PR, independent review, CI; then P2-06.
 
 - A failed start gives the task back to `todo`; no assignment without a passkey.
 - The scheduler ticks on its own 5 s timer, not after the PR reconcile (offline git host).
-- The machine limit counts running agents across active projects; paused projects use no slot.
+- The machine limit counts running agents across projects (paused ones too: pause stops no agent).
+- Timer jobs are not queued twice per project (a slow git host cannot grow the queue).
 - `project.json` parsed once per content (a broken file warns once); `tasks.prioritized` ids unique.
 - Tests: priorities projection; blocked holder, busy warm agent, unknown need/milestone, unknown
   account; paused project, failed start, `config()`; ADR 0027 and §2.5 updated (follow-ups named).

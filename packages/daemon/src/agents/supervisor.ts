@@ -129,6 +129,22 @@ export const createAgentSupervisor = (deps: {
   const queues = new Map<string, Promise<unknown>>();
   let poller: NodeJS.Timeout | undefined;
   let scheduler: NodeJS.Timeout | undefined;
+  /**
+   * Timer jobs already waiting in a project's queue, by kind ("poll", "tick"): a timer never queues a
+   * second one of the same kind, so a slow git host cannot grow the queue or bury the scheduler behind
+   * a run of reconciles.
+   */
+  const timerJobs = new Set<string>();
+  const onceQueued = (
+    projectId: string,
+    kind: "poll" | "tick",
+    job: () => Promise<void>,
+  ): Promise<void> | undefined => {
+    const id = `${kind}:${projectId}`;
+    if (timerJobs.has(id)) return undefined;
+    timerJobs.add(id);
+    return queued(projectId, job).finally(() => timerJobs.delete(id));
+  };
   let stopping = false;
   /**
    * Projects whose recovery failed, with the attempt count and when the next retry is due. Retries back
@@ -565,7 +581,7 @@ export const createAgentSupervisor = (deps: {
       poller ??= setInterval(() => {
         for (const projectId of wiredProjects()) {
           const recovering = pendingRecovery.has(projectId);
-          void queued(projectId, async () => {
+          void onceQueued(projectId, "poll", async () => {
             const pending = pendingRecovery.get(projectId);
             if (pending === undefined) {
               await reconcileNow(projectId);
@@ -574,7 +590,7 @@ export const createAgentSupervisor = (deps: {
             if (Date.now() < pending.nextAt) return; // backing off
             await runRecovery(projectId);
             logger.info({ projectId }, "recovery completed on retry");
-          }).catch((error: unknown) => {
+          })?.catch((error: unknown) => {
             if (!stopping) {
               const what = recovering ? "recovery" : "PR reconcile";
               logger.warn({ err: error, projectId }, `${what} failed; will retry`);
@@ -583,14 +599,18 @@ export const createAgentSupervisor = (deps: {
         }
       }, pollMs);
       poller.unref();
-      // The scheduler is local: it ticks on its own (§2.5 "every 5 s"), so an offline or slow git host
-      // never stops assignment. Projects still recovering wait for their recovery.
+      // The scheduler is local: it ticks on its own (§2.5 "every 5 s"), so a failing git host never stops
+      // assignment and a slow one delays it by at most the reconcile already queued. Projects still
+      // recovering wait for their recovery.
       scheduler ??= setInterval(() => {
         for (const projectId of wiredProjects()) {
           if (pendingRecovery.has(projectId)) continue;
-          void queued(projectId, () => assignNow(projectId)).catch((error: unknown) => {
-            if (!stopping) logger.warn({ err: error, projectId }, "scheduling failed; will retry");
-          });
+          void onceQueued(projectId, "tick", () => assignNow(projectId))?.catch(
+            (error: unknown) => {
+              if (!stopping)
+                logger.warn({ err: error, projectId }, "scheduling failed; will retry");
+            },
+          );
         }
       }, wiring.scheduleMs ?? 5_000);
       scheduler.unref();

@@ -1234,7 +1234,7 @@ tick(now):
   return assignments
 ```
 
-Details (ADR 0027): a task holds its `files ∪ shared` from `assigned` until `ready_to_merge` or `blocked` ends (ADR 0023's holding states — these are the "locks"); a slot is used in `assigned`, `in_progress`, `checks` and `gates`; the machine limit counts every running agent across active projects, projects in their priority order; the lead's priority is `tasks.prioritized` (listed tasks first); ties go to the smaller, then the older task, then the id; an agent takes one task at a time (waiting for a merge counts) and gets branch `<agent>/<task-id>-<slug>` (§1.11). The daemon ticks every 5 s, independent of the PR poll; an agent that cannot be started gives its task back to `todo`.
+Details (ADR 0027): a task holds its `files ∪ shared` from `assigned` until `ready_to_merge` or `blocked` ends (ADR 0023's holding states — these are the "locks"); a slot is used in `assigned`, `in_progress`, `checks` and `gates`; the machine limit counts every running agent across all projects (paused ones too), projects in their priority order (best effort); the lead's priority is `tasks.prioritized` (listed tasks first); ties go to the smaller, then the older task, then the id; an agent takes one task at a time (waiting for a merge counts) and gets branch `<agent>/<task-id>-<slug>` (§1.11). The daemon ticks every 5 s, independent of the PR poll; an agent that cannot be started gives its task back to `todo`.
 
 **Gate pipeline** (on `pr.opened` or a new push):
 

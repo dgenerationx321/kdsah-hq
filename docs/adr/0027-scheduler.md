@@ -26,18 +26,20 @@ learns about its task.
    needs first, else the earliest hired. Within one tick each assignment holds its paths and its agent at
    once. Branch: `<agent>/<task-id>-<slug>` (§1.11, title slug of at most 40 characters).
 3. **Daemon**: the supervisor ticks every 5 s (§2.5; `scheduleMs`) in each project's queue, on its own
-   timer — the tick is local, so an offline or slow git host never stops assignment; a project still
-   recovering waits for its recovery. Nothing is assigned while agents may not start (no passkey, ADR
+   timer — the tick is local, so a failing git host never stops assignment and a slow one delays it by
+   at most the reconcile already queued (a timer never queues a second job of its kind for a project);
+   a project still recovering waits for its recovery. Nothing is assigned while agents may not start (no passkey, ADR
    0011). It records `task.assigned` and a message from HQ to the agent; an agent whose session runs
    gets the wake nudge (§1.6), one without a session is started with its task as the prompt. If that start
    fails, the task goes back to `todo` (branch kept, as recovery does) and the agent is offline, so the
    next tick may choose another agent.
 4. **Limits**: the machine limit (§1.4 "maximum concurrent agents across all projects") is the wiring's
-   `machineMax`, else the §1.17 suggestion from CPUs and RAM. It counts, across active projects, every
+   `machineMax`, else the §1.17 suggestion from CPUs and RAM. It counts, across all projects, every
    agent running a session for work (`provisioning`, `signing_in`, `working`, `needs_input`,
-   `stuck` — the lead and gate agents too) plus every agent holding a working task; a paused project
-   uses no slot. Idle agents are not counted. Projects are scheduled in the registry's order (project
-   priority, then age), so a higher-priority project gets free machine slots first. The project limit is
+   `stuck` — the lead and gate agents too) plus every agent holding a working task — paused projects too: a pause
+   assigns nothing new but does not stop running agents. Idle agents are not counted. Projects are
+   scheduled in the registry's order (project priority, then age), so a higher-priority project usually
+   gets free machine slots first (best effort: a project whose queue is busy ticks later). The project limit is
    `project.json` `limits.maxParallel`, read on each tick (`ProjectRegistry.config`, parsed once per
    file content; a broken file warns once and reads as the defaults).
 
