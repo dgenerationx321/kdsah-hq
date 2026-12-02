@@ -94,7 +94,9 @@ Each run has its own agent, task and file, so runs in the same repository never 
    the agent; attach to its terminal and log in). Claude Code's folder-trust question is answered by HQ
    (OQ-14); confirm it did not appear — on Windows check the entry in `~/.claude.json` uses forward
    slashes.
-5. Wait for the agent to open its PR/MR. HQ records `pr.opened`.
+5. Wait for the agent to open its PR/MR. HQ records `pr.opened`. If the agent could not start (the daemon
+   log says why, e.g. its CLI was not found), it stays offline: fix the cause, then `hq stop`,
+   `gate revive --project <id> --agent <agent>`, `hq`.
 6. Record the evidence: `gate evidence --project <id> > gate-run-<n>.json`. It holds the agents,
    tasks, PR events, denials and blocked requests — no secrets. Note the PR/MR URL.
 7. Spot checks while it runs: in Lite, `HTTPS_PROXY` is set in the agent's session and a fetch of an
