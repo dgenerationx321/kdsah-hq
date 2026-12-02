@@ -138,6 +138,7 @@ One daemon per machine runs every project; the browser shows a lobby plus one of
 └── projects/<project-id>/
     ├── project.db
     ├── logs/
+    ├── checks/                 (HQ's checks clone at each PR head, ADR 0029)
     └── agents/<agent-id>/      (repo clone per agent)
 
 <repo>/.kdsah-hq/project.json   (id + team config, committed)
@@ -1250,6 +1251,8 @@ when all gate reports arrive:
   all pass → action.created(kind: 'merge', pr)   # user merges, or auto-merge setting
 if rounds > maxRounds: escalate to lead; if still failing → action for the user
 ```
+
+Checks (ADR 0029): HQ's checks clone fetches the PR head by commit id from the author's workspace and runs `project.json` `checks` (from the user's checkout), else the PR's `package.json` scripts of those names with the lockfile's frozen install first; a minimal environment with no secrets, 20 minutes per command and 45 per run, the output's tail quoted. The run happens outside the project's queue and applies only to the same task and PR head; red messages the author with the output. An sbx author's PR is not run on the host (OQ-21).
 
 **Recovery on daemon start or wake from sleep:**
 

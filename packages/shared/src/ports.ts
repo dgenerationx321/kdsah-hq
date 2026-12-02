@@ -69,6 +69,11 @@ export interface CheckStatus {
 export interface CheckResult {
   ok: boolean;
   report: GateReport;
+  /**
+   * HQ could not run the checks (its own fault: the clone, git, the author gone, a crash): not a verdict
+   * on the PR, so nothing is recorded and the run is retried (ADR 0029).
+   */
+  error?: string;
 }
 
 export interface Assignment {
@@ -152,8 +157,11 @@ export interface Scheduler {
 }
 
 export interface GateRunner {
-  runChecks(pr: PullRequest): Promise<CheckResult>;
+  /** `signal`: abort the run (a newer push replaced it, or HQ is stopping). */
+  runChecks(pr: PullRequest, signal?: AbortSignal): Promise<CheckResult>;
   dispatch(pr: PullRequest, gates: GateKind[]): void;
+  /** Stops every run in progress (the daemon or the project is stopping). */
+  close?(): void;
 }
 
 export interface Watchdog {

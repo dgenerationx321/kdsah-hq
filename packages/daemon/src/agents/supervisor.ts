@@ -15,6 +15,7 @@ import {
   type SandboxAdapter,
   type IdGen,
   type Logger,
+  type PullRequest,
   type SessionHost,
 } from "@kdsah-hq/shared";
 import type { HqHome } from "../home.js";
@@ -138,6 +139,12 @@ export const createAgentSupervisor = (deps: {
    * a run of reconciles.
    */
   const timerJobs = new Set<string>();
+  /** Checks runs in flight, by project, task and PR head (ADR 0029). */
+  const checking = new Set<string>();
+  /** The live checks run per project and task (a newer head aborts it). */
+  const checksRuns = new Map<string, { controller: AbortController; done: Promise<unknown> }>();
+  /** HQ-side checks failures per task head: attempts and when to try again. */
+  const checksRetry = new Map<string, { attempts: number; nextAt: number }>();
   const onceQueued = (
     projectId: string,
     kind: "poll" | "tick",
@@ -394,25 +401,86 @@ export const createAgentSupervisor = (deps: {
       // Checks and gates only for a PR that is still open on the provider.
       const pr = prs.find((p) => p.number === task.prNumber);
       if (pr?.state !== "open") continue;
-      if (task.status === "checks") {
-        const result = await runtime.gateRunner.runChecks(pr);
-        const current = project.engine.state("tasks")[task.id];
-        if (current?.status !== "checks") continue; // moved meanwhile
-        append(project, eventsForChecks(current, pr.number, result, opaqueIds));
-      }
-      const fresh = project.engine.state("tasks")[task.id];
-      if (fresh?.status === "gates" || fresh?.status === "ready_to_merge") {
-        append(
-          project,
-          eventsForGates(
-            fresh,
-            runtime.requiredGates ?? [],
-            project.engine.state("actions"),
-            opaqueIds,
-          ),
-        );
-      }
+      if (task.status === "checks") startChecks(projectId, task.id, pr);
+      else advanceGates(projectId, task.id);
     }
+  };
+
+  /** Moves a task through the gate stage once its checks are green (§2.5). */
+  const advanceGates = (projectId: string, taskId: string): void => {
+    const project = registry.runtime(projectId);
+    const task = project.engine.state("tasks")[taskId];
+    if (task?.status !== "gates" && task?.status !== "ready_to_merge") return;
+    append(
+      project,
+      eventsForGates(
+        task,
+        runtimeFor(projectId).requiredGates ?? [],
+        project.engine.state("actions"),
+        opaqueIds,
+      ),
+    );
+  };
+
+  /**
+   * HQ's checks for a task's PR head (ADR 0029 §4): they may take minutes, so they run outside the
+   * project's queue; the result is applied in the queue only to the same task, still in `checks`, at the
+   * same PR head — a newer push gets its own run. One run per task and head.
+   */
+  const startChecks = (projectId: string, taskId: string, pr: PullRequest): void => {
+    const key = `${projectId}:${taskId}@${pr.headSha}`;
+    if (checking.has(key)) return;
+    const retry = checksRetry.get(key);
+    if (retry !== undefined && Date.now() < retry.nextAt) return; // HQ's own failure: backing off
+    // A newer head replaces the run for the task's older one (its result would be dropped anyway).
+    const taskKey = `${projectId}:${taskId}`;
+    checksRuns.get(taskKey)?.controller.abort();
+    for (const old of checksRetry.keys()) {
+      if (old.startsWith(`${taskKey}@`) && old !== key) checksRetry.delete(old);
+    }
+    const controller = new AbortController();
+    checking.add(key);
+    const done = Promise.resolve()
+      .then(() => runtimeFor(projectId).gateRunner.runChecks(pr, controller.signal))
+      .then((result) => {
+        if (result.error !== undefined) {
+          if (controller.signal.aborted) return undefined; // replaced or stopping: no retry owed
+          // HQ could not run them: not the PR's fault — nothing is recorded, retried with back-off.
+          const attempts = (retry?.attempts ?? 0) + 1;
+          checksRetry.set(key, {
+            attempts,
+            nextAt: Date.now() + Math.min(pollMs * 2 ** attempts, 10 * 60_000),
+          });
+          if (!stopping) {
+            logger.warn(
+              { projectId, taskId, prNumber: pr.number, attempts, reason: result.error },
+              "HQ could not run the checks; will retry",
+            );
+          }
+          return undefined;
+        }
+        checksRetry.delete(key);
+        return queued(projectId, () => {
+          const project = registry.runtime(projectId);
+          const task = project.engine.state("tasks")[taskId];
+          const head = project.engine.state("pullRequests")[String(pr.number)]?.headSha;
+          if (task?.status !== "checks" || task.prNumber !== pr.number || head !== pr.headSha) {
+            return Promise.resolve(); // moved on meanwhile: a newer head is checked on its own
+          }
+          append(project, eventsForChecks(task, pr.number, result, opaqueIds));
+          advanceGates(projectId, taskId);
+          return Promise.resolve();
+        });
+      })
+      .catch((error: unknown) => {
+        if (!stopping)
+          logger.warn({ err: error, projectId, taskId }, "checks could not run; will retry");
+      })
+      .finally(() => {
+        checking.delete(key);
+        if (checksRuns.get(taskKey)?.controller === controller) checksRuns.delete(taskKey);
+      });
+    checksRuns.set(taskKey, { controller, done });
   };
 
   const recoverNow = async (projectId: string): Promise<void> => {
@@ -539,6 +607,9 @@ export const createAgentSupervisor = (deps: {
   const stopProjectNow = async (projectId: string): Promise<void> => {
     const project = registry.runtime(projectId);
     const runtime = runtimeFor(projectId);
+    const runs = [...checksRuns].filter(([taskKey]) => taskKey.startsWith(`${projectId}:`));
+    for (const [, run] of runs) run.controller.abort();
+    await Promise.allSettled(runs.map(([, run]) => run.done));
     const failed: string[] = [];
     for (const agent of Object.values(project.engine.state("agents"))) {
       // Revoked first, so the agent cannot act while its session is being ended.
@@ -583,6 +654,8 @@ export const createAgentSupervisor = (deps: {
     resolveMerge: (projectId, actionId, decision, expectedHead) =>
       queued(projectId, () => resolveMergeNow(projectId, actionId, decision, expectedHead)),
     startPolling() {
+      // A start that finishes after shutdown began (recovery still running) must not arm timers.
+      if (stopping) return;
       poller ??= setInterval(() => {
         for (const projectId of wiredProjects()) {
           const recovering = pendingRecovery.has(projectId);
@@ -660,10 +733,17 @@ export const createAgentSupervisor = (deps: {
     },
     async stop() {
       stopping = true;
+      // Timers first, synchronously: nothing may tick once shutdown has begun.
       if (poller !== undefined) clearInterval(poller);
       poller = undefined;
       if (scheduler !== undefined) clearInterval(scheduler);
       scheduler = undefined;
+      // Running checks end with HQ: none may outlive it and race the next run in the same clone.
+      const runs = [...checksRuns.values()];
+      for (const run of runs) run.controller.abort();
+      for (const runtime of runtimes.values()) runtime.gateRunner.close?.();
+      await Promise.allSettled(runs.map((run) => run.done));
+      checksRetry.clear();
       await Promise.allSettled([...queues.values()]);
       await Promise.resolve(wiring.close?.()).catch((error: unknown) => {
         logger.warn({ err: error }, "agent wiring did not close cleanly");

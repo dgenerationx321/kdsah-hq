@@ -8,6 +8,7 @@ import {
 import { createAgentSupervisor, type AgentWiring } from "../agents/supervisor.js";
 import { mintAgentToken } from "../agents/tokens.js";
 import { createAgentWorld, fixtureEvent, resultJson, resultText } from "../testing/agent-world.js";
+import { passThroughGateRunner } from "../flow/pass-through-gates.js";
 import { createHarness } from "../testing/harness.js";
 import { TOOL_ACL } from "./acl.js";
 import { REGISTERED_TOOLS } from "./tools/index.js";
@@ -363,7 +364,7 @@ describe("wake nudge (§1.6)", () => {
       },
     } as unknown as SessionHost;
     const wiring = {
-      forProject: () => ({ sessionHost }),
+      forProject: () => ({ sessionHost, gateRunner: passThroughGateRunner }),
     } as unknown as AgentWiring;
     const supervisor = createAgentSupervisor({
       home: h.home(),
@@ -443,6 +444,7 @@ describe("wake wiring (P1-03 review)", () => {
       pollMs: 600_000,
       forProject: () => ({
         sessionHost,
+        gateRunner: passThroughGateRunner,
         provider: { listPullRequests: () => Promise.resolve([]) },
       }),
     } as unknown as AgentWiring;

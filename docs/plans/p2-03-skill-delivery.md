@@ -5,8 +5,8 @@ Goal: every hired or restarted agent gets its resolved skills (base, role, stack
 ~12) copied into its workspace, third-party skills pinned and hash-verified, the stack's exact versions
 and notes and a `knowledge/` summary in its role file, and the stack's domains in its network list.
 Branch: `feat/p2-skill-delivery`
-Status: In progress (autonomous mode)
-Stopped at / next step: PR, independent review, CI.
+Status: Done (PR #44 merged 2026-12-03)
+Stopped at / next step: — (next: P2-10).
 
 ## Design (ADR 0028)
 

@@ -22,6 +22,7 @@ import {
 } from "@kdsah-hq/shared";
 import { EVENT_FIXTURES } from "@kdsah-hq/shared/testing";
 import { loadRole } from "@kdsah-hq/skills";
+import { createChecksRunner } from "../checks/runner.js";
 import { passThroughGateRunner } from "../flow/pass-through-gates.js";
 import type { HqHome } from "../home.js";
 import type { RunningDaemon } from "../lifecycle/daemon.js";
@@ -95,6 +96,8 @@ const wiringFor = (
   bare: string,
   port: number,
   wrapHost: (host: Host) => Host = (host) => host,
+  checks?: Record<string, string>,
+  noAuthor = false,
 ): AgentWiring => ({
   pollMs: 150,
   scheduleMs: 150,
@@ -113,20 +116,36 @@ const wiringFor = (
     ),
     provider: createLocalBareGitProvider({ bare }),
     remote: bare,
-    gateRunner: passThroughGateRunner,
+    gateRunner:
+      checks === undefined
+        ? passThroughGateRunner
+        : createChecksRunner({
+            cloneDir: join(home.projectDir(projectId), "checks"),
+            authorOf: () =>
+              noAuthor
+                ? undefined
+                : { workspace: join(home.agentsDir(projectId), "meera"), sandboxMode: "lite" },
+            config: () => ({ checks }),
+          }),
   }),
 });
 
 /** A daemon with agent wiring, a bare remote, a registered project and task M1-T01 assigned to meera. */
 const setup = async (
-  options: { wrapHost?: (host: Host) => Host; scheduled?: boolean; paused?: boolean } = {},
+  options: {
+    wrapHost?: (host: Host) => Host;
+    scheduled?: boolean;
+    paused?: boolean;
+    checks?: Record<string, string>;
+    noAuthor?: boolean;
+  } = {},
 ) => {
   const home = h.home();
   const port = await freePort();
   const base = join(home.root, "..", `flow-${String(Date.now())}`);
   const bare = await createBareRemote({ dir: base });
   const repo = await cloneRemote(bare, join(base, "repo"));
-  const wiring = wiringFor(home, bare, port, options.wrapHost);
+  const wiring = wiringFor(home, bare, port, options.wrapHost, options.checks, options.noAuthor);
   const daemon = await h.daemon(home, { port, agents: wiring });
   const { project } = (await (
     await h.api(daemon, "/api/projects", { body: { path: repo } })
@@ -222,6 +241,35 @@ describe("task flow: agent PR → checks → merge item → user decision", () =
     expect((await resolve(s, item.id, "approve")).status).toBe(200);
     const tree = (await runGit(["ls-tree", "-r", "--name-only", "main"], { cwd: s.bare })).stdout;
     expect(tree).not.toMatch(/\.agents|kdsah-hq-role/u);
+  });
+
+  it("red checks send the task back to its author with the output (P2-10)", async () => {
+    const s = await setup({
+      checks: { lint: `node -e "console.error('src/hello.txt: not allowed'); process.exit(1)"` },
+    });
+    await s.daemon.supervisor?.startAgent(s.projectId, "meera");
+    await until(
+      () => [...s.runtime.store.since(0)].some((e) => e.type === "gate.failed"),
+      "the checks to fail",
+    );
+    const failed = [...s.runtime.store.since(0)].find((e) => e.type === "gate.failed");
+    expect(failed).toMatchObject({ gate: "checks" });
+    const told = Object.values(s.runtime.engine.state("messages")).find(
+      (m) => m.toId === "meera" && m.fromId === "hq" && m.body.includes("checks failed"),
+    );
+    expect(told?.body).toContain("src/hello.txt: not allowed");
+    expect(openMergeItem(s.daemon, s.projectId)).toBeUndefined();
+  });
+
+  it("HQ's own trouble running the checks is no verdict on the PR (ADR 0029)", async () => {
+    const s = await setup({ checks: { lint: "node -e 0" }, noAuthor: true });
+    await s.daemon.supervisor?.startAgent(s.projectId, "meera");
+    await until(() => task(s.daemon, s.projectId)?.status === "checks", "the PR to reach checks");
+    await new Promise((r) => setTimeout(r, 1_500));
+    const types = [...s.runtime.store.since(0)].map((e) => e.type);
+    expect(types).not.toContain("gate.failed");
+    expect(types).not.toContain("gate.passed");
+    expect(task(s.daemon, s.projectId)?.status).toBe("checks");
   });
 
   it("deny sends the task back to its author (ADR 0003)", async () => {
