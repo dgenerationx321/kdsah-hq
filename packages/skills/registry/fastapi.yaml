@@ -1,0 +1,6 @@
+version: 1
+id: fastapi
+label: FastAPI
+detect:
+  packages: [fastapi]
+domains: [fastapi.tiangolo.com]

@@ -1,0 +1,8 @@
+version: 1
+id: tailwindcss
+label: Tailwind CSS
+detect:
+  packages: [tailwindcss]
+domains: [tailwindcss.com]
+notes:
+  - Tailwind CSS v4 is configured in CSS (@import "tailwindcss", @theme) rather than tailwind.config.js; check the installed major version.

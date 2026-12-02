@@ -1,0 +1,8 @@
+version: 1
+id: vue
+label: Vue
+detect:
+  packages: [vue]
+domains: [vuejs.org]
+notes:
+  - Vue 3 differs from Vue 2 (Composition API, no filters); check the installed major version.

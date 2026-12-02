@@ -1,0 +1,9 @@
+version: 1
+id: nextjs
+label: Next.js
+detect:
+  files: [next.config.js, next.config.mjs, next.config.ts]
+  packages: [next]
+domains: [nextjs.org]
+notes:
+  - The App Router (app/) and the Pages Router (pages/) work differently; check which one the repo uses before adding routes.

@@ -8,7 +8,9 @@ import {
   coreSkillsFor,
   loadCoreSkill,
   loadRole,
+  loadRegistryDir,
   loadRoles,
+  loadShippedRegistry,
   V1_ROLES,
 } from "./index.js";
 
@@ -209,5 +211,30 @@ describe("expected HQ rejections (review of P2-02)", () => {
       }
     }
     expect(checked).toBeGreaterThan(20);
+  });
+});
+
+describe("stack registry (P2-03, §1.10)", () => {
+  it("ships valid entries named after their ids, each detectable", () => {
+    const entries = loadShippedRegistry();
+    expect(entries.length).toBeGreaterThanOrEqual(10);
+    for (const entry of entries) {
+      expect(entry.detect.files.length + entry.detect.packages.length).toBeGreaterThan(0);
+    }
+    expect(entries.map((e) => e.id)).toContain("nextjs");
+  });
+
+  it("refuses an entry whose file name is not its id", () => {
+    const root = mkdtempSync(join(tmpdir(), "kdsah-registry-"));
+    try {
+      writeFileSync(
+        join(root, "wrong.yaml"),
+        "version: 1\nid: right\nlabel: Right\ndetect: { packages: [right] }\n",
+      );
+      expect(() => loadRegistryDir(root, "registry")).toThrow(/says its id is right/u);
+      expect(loadRegistryDir(join(root, "missing"), "registry")).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

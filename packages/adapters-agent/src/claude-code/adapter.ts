@@ -82,6 +82,7 @@ export const claudeMcpConfig = (hqUrl: string, token: string): Record<string, un
 export const createClaudeCodeAdapter = (options: ClaudeCodeAdapterOptions): AgentAdapter => ({
   id: "claude-code",
   generatedFiles: [],
+  skillsDir: ".claude/skills",
 
   launchCommand: (agent: Agent) => [
     options.binary ?? "claude",

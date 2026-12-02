@@ -1,0 +1,8 @@
+version: 1
+id: express
+label: Express
+detect:
+  packages: [express]
+domains: [expressjs.com]
+notes:
+  - Express 5 changed route path syntax and passes rejected promises from handlers to the error handler; check the installed major version.

@@ -5,9 +5,11 @@ import { parse as parseYaml } from "yaml";
 import {
   HqError,
   parseRoleFile,
+  parseStackEntry,
   SkillFrontmatterSchema,
   type RoleFile,
   type RoleId,
+  type StackEntry,
 } from "@kdsah-hq/shared";
 
 /**
@@ -129,3 +131,28 @@ export const coreSkillDirs = (): string[] =>
     .filter((entry) => entry.isDirectory())
     .map((entry) => entry.name)
     .sort();
+
+/**
+ * Third-party skill sources HQ ships as "Verified" (§1.10 trust tiers, ADR 0028). Empty until a review
+ * process exists (OQ-20): skills are Official (listed by a stack registry entry) or Community.
+ */
+export const VERIFIED_SOURCES: readonly string[] = [];
+
+/** Reads every `*.yaml` stack registry entry in a folder (each validated; the file name is its id). */
+export const loadRegistryDir = (dir: string, label: string): StackEntry[] => {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir)
+    .filter((file) => file.endsWith(".yaml"))
+    .sort()
+    .map((file) => {
+      const entry = parseStackEntry(readFileSync(join(dir, file), "utf8"), `${label}/${file}`);
+      if (`${entry.id}.yaml` !== file) {
+        throw new HqError("CONFIG_INVALID", `${label}/${file} says its id is ${entry.id}`);
+      }
+      return entry;
+    });
+};
+
+/** The stack registry entries shipped with HQ (`packages/skills/registry/`). */
+export const loadShippedRegistry = (root: string = SKILLS_ROOT): StackEntry[] =>
+  loadRegistryDir(join(root, "registry"), "registry");
