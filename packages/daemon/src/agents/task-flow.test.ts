@@ -508,11 +508,24 @@ describe("cost (P2-15)", () => {
     mkdirSync(root, { recursive: true });
     return root;
   };
+  /** Where Claude Code keeps an agent's sessions: its workspace path with every non-alphanumeric as -. */
+  const sessions = (
+    s: Awaited<ReturnType<typeof setup>>,
+    root: string,
+    agentId = "meera",
+  ): string => {
+    const dir = join(
+      root,
+      join(s.home.agentsDir(s.projectId), agentId).replaceAll(/[^a-zA-Z0-9]/gu, "-"),
+    );
+    mkdirSync(dir, { recursive: true });
+    return dir;
+  };
 
   it("records a turn's usage once, priced, from the agent's own session transcript only", async () => {
     const root = folder("t");
     const s = await setup({ wiring: { transcriptRoots: [root] } });
-    const transcript = join(root, "sess-a.jsonl");
+    const transcript = join(sessions(s, root), "sess-a.jsonl");
     writeFileSync(
       transcript,
       line("claude-opus-5-5", 1_000_000, 0) + line("claude-opus-5-5", 0, 100_000),
@@ -534,7 +547,7 @@ describe("cost (P2-15)", () => {
     s.daemon.supervisor?.recordUsage(s.projectId, "meera", transcript, "sess-a");
     await until(() => usageEvents(s).length === 2, "the next usage");
     // Switching to another of its sessions and back never re-reads anything.
-    const other = join(root, "sess-b.jsonl");
+    const other = join(sessions(s, root), "sess-b.jsonl");
     writeFileSync(other, line("claude-opus-5-5", 1, 1));
     s.daemon.supervisor?.recordUsage(s.projectId, "meera", other, "sess-b");
     await until(() => usageEvents(s).length === 3, "the other session's usage");
@@ -542,7 +555,10 @@ describe("cost (P2-15)", () => {
     s.daemon.supervisor?.recordUsage(s.projectId, "meera", other, "sess-b");
     await new Promise((r) => setTimeout(r, 500));
     expect(usageEvents(s)).toHaveLength(3);
-    // Refused: a file not named after the session, one outside the CLI's folder, one another agent claimed.
+    // Refused: a file not named after the session, one outside the agent's folder, one another agent claimed.
+    const loose = join(root, "sess-d.jsonl");
+    writeFileSync(loose, line("claude-opus-5-5", 5, 5));
+    s.daemon.supervisor?.recordUsage(s.projectId, "meera", loose, "sess-d");
     s.daemon.supervisor?.recordUsage(s.projectId, "meera", transcript, "sess-zzz");
     const outside = join(s.home.root, "..", "sess-c.jsonl");
     writeFileSync(outside, line("claude-opus-5-5", 5, 5));
@@ -579,9 +595,15 @@ describe("cost (P2-15)", () => {
     setLimit(5);
     await s.daemon.supervisor?.startAgent(s.projectId, "meera");
     await until(() => s.sessions.isAlive("meera"), "the agent to start");
-    const transcript = join(root, "sess-1.jsonl");
+    // Named after the session the agent started (SessionStart).
+    await until(
+      () => s.runtime.engine.state("agents").meera?.sessionId !== undefined,
+      "the agent to report its session",
+    );
+    const session = s.runtime.engine.state("agents").meera?.sessionId ?? "";
+    const transcript = join(sessions(s, root), `${session}.jsonl`);
     writeFileSync(transcript, line("claude-opus-5-5", 1_000_000, 100_000)); // $6
-    s.daemon.supervisor?.recordUsage(s.projectId, "meera", transcript, "sess-1");
+    s.daemon.supervisor?.recordUsage(s.projectId, "meera", transcript, session);
     await until(() => s.daemon.registry.get(s.projectId).status === "paused", "the budget pause");
     const levels = [...s.runtime.store.since(0)].flatMap((e) =>
       e.type === "budget.warning" ? [e.level] : [],
@@ -602,7 +624,7 @@ describe("cost (P2-15)", () => {
     });
     expect(resumed.status).toBe(200);
     writeFileSync(transcript, line("claude-opus-5-5", 1_000_000, 100_000), { flag: "a" }); // $12 in all
-    s.daemon.supervisor?.recordUsage(s.projectId, "meera", transcript, "sess-1");
+    s.daemon.supervisor?.recordUsage(s.projectId, "meera", transcript, session);
     await until(() => s.daemon.registry.get(s.projectId).status === "paused", "the second pause");
     expect(s.runtime.engine.state("costs").project?.apiUsd).toBeCloseTo(12);
   });

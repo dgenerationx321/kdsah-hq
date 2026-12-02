@@ -34,6 +34,13 @@ describe("pricing", () => {
     expect(ratesFor(prices, "gpt-5-codex")).toBeUndefined();
   });
 
+  it("never spends long on a hostile model id from a transcript", () => {
+    const started = Date.now();
+    expect(ratesFor(prices, `${"-12345678".repeat(20_000)}x`)).toBeUndefined();
+    expect(ratesFor(prices, `claude-opus-5-5${"-12345678".repeat(20)}`)).toBeUndefined();
+    expect(Date.now() - started).toBeLessThan(100);
+  });
+
   it("prices every token kind; cache rates default to 0.1x and 1.25x input", () => {
     expect(
       usdOf(

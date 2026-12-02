@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { basename, extname, join } from "node:path";
+import { basename, dirname, extname, join } from "node:path";
 import {
   eventsForChecks,
   eventsForGates,
@@ -9,6 +9,7 @@ import {
   requiredGates,
   ACTIVE_TASK_STATES,
   budgetDecisions,
+  MAX_MODEL_ID,
   overBudget,
   ratesFor,
   resumePrompt,
@@ -941,13 +942,23 @@ export const createAgentSupervisor = (deps: {
     const agent = project.engine.state("agents")[agentId];
     if (agent === undefined || agent.sandboxMode === "sbx") return; // an sbx transcript is in its VM
     const path = allowedTranscript(transcriptPath, wiring.transcriptRoots);
-    const session = sessionId ?? agent.sessionId;
+    // The Stop's session must be the one the agent started (SessionStart), when HQ knows it.
+    const sameSession =
+      sessionId === undefined || agent.sessionId === undefined || sessionId === agent.sessionId;
+    const session = (sessionId ?? agent.sessionId)?.toLowerCase();
     const name = path === undefined ? "" : basename(path, extname(path)).toLowerCase();
+    const workspace = join(home.agentsDir(projectId), agent.id);
     const own =
+      sameSession &&
       session !== undefined &&
+      session !== "" &&
+      path !== undefined &&
       (agent.cli === "codex"
-        ? name.includes(session.toLowerCase())
-        : name === session.toLowerCase());
+        ? name.endsWith(`-${session}`)
+        : // Claude Code keeps a session as <projects>/<cwd with every non-alphanumeric as ->/<session>.jsonl.
+          name === session &&
+          basename(dirname(path)).toLowerCase() ===
+            workspace.replaceAll(/[^a-zA-Z0-9]/gu, "-").toLowerCase());
     const claimedBy =
       path === undefined ? undefined : project.engine.state("usageOffsets")[path]?.agentId;
     if (path === undefined || !own || (claimedBy !== undefined && claimedBy !== agent.id)) {
@@ -965,7 +976,8 @@ export const createAgentSupervisor = (deps: {
     const offset =
       unrecordedOffsets.get(path) ?? project.engine.state("usageOffsets")[path]?.offset ?? 0;
     const { usage, nextOffset } = runtime.adapterFor(agent).parseUsage(path, offset);
-    const sums = sumByModel(usage);
+    // A model id longer than any real one is not recorded (it would not fit the event either).
+    const sums = sumByModel(usage.filter((u) => u.model.length <= MAX_MODEL_ID));
     if (sums.length === 0) {
       unrecordedOffsets.set(path, nextOffset);
       return;
@@ -1003,8 +1015,11 @@ export const createAgentSupervisor = (deps: {
     for (const row of Object.values(project.engine.state("usageOffsets"))) {
       const agent = agents[row.agentId];
       if (agent === undefined || agent.status === "stopped") continue;
+      // Checked again: the file may have been swapped since it was claimed.
+      const path = allowedTranscript(row.transcriptPath, wiring.transcriptRoots);
+      if (path !== row.transcriptPath) continue;
       try {
-        readUsage(projectId, agent, row.transcriptPath);
+        readUsage(projectId, agent, path);
       } catch (error) {
         logger.warn(
           { err: error, projectId, agentId: row.agentId },

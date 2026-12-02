@@ -34,5 +34,8 @@ Stopped at / next step: PR, independent review, CI.
   oversized lines; usage flushed before agents are stopped.
 - Model ids may carry repeated suffixes; Claude Haiku 5.5 left unpriced (tiered rate); UTC day named
   in the Inbox text.
+- Second review: model ids capped and suffixes peeled linearly (no regex backtracking on crafted ids);
+  the Stop session must match SessionStart, Claude transcripts must sit in the folder named after the
+  agent's workspace, Codex rollouts must end in the session id; flushed paths re-checked.
 - Tests: switching sessions never re-counts; other agents' and unnamed files refused; refuse resume
   over budget; raise, resume and a second pause.

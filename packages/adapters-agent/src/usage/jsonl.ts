@@ -11,6 +11,9 @@ export interface JsonLine {
   end: number;
 }
 
+/** Windows scanned for the end of an oversized line per call before giving up on it (bounded work). */
+const MAX_SCAN_WINDOWS = 4;
+
 const readAt = (fd: number, position: number, length: number): Buffer => {
   const buffer = Buffer.alloc(length);
   const read = readSync(fd, buffer, 0, length, position);
@@ -18,8 +21,6 @@ const readAt = (fd: number, position: number, length: number): Buffer => {
 };
 
 /** The offset just after the next newline at or after `from`, or undefined if none is written yet. */
-/** Windows scanned for the end of an oversized line per call before giving up on it (bounded work). */
-const MAX_SCAN_WINDOWS = 4;
 
 const nextLineEnd = (fd: number, from: number, size: number, chunk: number): number | undefined => {
   const limit = Math.min(size, from + chunk * MAX_SCAN_WINDOWS);
