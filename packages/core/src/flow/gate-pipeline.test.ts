@@ -200,7 +200,29 @@ describe("planGates (§2.5)", () => {
       ids,
     });
     expect(plan.dispatch).toEqual([]);
-    expect(plan.unavailable).toEqual(["qa"]);
+    // One is still signing in: it will be able to take the gate, so nobody is told it cannot.
+    expect(plan.unavailable).toEqual([]);
+    const onlyStuck = planGates({
+      task: task(),
+      pr: pr(),
+      agents: team(agent("q2", "qa", { status: "stuck" })),
+      runs: {},
+      gates: ["qa"],
+      ids,
+    });
+    expect(onlyStuck.unavailable).toEqual(["qa"]);
+  });
+
+  it("leaves a run with the agent being started for it: no second dispatch, nothing to report", () => {
+    const plan = planGates({
+      task: task(),
+      pr: pr(),
+      agents: team(agent("quinn", "qa", { status: "provisioning" }), agent("q2", "qa")),
+      runs: runs(run("r1", {})),
+      gates: ["qa"],
+      ids,
+    });
+    expect(plan).toMatchObject({ events: [], dispatch: [], waiting: [], unavailable: [] });
   });
 
   it("sends a gate again when the agent it went to went offline", () => {

@@ -458,14 +458,18 @@ export const createAgentSupervisor = (deps: {
       };
       for (const d of plan.dispatch) {
         gateReached.set(d.runId, Date.now());
+        gateUnavailableTold.delete(`${projectId}:${task.id}:${d.gate}`);
         reach(d, false);
       }
       // A request whose agent has no session (a restart, a crash, a start that had to wait for the
       // passkey) is not forgotten: the agent is started with it again, at most once a minute.
       for (const d of plan.waiting) {
+        gateUnavailableTold.delete(`${projectId}:${task.id}:${d.gate}`);
         if (Date.now() - (gateReached.get(d.runId) ?? 0) < 60_000) continue;
         gateReached.set(d.runId, Date.now());
-        reach(d, true);
+        // An idle agent with a session gets the nudge again (a first one may have been missed).
+        const idle = project.engine.state("agents")[d.agentId]?.status === "idle";
+        reach(d, !idle);
       }
       // A required gate no agent can take: the lead hears it once (it can re-propose the team).
       for (const gate of plan.unavailable) {

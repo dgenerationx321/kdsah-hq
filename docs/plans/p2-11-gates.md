@@ -36,3 +36,5 @@ Stopped at / next step: PR, independent review, CI.
 - The lead is woken for escalation messages; handoffs read per task (indexed), only when a request is
   written.
 - Tests: two open runs at two heads; waiting and unavailable gates; no dispatch to signing-in or stuck.
+- Second review: a run stays with the agent being started for it (no false "unavailable", no second
+  dispatch); the lead notice resets once the gate is taken again; idle agents are nudged again.

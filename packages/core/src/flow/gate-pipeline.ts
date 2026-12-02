@@ -31,6 +31,13 @@ const GATE_LABEL: Readonly<Record<ReviewGate, string>> = {
  */
 const AVAILABLE: ReadonlySet<AgentRow["status"]> = new Set(["idle", "working", "needs_input"]);
 
+/** Agents that still hold a run sent to them: available, or being started for it right now. */
+const KEEPS_RUN: ReadonlySet<AgentRow["status"]> = new Set([
+  ...AVAILABLE,
+  "provisioning",
+  "signing_in",
+]);
+
 const gateOf = (agent: AgentRow): ReviewGate | undefined => GATE_OF_ROLE[agent.role];
 
 /** The gates every PR needs (ADR 0030 §1): each gate role the team has, in a fixed order. */
@@ -136,14 +143,19 @@ export const planGates = (input: {
       passed += 1;
       continue;
     }
-    // A run whose agent can no longer do it (stopped, offline, paused) is sent to another agent.
-    const working = (r: GateRunRow): boolean => {
-      const who = r.agentId === undefined ? undefined : input.agents[r.agentId];
-      return who !== undefined && AVAILABLE.has(who.status);
-    };
+    // A run whose agent can no longer do it (stopped, offline, paused, stuck) goes to another agent;
+    // one whose agent is being started for it stays with that agent.
+    const statusOf = (r: GateRunRow) =>
+      r.agentId === undefined ? undefined : input.agents[r.agentId]?.status;
     if (mine.some((r) => r.status === "failed")) continue;
-    const open = mine.find((r) => r.status === "running" && working(r));
+    const open = mine.find((r) => {
+      const status = statusOf(r);
+      return r.status === "running" && status !== undefined && KEEPS_RUN.has(status);
+    });
     if (open?.agentId !== undefined) {
+      const status = statusOf(open);
+      // While it is starting there is nothing to do; once it runs, make sure it has the request.
+      if (status === undefined || !AVAILABLE.has(status)) continue;
       plan.waiting.push({
         agentId: open.agentId,
         gate,
@@ -154,7 +166,12 @@ export const planGates = (input: {
     }
     const agent = pickAgent(input.agents, gate);
     if (agent === undefined) {
-      plan.unavailable.push(gate); // dispatched once an agent of the role is available
+      // Dispatched once an agent of the role is available; only when none is even starting is the gate
+      // reported as one nobody can take.
+      const starting = Object.values(input.agents).some(
+        (a) => gateOf(a) === gate && KEEPS_RUN.has(a.status),
+      );
+      if (!starting) plan.unavailable.push(gate);
       continue;
     }
     const runId = input.ids.next();
