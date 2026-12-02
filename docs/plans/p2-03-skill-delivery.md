@@ -6,7 +6,7 @@ Goal: every hired or restarted agent gets its resolved skills (base, role, stack
 and notes and a `knowledge/` summary in its role file, and the stack's domains in its network list.
 Branch: `feat/p2-skill-delivery`
 Status: In progress (autonomous mode)
-Stopped at / next step: implement.
+Stopped at / next step: PR, independent review, CI.
 
 ## Design (ADR 0028)
 

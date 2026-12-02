@@ -244,6 +244,7 @@ Every agent is an official CLI (Claude Code or Codex) launched by HQ inside its 
 interface AgentAdapter {
   id: "claude-code" | "codex"; // + "fake" in scenario tests only (ADR 0001)
   generatedFiles: readonly string[]; // listed in .git/info/exclude; the CLI also reads .kdsah-hq-role.md (ADR 0014)
+  skillsDir: string; // ".claude/skills" | ".agents/skills": where resolved skills are copied (ADR 0028)
   launchCommand(agent: Agent): string[];
   writeConfig(agent: Agent, workspace: string): Promise<void>;
   removeConfig?(agent: Agent, workspace: string): Promise<void>; // undo what lives outside the workspace (Claude folder trust, ADR 0022) // MCP entry, hooks, role file, skills
@@ -482,7 +483,9 @@ escalation: { max_rounds: 2, then: lead }
 3. Stack pack: detected from `package.json`, lockfiles, `composer.json`, `requirements.txt`, `go.mod`; any stack works, the registry only adds machine facts.
 4. User custom: GitHub URL, uploaded folder, or written in the UI; scoped to project, role or agent.
 
-**Skill safety.** Every third-party skill is pinned to a commit and hashed in `skills-lock.json`. Trust tiers are shown on install: Official, Verified, Community. Scripts inside a skill are listed before install, and updates show a diff.
+A skill's scope (`roles`, `agents`, `stacks` in its lock entry or project-skill frontmatter) decides who gets it; one skill per name, the first layer wins, and over about 12 the stack, then custom skills are left out — base and role skills never (ADR 0028).
+
+**Skill safety.** Every third-party skill is pinned to a commit and hashed in `skills-lock.json` (SHA-256 over the skill's `sha256sum`-style file list; re-checked before every delivery, a mismatch is never delivered — ADR 0028). Official = listed by a shipped stack registry entry; Verified = on HQ's verified list (OQ-20); otherwise Community. Trust tiers are shown on install: Official, Verified, Community. Scripts inside a skill are listed before install, and updates show a diff.
 
 **Stack registry.** Small YAML entries per tool holding only what the model cannot know: domains to allow, env var names, MCP URL, official skills, breaking-change notes. Unknown stack → the lead proposes an entry, the user confirms, it is saved. Exact versions from the lockfile go into every agent's context, and docs domains are allowed so agents read current docs.
 
@@ -1315,6 +1318,7 @@ Committed config lives in `<repo>/.kdsah-hq/`; machine and secret state lives in
 ├── .agents/skills/<name>/SKILL.md  # resolved skills (Codex)
 └── .git/
     ├── info/exclude                # lists every generated file above
+    ├── kdsah-hq/skills.json        # the skill folders HQ copied last time (only these are ever removed, ADR 0028)
     └── hooks/pre-push, pre-commit, commit-msg  # default branch, --force, secrets, identity, HQ-Task trailer (ADR 0014)
 ```
 
