@@ -267,6 +267,34 @@ describe("review of PR #13", () => {
     ]);
   });
 
+  it("sends red checks back to the author with the output (ADR 0029)", () => {
+    const w = world(inProgress());
+    w.apply(reconcilePrs(w.state(), [pr()]));
+    const task = w.state().tasks["M1-T01"];
+    if (task === undefined) throw new Error("task");
+    const output = `lint failed\n${"x".repeat(5000)}\nsrc/a.ts:3 the real error`;
+    const events = eventsForChecks(
+      task,
+      1,
+      { ok: false, report: { verdict: "fail", findings: [{ severity: "high", message: output }] } },
+      ids,
+    );
+    const message = events.find((e) => e.type === "message.sent");
+    expect(message).toMatchObject({ fromId: "hq", toId: task.assignee, kind: "info" });
+    const body = message?.type === "message.sent" ? message.body : "";
+    expect(body.length).toBeLessThanOrEqual(4000);
+    expect(body).toMatch(/^HQ's checks failed on your PR #1 \(task M1-T01\)/u);
+    expect(body).toContain("src/a.ts:3 the real error");
+    w.apply(events);
+    const green = eventsForChecks(
+      task,
+      1,
+      { ok: true, report: { verdict: "pass", findings: [] } },
+      ids,
+    );
+    expect(green.some((e) => e.type === "message.sent")).toBe(false);
+  });
+
   it("resolves the open merge item when the PR is merged outside HQ", () => {
     const w = world(inProgress());
     w.apply(reconcilePrs(w.state(), [pr()]));

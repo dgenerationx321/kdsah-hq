@@ -14,7 +14,7 @@ import { allowedDomains } from "@kdsah-hq/core";
 import type { Agent, HqEvent, Logger, SandboxAdapter, SecretStore } from "@kdsah-hq/shared";
 import type { AccountRepository } from "../accounts/repository.js";
 import { httpsCloneUrl } from "../accounts/select.js";
-import { passThroughGateRunner } from "../flow/pass-through-gates.js";
+import { createChecksRunner } from "../checks/runner.js";
 import { createProviderFactory } from "../git/providers.js";
 import type { HqHome } from "../home.js";
 import type { NetworkService } from "../network/network.js";
@@ -252,7 +252,20 @@ export const createRealWiring = (
         provider,
         // Agents clone and push over https with HQ's credential helper, whatever the user's remote is.
         remote: clone.url,
-        gateRunner: passThroughGateRunner,
+        // HQ's own checks at each PR head (ADR 0029); gate agents come with the gate pipeline (P2-11).
+        gateRunner: createChecksRunner({
+          cloneDir: join(ctx.home.projectDir(projectId), "checks"),
+          authorOf: (pr) => {
+            const engine = ctx.registry.runtime(projectId).engine;
+            const task = Object.values(engine.state("tasks")).find((t) => t.prNumber === pr.number);
+            const agent =
+              task?.assignee === undefined ? undefined : engine.state("agents")[task.assignee];
+            return agent === undefined
+              ? undefined
+              : { workspace: workspaceOf(agent.id), sandboxMode: agent.sandboxMode };
+          },
+          config: () => ctx.registry.config(projectId),
+        }),
       };
     },
   };

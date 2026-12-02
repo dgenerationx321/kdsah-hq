@@ -19,7 +19,7 @@ export const eventsForChecks = (
   ids: IdGen,
 ): HqEvent[] => {
   const run = { prNumber, gate: "checks" as const, runId: ids.next(), round: task.rounds + 1 };
-  return [
+  const events: HqEvent[] = [
     { type: "gate.started", ...run },
     { type: result.ok ? "gate.passed" : "gate.failed", ...run, report: result.report },
     {
@@ -29,6 +29,31 @@ export const eventsForChecks = (
       to: result.ok ? "gates" : "in_progress",
     },
   ];
+  if (!result.ok && task.assignee !== undefined) {
+    // Red goes back to the author with the output (§2.5), so it can fix the PR without a gate.
+    events.push({
+      type: "message.sent",
+      messageId: ids.next(),
+      threadId: ids.next(),
+      fromId: "hq",
+      toId: task.assignee,
+      kind: "info",
+      body: checksFailedMessage(task, prNumber, result),
+    });
+  }
+  return events;
+};
+
+/** What the author reads after a red run: the failing check and the end of its output (≤ 4000). */
+export const checksFailedMessage = (
+  task: TaskRow,
+  prNumber: number,
+  result: CheckResult,
+): string => {
+  const head = `HQ's checks failed on your PR #${String(prNumber)} (task ${task.id}). Fix it and push again:\n\n`;
+  const detail = result.report.findings.map((f) => f.message).join("\n\n");
+  const room = 4000 - head.length;
+  return head + (detail.length <= room ? detail : `…${detail.slice(detail.length - room + 1)}`);
 };
 
 /** Whether the task's PR already has an open merge item in the Inbox. */

@@ -15,6 +15,7 @@ import {
   type SandboxAdapter,
   type IdGen,
   type Logger,
+  type PullRequest,
   type SessionHost,
 } from "@kdsah-hq/shared";
 import type { HqHome } from "../home.js";
@@ -138,6 +139,8 @@ export const createAgentSupervisor = (deps: {
    * a run of reconciles.
    */
   const timerJobs = new Set<string>();
+  /** Checks runs in flight, by project, task and PR head (ADR 0029). */
+  const checking = new Set<string>();
   const onceQueued = (
     projectId: string,
     kind: "poll" | "tick",
@@ -394,25 +397,56 @@ export const createAgentSupervisor = (deps: {
       // Checks and gates only for a PR that is still open on the provider.
       const pr = prs.find((p) => p.number === task.prNumber);
       if (pr?.state !== "open") continue;
-      if (task.status === "checks") {
-        const result = await runtime.gateRunner.runChecks(pr);
-        const current = project.engine.state("tasks")[task.id];
-        if (current?.status !== "checks") continue; // moved meanwhile
-        append(project, eventsForChecks(current, pr.number, result, opaqueIds));
-      }
-      const fresh = project.engine.state("tasks")[task.id];
-      if (fresh?.status === "gates" || fresh?.status === "ready_to_merge") {
-        append(
-          project,
-          eventsForGates(
-            fresh,
-            runtime.requiredGates ?? [],
-            project.engine.state("actions"),
-            opaqueIds,
-          ),
-        );
-      }
+      if (task.status === "checks") startChecks(projectId, task.id, pr);
+      else advanceGates(projectId, task.id);
     }
+  };
+
+  /** Moves a task through the gate stage once its checks are green (§2.5). */
+  const advanceGates = (projectId: string, taskId: string): void => {
+    const project = registry.runtime(projectId);
+    const task = project.engine.state("tasks")[taskId];
+    if (task?.status !== "gates" && task?.status !== "ready_to_merge") return;
+    append(
+      project,
+      eventsForGates(
+        task,
+        runtimeFor(projectId).requiredGates ?? [],
+        project.engine.state("actions"),
+        opaqueIds,
+      ),
+    );
+  };
+
+  /**
+   * HQ's checks for a task's PR head (ADR 0029 §4): they may take minutes, so they run outside the
+   * project's queue; the result is applied in the queue only to the same task, still in `checks`, at the
+   * same PR head — a newer push gets its own run. One run per task and head.
+   */
+  const startChecks = (projectId: string, taskId: string, pr: PullRequest): void => {
+    const key = `${projectId}:${taskId}@${pr.headSha}`;
+    if (checking.has(key)) return;
+    checking.add(key);
+    runtimeFor(projectId)
+      .gateRunner.runChecks(pr)
+      .then((result) =>
+        queued(projectId, () => {
+          const project = registry.runtime(projectId);
+          const task = project.engine.state("tasks")[taskId];
+          const head = project.engine.state("pullRequests")[String(pr.number)]?.headSha;
+          if (task?.status !== "checks" || task.prNumber !== pr.number || head !== pr.headSha) {
+            return Promise.resolve(); // moved on meanwhile: a newer head is checked on its own
+          }
+          append(project, eventsForChecks(task, pr.number, result, opaqueIds));
+          advanceGates(projectId, taskId);
+          return Promise.resolve();
+        }),
+      )
+      .catch((error: unknown) => {
+        if (!stopping)
+          logger.warn({ err: error, projectId, taskId }, "checks could not run; will retry");
+      })
+      .finally(() => checking.delete(key));
   };
 
   const recoverNow = async (projectId: string): Promise<void> => {
