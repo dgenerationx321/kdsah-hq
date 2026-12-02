@@ -54,12 +54,25 @@ const ADR_0007_EVENT_TYPES = [
   "account.signin",
 ];
 
+/** The lead's draft plan (ADR 0025). */
+const ADR_0025_EVENT_TYPES = [
+  "plan.milestone.drafted",
+  "plan.task.drafted",
+  "plan.task.revised",
+  "plan.task.removed",
+];
+
 const meta = { at: "2026-11-30T12:00:00.000Z", actor: "hq" as const };
 
 describe("event catalogue", () => {
-  it("has exactly the §1.5 event types plus the ADR 0002 and ADR 0007 ones", () => {
+  it("has exactly the §1.5 event types plus the ADR 0002, 0007 and 0025 ones", () => {
     expect([...EVENT_TYPES].sort()).toEqual(
-      [...SPEC_EVENT_TYPES, ...ADR_0002_EVENT_TYPES, ...ADR_0007_EVENT_TYPES].sort(),
+      [
+        ...SPEC_EVENT_TYPES,
+        ...ADR_0002_EVENT_TYPES,
+        ...ADR_0007_EVENT_TYPES,
+        ...ADR_0025_EVENT_TYPES,
+      ].sort(),
     );
   });
 

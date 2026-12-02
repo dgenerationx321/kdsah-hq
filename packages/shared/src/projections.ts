@@ -179,3 +179,32 @@ export interface SigninRow {
 }
 
 export type SigninsState = Readonly<Record<string, SigninRow>>;
+
+/** A milestone of the lead's draft plan (ADR 0025). */
+export interface DraftMilestone {
+  id: MilestoneId;
+  title: string;
+  goal: string;
+  acceptance: string[];
+  position: number;
+}
+
+/** A task of the lead's draft plan (ADR 0025): what `task.created` will carry once approved. */
+export interface DraftTask {
+  id: TaskId;
+  milestoneId: MilestoneId;
+  title: string;
+  body: string;
+  role: "frontend-dev" | "backend-dev" | "qa" | "security-engineer" | "reviewer";
+  files: string[];
+  needs: TaskId[];
+  size: "S" | "M" | "L";
+  acceptance: string[];
+  shared: string[];
+  implements: string[];
+  sizeReason?: string;
+}
+
+export type DraftMilestonesState = Readonly<Record<string, DraftMilestone>>;
+/** The tasks of the plan the lead is building: nothing in it is scheduled until the user approves it (§1.9). */
+export type DraftTasksState = Readonly<Record<string, DraftTask>>;

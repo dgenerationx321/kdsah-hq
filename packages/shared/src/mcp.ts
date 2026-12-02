@@ -7,6 +7,22 @@ import { MessageKindSchema, SizeSchema } from "./states.js";
  * not spell out (§1.8's other tools) follow at the end (ADR 0007).
  */
 
+/** `create_milestone` (lead; P2-01, ADR 0025): a milestone of the draft plan. */
+export const createMilestone = z.object({
+  milestoneId: MilestoneIdSchema,
+  title: z
+    .string()
+    .min(5, { error: "must be at least 5 characters" })
+    .max(80, { error: "must be at most 80 characters" }),
+  goal: z
+    .string()
+    .min(10, { error: "must say what the milestone delivers in at least 10 characters" }),
+  acceptance: z
+    .array(z.string().min(5, { error: "must be at least 5 characters" }))
+    .min(1, { error: "must have at least one criterion" }),
+});
+export type CreateMilestoneInput = z.infer<typeof createMilestone>;
+
 export const createTask = z.object({
   milestoneId: z.string(),
   title: z
@@ -22,8 +38,30 @@ export const createTask = z.object({
     .array(z.string().min(5, { error: "must be at least 5 characters" }))
     .min(1, { error: "must have at least one criterion" }),
   shared: z.array(RelPathSchema).default([]),
+  /** HLD/LLD sections this task implements, when the user gave a design (ADR 0025). */
+  implements: z.array(z.string().min(1).max(200)).default([]),
+  /** Why an L task is not split (§2.4: "L must be split unless justified"). */
+  sizeReason: z.string().min(10, { error: "must explain in at least 10 characters" }).optional(),
 });
 export type CreateTaskInput = z.infer<typeof createTask>;
+
+/** `update_task` (lead; ADR 0025): change or remove a task of the draft plan, with a reason. */
+export const updateTask = z.object({
+  taskId: TaskIdSchema,
+  reason: z.string().min(5, { error: "must say why in at least 5 characters" }),
+  remove: z.boolean().default(false),
+  title: z.string().min(5).max(80).optional(),
+  body: z.string().min(20).optional(),
+  role: z.enum(["frontend-dev", "backend-dev", "qa", "security-engineer", "reviewer"]).optional(),
+  files: z.array(RelPathSchema).min(1).optional(),
+  needs: z.array(TaskIdSchema).optional(),
+  size: SizeSchema.optional(),
+  acceptance: z.array(z.string().min(5)).min(1).optional(),
+  shared: z.array(RelPathSchema).optional(),
+  implements: z.array(z.string().min(1).max(200)).optional(),
+  sizeReason: z.string().min(10).optional(),
+});
+export type UpdateTaskInput = z.infer<typeof updateTask>;
 
 export const proposeTeam = z.object({
   reason: z.string().min(20, { error: "must be at least 20 characters" }),

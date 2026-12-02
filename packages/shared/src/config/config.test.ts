@@ -4,8 +4,11 @@ import { describe, expect, it } from "vitest";
 import { HqError } from "../errors.js";
 import { parseDaemonJson } from "./daemon-json.js";
 import { parseNetworkYaml } from "./network-yaml.js";
+import { parsePrices } from "./prices.js";
 import { migrateProjectJson, parseProjectJson } from "./project-json.js";
 import { parseRoleFile } from "./role.js";
+import { parseSkillsLock, SkillFrontmatterSchema } from "./skills.js";
+import { parseStackEntry } from "./stack-registry.js";
 import { parseTeamYaml } from "./team-yaml.js";
 
 const fixture = (name: string): string =>
@@ -40,7 +43,7 @@ describe("project.json", () => {
     });
     expect(config.mode).toBe("copilot");
     expect(config.checks).toEqual({});
-    expect(config.limits).toEqual({ maxParallel: 3, maxGateRounds: 3 });
+    expect(config.limits).toEqual({ maxParallel: 3, maxGateRounds: 3, allowedOnDemandRoles: [] });
   });
 
   it("refuses a newer version with an update hint", () => {
@@ -144,6 +147,74 @@ describe("daemon.json", () => {
     expect(parseDaemonJson(JSON.stringify(valid)).port).toBe(7420);
     expectHqError(
       () => parseDaemonJson(JSON.stringify({ ...valid, localToken: "short" })),
+      "CONFIG_INVALID",
+    );
+  });
+});
+
+describe("skills (§1.10.1, ADR 0025)", () => {
+  it("checks a skill's frontmatter and the lock file's pins", () => {
+    expect(
+      SkillFrontmatterSchema.safeParse({
+        name: "lead-planning",
+        description: "Use when turning a spec into milestones and tasks.",
+      }).success,
+    ).toBe(true);
+    expect(
+      SkillFrontmatterSchema.safeParse({ name: "Lead Planning", description: "x".repeat(30) })
+        .success,
+    ).toBe(false);
+    const lock = {
+      version: 1,
+      skills: [
+        {
+          source: "vercel/skills",
+          skill: "next",
+          ref: "a".repeat(40),
+          hash: "b".repeat(64),
+          trust: "official",
+        },
+      ],
+    };
+    expect(parseSkillsLock(JSON.stringify(lock)).skills[0]?.scripts).toEqual([]);
+    expectHqError(
+      () =>
+        parseSkillsLock(JSON.stringify({ ...lock, skills: [{ ...lock.skills[0], ref: "main" }] })),
+      "CONFIG_INVALID",
+    );
+  });
+});
+
+describe("stack registry entry (§1.10)", () => {
+  it("parses an entry with detection, domains and env names", () => {
+    const entry = parseStackEntry(
+      "version: 1\nid: nextjs\nlabel: Next.js\ndetect:\n  packages: [next]\ndomains: [nextjs.org, vercel.com]\nenv: [NEXT_PUBLIC_API_URL]\n",
+      "registry/nextjs.yaml",
+    );
+    expect(entry).toMatchObject({
+      id: "nextjs",
+      domains: ["nextjs.org", "vercel.com"],
+      skills: [],
+      notes: [],
+    });
+    expectHqError(
+      () => parseStackEntry("version: 1\nid: Next\nlabel: x\ndetect: {}\n", "r.yaml"),
+      "CONFIG_INVALID",
+    );
+  });
+});
+
+describe("prices.json (§1.14)", () => {
+  it("holds per-model rates per million tokens and refuses negative ones", () => {
+    const prices = {
+      version: 1,
+      updatedAt: "2026-12-03",
+      currency: "USD",
+      models: { "claude-sonnet-5-5": { input: 3, output: 15, cacheRead: 0.3 } },
+    };
+    expect(parsePrices(JSON.stringify(prices)).models["claude-sonnet-5-5"]?.output).toBe(15);
+    expectHqError(
+      () => parsePrices(JSON.stringify({ ...prices, models: { x: { input: -1, output: 1 } } })),
       "CONFIG_INVALID",
     );
   });

@@ -1,0 +1,47 @@
+# ADR 0025: The lead's draft plan as events; PRD or full design as input
+
+Date: 2026-12-03 · Status: Accepted · Phase plan: docs/plans/phase-2.md (P2-01)
+
+## Context
+
+§1.9: the lead plans milestones and tasks, proposes a team, and the user approves team + plan together
+(approval 2) — and may edit or send the plan back. §1.8 gives the lead `create_milestone`,
+`create_task` and `update_task`, but §1.5 has only `plan.created` and `task.created`, which describe an
+approved plan: recording tasks straight away would let the scheduler see an unapproved plan, and a
+sent-back plan could not be undone. Keeping the draft in memory would lose it on a restart. §2.4 does not
+define `create_milestone` or `update_task`.
+
+The user also decided (2026-12-03) that the lead accepts any depth of input — a PRD, or a full project
+document with HLD and LLD — and that the lead is a senior expert in whatever the project is.
+
+## Decision
+
+1. **Draft events** (§1.5 additions): `plan.milestone.drafted`, `plan.task.drafted` (HQ numbers the task
+   `M<n>-T<nn>`), `plan.task.revised` (only the fields given change, with a reason) and
+   `plan.task.removed`. Two projections hold the draft (`draftMilestones`, `draftTasks`); nothing in a
+   draft is scheduled. On approval HQ records `plan.created` and one `task.created` per task, and each
+   approved part leaves the draft; a sent-back plan stays a draft the lead keeps editing.
+2. **Tool inputs** (§2.4 additions): `create_milestone { milestoneId, title, goal, acceptance }`;
+   `update_task { taskId, reason, remove?, …any create_task field }`; `create_task` gains
+   `implements` (the HLD/LLD sections a task implements, when a design was given) and `sizeReason` (why an
+   L task is not split, §2.4). `task.created` carries `implements` too (optional, so older events stay
+   valid).
+3. **Input depth** (§1.9): the lead classifies its input (PRD only · PRD + HLD · full HLD + LLD). With a
+   design, the design is the source of truth — the lead does not re-design it, maps it to milestones,
+   asks only about real gaps or contradictions, and its tasks name the sections they implement. With a
+   PRD only, the lead designs the architecture and the key contracts in the spec. The lead's skills
+   (P2-02) make it plan as a senior expert of the project's domain.
+4. **Config** (P2-01): skill frontmatter, `skills-lock.json` (commit SHA + content hash + trust tier +
+   listed scripts), stack registry entries, `prices.json` (per-model rates per million tokens) and
+   Autopilot limits in `project.json` (`maxAgents`, `allowedOnDemandRoles`, `projectBudgetUsd`).
+
+## Consequences
+
+- The plan the user approves is exactly the draft HQ validated; edits at approval become revision events
+  before `plan.created`.
+- A project's history shows how the plan evolved (drafts, revisions, removals) before it was approved.
+
+## Spec sections changed
+
+§1.5 (draft events), §1.9 (input depth), §2.4 (`create_milestone`, `update_task`, `implements`,
+`sizeReason`), §2.6 (`project.json` limits).

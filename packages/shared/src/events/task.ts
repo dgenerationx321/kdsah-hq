@@ -19,6 +19,8 @@ export const TaskCreated = defineEvent("task.created", {
   milestoneId: MilestoneIdSchema,
   needs: z.array(TaskIdSchema),
   shared: z.array(RelPathSchema),
+  /** HLD/LLD sections the task implements (ADR 0025); events before Phase 2 have none. */
+  implements: z.array(z.string().min(1).max(200)).optional(),
 });
 
 /** Branch name follows §1.11: `<agent>/<task-id>-<slug>`. */
