@@ -5,19 +5,31 @@ import {
   hqErrorFromZod,
   ResolveActionBodySchema,
   type ActionRow,
+  type Clock,
   type ResolveDecision,
 } from "@kdsah-hq/shared";
+import { checkAccessDecision, parseAccessApproval, resolveAccess } from "../../actions/access.js";
 import { answerQuestion } from "../../actions/question.js";
 import type { AgentSupervisor } from "../../agents/supervisor.js";
 import type { ApprovalService } from "../../approvals/approval-service.js";
 import { actionBinding, openAction } from "../../approvals/binding.js";
 import type { ProjectRegistry } from "../../projects/registry.js";
+import type { ProjectRuntime } from "../../projects/runtime.js";
+
+type AccessApproval = ReturnType<typeof parseAccessApproval>;
 
 type Prepared =
-  { kind: "merge"; decision: "approve" | "deny" } | { kind: "question"; text: string };
+  | { kind: "merge"; decision: "approve" | "deny" }
+  | { kind: "question"; text: string }
+  | { kind: "access"; decision: "approve" | "deny"; approval?: AccessApproval };
 
 /** The decision checked against the item's kind, before any passkey confirmation is spent. */
-const prepare = (action: ActionRow, decision: ResolveDecision, payload: unknown): Prepared => {
+const prepare = (
+  runtime: ProjectRuntime,
+  action: ActionRow,
+  decision: ResolveDecision,
+  payload: unknown,
+): Prepared => {
   switch (action.kind) {
     case "merge":
       if (decision !== "approve" && decision !== "deny") {
@@ -35,6 +47,14 @@ const prepare = (action: ActionRow, decision: ResolveDecision, payload: unknown)
         throw hqErrorFromZod("VALIDATION_FAILED", "The answer is not valid", answer.error);
       }
       return { kind: "question", text: answer.data.text };
+    }
+    case "access": {
+      if (decision !== "approve" && decision !== "deny") {
+        throw new HqError("VALIDATION_FAILED", "An access request can only be approved or denied");
+      }
+      checkAccessDecision(runtime, action, decision);
+      if (decision === "deny") return { kind: "access", decision };
+      return { kind: "access", decision, approval: parseAccessApproval(payload) };
     }
     default:
       throw new HqError(
@@ -57,6 +77,7 @@ export const registerActionRoutes = (
   registry: ProjectRegistry,
   supervisor: AgentSupervisor | undefined,
   approvals: ApprovalService,
+  clock: Clock,
 ): void => {
   app.post<{ Params: { id: string; actionId: string } }>(
     "/api/projects/:id/actions/:actionId",
@@ -70,7 +91,7 @@ export const registerActionRoutes = (
       const action = openAction(runtime, request.params.actionId);
       const { decision, payload } = parsed.data;
       // Check the decision fits the item before the passkey confirmation is used up.
-      const run = prepare(action, decision, payload);
+      const run = prepare(runtime, action, decision, payload);
       if (run.kind === "merge" && supervisor?.isWired(project.id) !== true) {
         throw new HqError("CONFLICT", "No agents or git provider are connected for this project");
       }
@@ -88,6 +109,11 @@ export const registerActionRoutes = (
         }
         case "question": {
           const { agentId } = answerQuestion(runtime, action, run.text);
+          supervisor?.wake(project.id, agentId);
+          return reply.send(runtime.engine.state("actions")[action.id]);
+        }
+        case "access": {
+          const { agentId } = resolveAccess(runtime, action, run.decision, run.approval, clock);
           supervisor?.wake(project.id, agentId);
           return reply.send(runtime.engine.state("actions")[action.id]);
         }

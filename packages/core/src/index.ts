@@ -14,3 +14,13 @@ export { planRecovery, resumePrompt, type RecoveryAction } from "./recovery/plan
 export { deliveryEvents, formatForAgent, inboxFor } from "./messaging/inbox.js";
 export * from "./guards/index.js";
 export { baseAllowlist, gitHostOf } from "./network/base.js";
+export {
+  allowedDomains,
+  effectiveAllowlist,
+  expiredGrants,
+  isExfilRisk,
+  type AllowEntry,
+  type AllowLayer,
+  type Allowlist,
+  type AllowlistInput,
+} from "./network/allowlist.js";

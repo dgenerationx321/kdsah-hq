@@ -96,7 +96,10 @@ export const grantsProjection: Projection<GrantsState> = {
         const row = state[e.grantId];
         if (row === undefined) throw illegal(`Grant ${e.grantId} does not exist`);
         if (row.status === "revoked") throw illegal(`Grant ${e.grantId} was already revoked`);
-        if (e.reason === "expired" && (row.expiresAt === undefined || e.at < row.expiresAt))
+        if (
+          e.reason === "expired" &&
+          (row.expiresAt === undefined || Date.parse(e.at) < Date.parse(row.expiresAt))
+        )
           throw illegal(
             row.expiresAt === undefined
               ? `Grant ${e.grantId} has no expiry, so it cannot expire`
