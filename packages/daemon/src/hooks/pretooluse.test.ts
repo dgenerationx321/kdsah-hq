@@ -146,4 +146,25 @@ describe("links are judged by where they lead (ADR 0009)", () => {
     const codex = await w.hook("cora", "PreToolUse", token, body);
     expect(await codex.json()).toEqual({});
   });
+
+  it("refuses MCP tools of any server but HQ's own, and accepts Codex's null transcript_path", async () => {
+    const w = await createAgentWorld(h);
+    const deny = await w.hook("meera", "PreToolUse", w.tokens.meera, {
+      tool_name: "mcp__github__merge_pull_request",
+      tool_input: { pull_number: 1 },
+      transcript_path: null,
+    });
+    expect(deny.status).toBe(200);
+    expect(await deny.json()).toMatchObject({
+      hookSpecificOutput: { permissionDecision: "deny" },
+    });
+    const own = await w.hook("meera", "PreToolUse", w.tokens.meera, {
+      tool_name: "mcp__kdsah-hq__get_my_task",
+      tool_input: {},
+      transcript_path: null,
+      model: "gpt-5.1-codex",
+      tool_use_id: "call_1",
+    });
+    expect(await own.json()).toMatchObject({ hookSpecificOutput: { permissionDecision: "allow" } });
+  });
 });
