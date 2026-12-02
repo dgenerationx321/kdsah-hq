@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { HqError } from "@kdsah-hq/shared";
@@ -82,4 +82,19 @@ export const gitCredentialBin = (): string => {
       fix: "Run: pnpm build",
     });
   }
+};
+
+/** Where an sbx agent's copy of the hook bridge lives (the workspace is mounted at the same path). */
+export const VM_BRIDGE = join(".git", "kdsah-hq", "bin", "hook-bridge.mjs");
+
+/**
+ * For an agent that runs inside an sbx VM (ADR 0019): HQ's install paths do not exist there, so the
+ * dependency-free hook bridge is copied into the clone's git dir and run with the VM's own `node`.
+ * Returns the copy's absolute path.
+ */
+export const copyBridgeInto = (workspace: string, bridgePath: string): string => {
+  const target = join(workspace, VM_BRIDGE);
+  mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
+  copyFileSync(bridgePath, target);
+  return target;
 };

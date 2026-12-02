@@ -23,4 +23,4 @@ export {
   createCodexAdapter,
   type CodexAdapterOptions,
 } from "./codex/adapter.js";
-export { gitCredentialBin, mcpProxyBin, shQuote } from "./bridge/config.js";
+export { gitCredentialBin, hqGitDir, mcpProxyBin, shQuote, writePrivate } from "./bridge/config.js";

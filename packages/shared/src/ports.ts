@@ -88,6 +88,11 @@ export interface SandboxHandle {
   workspace: string;
   /** Extra environment the sandbox gives the agent's session (Lite: its proxy; never secrets, ADR 0018). */
   env?: Record<string, string>;
+  /**
+   * For a sandbox that runs the agent itself (sbx): turns the CLI's launch command and the session
+   * environment into the host command the session host runs (ADR 0019).
+   */
+  wrap?: (command: string[], env: Record<string, string>) => string[];
 }
 
 /** Pointer to a secret in the OS keychain or sbx secret store; never the secret itself. */

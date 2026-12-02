@@ -253,11 +253,21 @@ export const createAgentSupervisor = (deps: {
         });
       }
       const handle = await runtime.sandbox?.create(agent, workspace);
-      await runtime.sessionHost.start(agent, runtime.adapter.launchCommand(agent), workspace, {
+      const env = {
         ...handle?.env,
         ...runtime.sessionEnv,
         ...(prompt === undefined ? {} : { HQ_RESUME_PROMPT: prompt }),
-      });
+      };
+      const launch = runtime.adapter.launchCommand(agent);
+      if (handle?.wrap === undefined) {
+        await runtime.sessionHost.start(agent, launch, workspace, env);
+      } else {
+        // sbx runs the agent itself: its environment (with the agent's own token for Team MCP over
+        // HTTP, since the VM cannot start HQ's stdio proxy) goes into the sandbox, never the host
+        // command line (ADR 0019).
+        const command = handle.wrap(launch, { ...env, HQ_AGENT_TOKEN: token });
+        await runtime.sessionHost.start(agent, command, workspace, {});
+      }
       deps.mirrors?.attach(projectId, agentId, runtime.sessionHost);
     } catch (error: unknown) {
       // No session: the token minted for it must not stay valid (it may already be on disk).
