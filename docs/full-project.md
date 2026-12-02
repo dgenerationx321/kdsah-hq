@@ -232,7 +232,7 @@ CREATE TABLE snapshots (                      -- ADR 0002: projection snapshots 
 CREATE TABLE schema_version (version INTEGER NOT NULL);   -- ADR 0002
 ```
 
-**Event types (v1):** `project.created`, `project.paused`, `project.resumed` (ADR 0002), `prd.ingested`, `spec.approved`, `plan.created`, `team.proposed`, `team.approved`, `agent.hired`, `agent.state`, `task.created`, `task.assigned`, `task.status`, `message.sent`, `message.delivered`, `tool.used`, `handoff.written`, `pr.opened`, `gate.started`, `gate.passed`, `gate.failed`, `pr.merged`, `task.reverted`, `action.created`, `action.resolved`, `usage.recorded`, `budget.warning`, `ratelimit.paused`, `ratelimit.resumed`, `watchdog.stuck`, `emergency.stop`, `milestone.completed`, and (ADR 0007) `access.requested`, `access.granted`, `access.revoked`, `account.signin`, and (ADR 0018) `network.blocked`, `credential.issued`. `tool.used` carries the `PreToolUse` decision and rule id.
+**Event types (v1):** `project.created`, `project.paused`, `project.resumed` (ADR 0002), `prd.ingested`, `spec.approved`, `plan.created`, `team.proposed`, `team.approved`, `agent.hired`, `agent.state`, `task.created`, `task.assigned`, `task.status`, `message.sent`, `message.delivered`, `tool.used`, `handoff.written`, `pr.opened`, `gate.started`, `gate.passed`, `gate.failed`, `pr.merged`, `task.reverted`, `action.created`, `action.resolved`, `usage.recorded`, `budget.warning`, `ratelimit.paused`, `ratelimit.resumed`, `watchdog.stuck`, `emergency.stop`, `milestone.completed`, and (ADR 0007) `access.requested`, `access.granted`, `access.revoked`, `account.signin`, and (ADR 0018) `network.blocked`, `credential.issued`, and (ADR 0025) the lead's draft plan: `plan.milestone.drafted`, `plan.milestone.removed`, `plan.task.drafted`, `plan.task.revised`, `plan.task.removed` — nothing in a draft is scheduled; approval turns it into `plan.created` and `task.created`. `tool.used` carries the `PreToolUse` decision and rule id.
 
 ## 1.6 Agent runtime
 
@@ -372,6 +372,8 @@ flowchart TD
   D4 --> D3[Next milestone<br/>lead restarts with a summary]
   D3 --> B1
 ```
+
+**Input.** The user gives a PRD — or a full project document with HLD and LLD (architecture, data model, contracts, algorithms). The lead is a senior expert in whatever the project is (web, mobile, backend, data and AI, infrastructure, security, or anything else); it first classifies its input and says so in the spec. With a design, the design is the source of truth: the lead maps it to milestones, asks only about real gaps or contradictions, and each task names the sections it implements. With a PRD only, the lead designs the architecture and the key contracts in the spec (ADR 0025).
 
 At project creation HQ starts only the lead. Every later agent comes from an approved team proposal, and the lead can re-propose mid-project (add a Security gate, retire an idle dev), which re-enters the approval step.
 
@@ -1208,7 +1210,7 @@ export const submitGateReport = z.object({
 });
 ```
 
-Inputs for the §1.8 tools not shown here (`get_my_task`, `set_my_status`, `check_inbox`, `ask_user`, `read_plan`, `list_workers`, `set_priority`) are defined in ADR 0007. Role checks live in one table (`tool → allowed roles`) in `daemon/mcp/acl.ts`; tests assert every tool has an entry. Validation errors are written in plain sentences ("Task M2-T07 has size L; split it or add a reason") because the agent reads them.
+Inputs for the §1.8 tools not shown here (`get_my_task`, `set_my_status`, `check_inbox`, `ask_user`, `read_plan`, `list_workers`, `set_priority`) are defined in ADR 0007; `create_milestone` (`milestoneId`, `title`, `goal`, `acceptance`) and `update_task` (`taskId`, `reason`, `remove`, any `create_task` field) in ADR 0025, which also adds `implements` (design sections) and `sizeReason` (why an L task stays whole) to `create_task`, and upper limits per call (body ≤ 8000 characters, ≤ 200 `files`, ≤ 100 `shared`, ≤ 50 acceptance criteria of ≤ 500 characters). The planner tools write the lead's draft plan. Role checks live in one table (`tool → allowed roles`) in `daemon/mcp/acl.ts`; tests assert every tool has an entry. Validation errors are written in plain sentences ("Task M2-T07 has size L; split it or add a reason") because the agent reads them.
 
 ## 2.5 Scheduler and recovery algorithms
 
@@ -1294,7 +1296,7 @@ Committed config lives in `<repo>/.kdsah-hq/`; machine and secret state lives in
     "build": "pnpm build"
   },
   "mode": "copilot",
-  "limits": { "maxParallel": 3, "dailyBudgetUsd": 10, "maxGateRounds": 3 }
+  "limits": { "maxParallel": 3, "dailyBudgetUsd": 10, "maxGateRounds": 3, "maxAgents": 6, "allowedOnDemandRoles": ["pm"], "projectBudgetUsd": 100 }
 }
 ```
 

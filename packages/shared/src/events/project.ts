@@ -45,6 +45,8 @@ export const PlanCreated = defineEvent("plan.created", {
         title: z.string().min(1),
         position: z.number().int().nonnegative(),
         acceptance: z.array(z.string().min(1)),
+        /** What the milestone delivers, from the draft (ADR 0025); older events have none. */
+        goal: z.string().min(1).max(2000).optional(),
       }),
     )
     .min(1),

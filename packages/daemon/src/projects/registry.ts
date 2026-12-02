@@ -156,7 +156,7 @@ export const createProjectRegistry = (deps: {
       defaultBranch: branch,
       checks: {},
       mode: "copilot",
-      limits: { maxParallel: 3, maxGateRounds: 3 },
+      limits: { maxParallel: 3, maxGateRounds: 3, allowedOnDemandRoles: [] },
     };
   };
 

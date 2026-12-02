@@ -3,6 +3,7 @@ import { hqErrorFromZod, HqError } from "../errors.js";
 import { ActorSchema, type Actor, type AgentId, type TaskId } from "../ids.js";
 import { accessEvents } from "./access.js";
 import { opsEvents } from "./ops.js";
+import { planEvents } from "./plan.js";
 import { prEvents } from "./pr.js";
 import { projectEvents } from "./project.js";
 import { taskEvents } from "./task.js";
@@ -11,14 +12,16 @@ import { teamEvents } from "./team.js";
 export * from "./access.js";
 export * from "./common.js";
 export * from "./ops.js";
+export * from "./plan.js";
 export * from "./pr.js";
 export * from "./project.js";
 export * from "./task.js";
 export * from "./team.js";
 
-/** Every event HQ records: one member per type in §1.5, plus the ADR 0002 pause events. */
+/** Every event HQ records: one member per type in §1.5, plus the ADR 0002, 0007 and 0025 ones. */
 export const HqEventSchema = z.discriminatedUnion("type", [
   ...projectEvents,
+  ...planEvents,
   ...teamEvents,
   ...taskEvents,
   ...prEvents,

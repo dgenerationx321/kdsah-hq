@@ -5,12 +5,14 @@ import { describeZodIssues } from "./errors.js";
 import {
   askUser,
   checkInbox,
+  createMilestone,
   createTask,
   proposeTeam,
   readPlan,
   setMyStatus,
   setPriority,
   submitGateReport,
+  updateTask,
   writeHandoff,
 } from "./mcp.js";
 
@@ -119,5 +121,51 @@ describe("MCP tool inputs not spelled out in §2.4 (ADR 0007)", () => {
     expect(reasons(setMyStatus.safeParse({ text: "x".repeat(121) }))).toEqual([
       "text must be at most 120 characters",
     ]);
+  });
+
+  it("create_milestone needs a goal and acceptance (ADR 0025)", () => {
+    const ok = {
+      milestoneId: "M1",
+      title: "Walking skeleton",
+      goal: "One page and one route deployed",
+      acceptance: ["Home page renders"],
+    };
+    expect(createMilestone.safeParse(ok).success).toBe(true);
+    expect(reasons(createMilestone.safeParse({ ...ok, acceptance: [] }))).toEqual([
+      "acceptance must have at least one criterion",
+    ]);
+    expect(createMilestone.safeParse({ ...ok, milestoneId: "first" }).success).toBe(false);
+  });
+
+  it("create_task accepts the design sections it implements and a reason for an L task", () => {
+    const parsed = createTask.parse({
+      ...validTask,
+      size: "L",
+      sizeReason: "One schema migration, cannot split",
+      implements: ["§2.4 createTask"],
+    });
+    expect(parsed.implements).toEqual(["§2.4 createTask"]);
+    expect(createTask.parse(validTask).implements).toEqual([]);
+  });
+
+  it("update_task names the task and why; removing is explicit", () => {
+    expect(
+      updateTask.parse({ taskId: "M1-T02", reason: "Split the API", size: "S" }),
+    ).toMatchObject({ remove: false, size: "S" });
+    expect(
+      updateTask.parse({ taskId: "M1-T02", reason: "Merged into T03", remove: true }).remove,
+    ).toBe(true);
+    expect(reasons(updateTask.safeParse({ taskId: "M1-T02", reason: "no", size: "S" }))).toEqual([
+      "reason must say why in at least 5 characters",
+    ]);
+    // Neither a change nor a removal, or both at once: refused with one plain reason.
+    for (const input of [
+      { taskId: "M1-T02", reason: "Nothing really" },
+      { taskId: "M1-T02", reason: "Both at once", remove: true, size: "S" },
+    ]) {
+      expect(reasons(updateTask.safeParse(input))).toEqual([
+        "remove must be true with no other field, or false with at least one field to change",
+      ]);
+    }
   });
 });

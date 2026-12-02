@@ -9,6 +9,12 @@ import { agentsProjection, type AgentsState } from "./agents.js";
 import { settledWhen, type ProjectionRegistration } from "./engine.js";
 import { messagesProjection, type MessageRow, type MessagesState } from "./messages.js";
 import { milestonesProjection, type MilestonesState } from "./milestones.js";
+import {
+  draftMilestonesProjection,
+  draftTasksProjection,
+  type DraftMilestonesState,
+  type DraftTasksState,
+} from "./plan-draft.js";
 import { signinsProjection, type SigninsState } from "./signins.js";
 import { pullRequestsProjection, type PullRequestsState } from "./pull-requests.js";
 import { tasksProjection, type TasksState } from "./tasks.js";
@@ -20,6 +26,7 @@ export * from "./engine.js";
 export * from "./machines.js";
 export * from "./messages.js";
 export * from "./milestones.js";
+export * from "./plan-draft.js";
 export * from "./signins.js";
 export * from "./pull-requests.js";
 export * from "./tasks.js";
@@ -38,6 +45,8 @@ export const HQ_PROJECTIONS: {
   grants: ProjectionRegistration<GrantsState>;
   milestones: ProjectionRegistration<MilestonesState>;
   signins: ProjectionRegistration<SigninsState>;
+  draftMilestones: ProjectionRegistration<DraftMilestonesState>;
+  draftTasks: ProjectionRegistration<DraftTasksState>;
 } = {
   tasks: { projection: tasksProjection, initial: {}, version: 1 },
   agents: { projection: agentsProjection, initial: {}, version: 1 },
@@ -59,6 +68,9 @@ export const HQ_PROJECTIONS: {
   grants: { projection: grantsProjection, initial: {}, version: 1 },
   milestones: { projection: milestonesProjection, initial: {}, version: 1 },
   signins: { projection: signinsProjection, initial: {}, version: 1 },
+  // The lead's draft plan (ADR 0025).
+  draftMilestones: { projection: draftMilestonesProjection, initial: {}, version: 1 },
+  draftTasks: { projection: draftTasksProjection, initial: {}, version: 1 },
 };
 
 export type HqProjections = typeof HQ_PROJECTIONS;

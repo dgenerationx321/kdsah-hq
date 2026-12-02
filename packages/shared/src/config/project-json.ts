@@ -36,8 +36,17 @@ export const ProjectJsonSchema = z.strictObject({
       maxParallel: z.number().int().min(1).default(3),
       dailyBudgetUsd: z.number().positive().optional(),
       maxGateRounds: z.number().int().min(1).default(3),
+      /** Per-project cap in API mode (§1.14); 80 % warns, 100 % pauses. */
+      projectBudgetUsd: z.number().positive().optional(),
+      /**
+       * Autopilot (§1.9): team changes up to this many agents are approved without asking; unset means
+       * every team change waits for the user (ADR 0025).
+       */
+      maxAgents: z.number().int().min(1).optional(),
+      /** Autopilot: on-demand roles the lead may add without asking. */
+      allowedOnDemandRoles: z.array(z.string().regex(/^[a-z][a-z0-9-]{1,39}$/u)).default([]),
     })
-    .default({ maxParallel: 3, maxGateRounds: 3 }),
+    .default({ maxParallel: 3, maxGateRounds: 3, allowedOnDemandRoles: [] }),
 });
 export type ProjectJson = z.infer<typeof ProjectJsonSchema>;
 
