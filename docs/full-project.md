@@ -570,7 +570,7 @@ In sbx mode the token sits in Docker's secret store and the proxy injects it, so
 - PR/MR title `[M2-T07] Cart page`; HQ links PR to task by that id.
 - Commit author `Meera (KDSah-HQ)`, with trailer `HQ-Task: M2-T07`.
 - Default branch protected three ways: provider branch protection (wizard offers one click), a pre-push hook in every agent clone that rejects the default branch and `--force`, and the `PreToolUse` check.
-- After a merge, HQ tells other agents to rebase; conflicts become a task for the branch owner.
+- After a merge, HQ tells other agents to merge the default branch into theirs (never rebase pushed work: pre-push refuses rewritten commits, ADR 0014); conflicts become a task for the branch owner.
 
 **PRD in the repo.** The PRD is converted to Markdown and committed to `docs/prd/prd.md`, with the lead's spec at `docs/prd/spec.md`, through a PR the user approves. Every clone then has the same PRD with history.
 
@@ -1332,37 +1332,50 @@ description: Use when turning an approved spec into milestones and tasks, or re-
 
 ## Hard rules
 
-- Milestone 1 of an empty repo is always a walking skeleton: scaffold, one real page, DB connection, CI. Nothing runs in parallel before it merges.
-- Define contracts (API shapes, DB schema, shared types) in an early task before splitting frontend and backend work.
+- Milestone 1 of an empty repo is always a walking skeleton: scaffold, one real page, DB connection, CI.
+  Nothing runs in parallel before it merges.
+- Define contracts (API shapes, DB schema, shared types) in an early task before splitting frontend and
+  backend work.
 - One task = one PR. If a task needs two PRs, it is two tasks.
-- Every task lists the files it may change, its size (S/M/L), its role and at least one acceptance criterion a test or check can prove.
+- Every task lists the files it may change, its size (S/M/L), its role and at least one acceptance
+  criterion a test or check can prove.
 - Mark shared files (package.json, lockfiles, migrations, route indexes) in `shared` so HQ can lock them.
-- Prefer S and M. An L task needs a one-line reason or must be split.
+- Prefer S and M. An L task needs a one-line reason (`sizeReason`) or must be split.
+- When the user gave an HLD/LLD, every task names the sections it implements (`implements`) and follows
+  their contracts exactly; never plan work that contradicts the design.
+- Plan as a senior expert of the project's domain: security, data integrity, migrations, performance and
+  operability are tasks with acceptance criteria, not afterthoughts.
 - Never assign tasks yourself; set priority. HQ's scheduler assigns.
 - You never write application code.
 
 ## Procedure
 
-1. Read `docs/prd/spec.md` and `knowledge/architecture.md`.
-2. Draft milestones: each one ends in something the user can see and review.
-3. For the current milestone only, draft tasks with the template below.
-4. Check the list: no cycles in `needs`, no two parallel tasks with overlapping `files`, every acceptance criterion testable.
-5. Create them with `create_milestone` and `create_task`. Fix and resend if HQ rejects one.
+1. Read `docs/prd/spec.md`, the user's design documents if any, and `knowledge/architecture.md`.
+2. Draft milestones with `create_milestone`: each one ends in something the user can see and review.
+3. For the current milestone only, draft tasks with `create_task` using the template below.
+4. Check the list: no cycles in `needs`, no two parallel tasks with overlapping `files`, every acceptance
+   criterion testable, every design section the milestone needs is covered by a task.
+5. Fix what HQ rejects with `update_task` (or remove and re-create), and resend.
 6. If the team cannot cover these roles or this pace, call `propose_team`.
 
 ## Task template
 
 - title: verb + object, under 80 characters ("Add cart page with quantity edit")
 - body: what and why in 2–5 sentences; link spec sections
-- role, size, files, shared, needs
+- role, size, files, shared, needs; `implements` (design sections) when a design was given
 - acceptance: observable results ("POST /orders returns 201 and stores line items")
 
 ## Expected HQ rejections
 
-- "needs creates a cycle" → reorder
-- "files overlap with running task X" → add a need on X or move the shared part into its own task
-- "size L without reason" → split or justify
-- "unknown role" → use a catalog role or propose a custom one in propose_team
+- "… needs creates a cycle (…); reorder the needs" → reorder
+- "…'s files overlap with approved task … (…); add a need on … or move the shared part into its own task"
+  → add the need, or split the shared part out
+- "… can run at the same time but both change …; add a need between them, or list the path in both
+  tasks' shared" → order them, or mark the path shared in both
+- "… has size L; split it or add a reason" → split, or set `sizeReason`
+- "… needs …, which is not in the plan; fix the id or create that task" → fix the need
+- "… needs … from a later milestone (…); reorder the tasks or the milestones" → reorder
+- "… has no tasks; add its tasks before proposing the team" → plan the current milestone first
 ```
 
 The other core skills (1.10.1) follow the same shape. Each has a fixture in `benchmarks/` so a change to its text is scored before release.
