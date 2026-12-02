@@ -1,0 +1,8 @@
+version: 1
+id: react
+label: React
+detect:
+  packages: [react]
+domains: [react.dev]
+notes:
+  - React 19 removed propTypes checks and string refs; check the installed major version before using older patterns.

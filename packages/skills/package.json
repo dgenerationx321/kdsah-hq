@@ -15,7 +15,8 @@
     "dist",
     "!dist/**/*.test.*",
     "roles",
-    "core"
+    "core",
+    "registry"
   ],
   "scripts": {
     "build": "tsc -b"

@@ -25,4 +25,23 @@ export {
   type Allowlist,
   type AllowlistInput,
 } from "./network/allowlist.js";
+export {
+  MAX_SKILLS,
+  PROTOCOL_SKILL,
+  resolveSkills,
+  type ProjectSkillRef,
+  type ResolvedSkill,
+  type SkillInput,
+  type SkillLayer,
+  type SkillOrigin,
+  type SkillResolution,
+} from "./skills/resolve.js";
+export { diffSkillFiles, type SkillDiff, type SkillFiles } from "./skills/diff.js";
+export {
+  detectStacks,
+  mergeRegistry,
+  type DetectedStack,
+  type StackManifest,
+} from "./stack/detect.js";
+export { summarizeKnowledge, type KnowledgeFiles } from "./knowledge/summary.js";
 export * from "./scheduler/index.js";

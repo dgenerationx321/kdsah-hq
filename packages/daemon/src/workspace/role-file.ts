@@ -1,5 +1,6 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { DetectedStack } from "@kdsah-hq/core";
 import type { Agent } from "@kdsah-hq/shared";
 
 /**
@@ -15,11 +16,44 @@ export interface RoleInput {
   agent: Pick<Agent, "id" | "name" | "role">;
   projectName: string;
   defaultBranch: string;
-  /** The role's mission from its role file (§1.10, Phase 2); a plain line until then. */
+  /** The role's mission from its role file (§1.10); a plain line for a role without one. */
   mission?: string;
-  /** Short project knowledge summary (§1.10, Phase 2). */
+  /** The role file's checklist (§1.10). */
+  checklist?: readonly string[];
+  /** The repository's detected stacks: exact versions and notes (§1.10 stack registry). */
+  stacks?: readonly DetectedStack[];
+  /** Short project knowledge summary (§1.10). */
   knowledge?: string;
 }
+
+/** Each detected stack with its exact versions, env var names and notes. */
+export const renderStacks = (stacks: readonly DetectedStack[]): string =>
+  stacks
+    .map((s) => {
+      const versions = Object.entries(s.versions)
+        .map(([name, version]) => `${name} ${version}`)
+        .join(", ");
+      const lines = [`- ${s.label}${versions === "" ? "" : ` — ${versions}`}`];
+      if (s.env.length > 0) lines.push(`  - Environment variables: ${s.env.join(", ")}`);
+      for (const note of s.notes) lines.push(`  - ${note}`);
+      return lines.join("\n");
+    })
+    .join("\n");
+
+/** Checklist, stack and knowledge — each only when there is something to say. */
+const optionalSections = (input: RoleInput): string => {
+  const parts: string[] = [];
+  if (input.checklist !== undefined && input.checklist.length > 0) {
+    parts.push(`## Checklist\n\n${input.checklist.map((c) => `- ${c}`).join("\n")}\n`);
+  }
+  if (input.stacks !== undefined && input.stacks.length > 0) {
+    parts.push(
+      `## Stack\n\nVersions come from the lockfile (exact) or, marked "declared", from the package file; read the current docs for these versions before relying on memory.\n\n${renderStacks(input.stacks)}\n`,
+    );
+  }
+  if (input.knowledge !== undefined) parts.push(`## Project knowledge\n\n${input.knowledge}\n`);
+  return parts.map((p) => `\n${p}`).join("");
+};
 
 /**
  * Who the agent is, the task protocol and the hard rules. HQ enforces every rule in code as well
@@ -35,7 +69,7 @@ has its own CLAUDE.md or AGENTS.md, follow it too.
 ## Mission
 
 ${input.mission ?? `You are ${agent.name}, the ${agent.role} of this team. Build exactly what your task asks, well tested, through a pull request.`}
-${input.knowledge === undefined ? "" : `\n## Project knowledge\n\n${input.knowledge}\n`}
+${optionalSections(input)}
 ## Task protocol
 
 1. Call \`get_my_task\` (Team MCP) to read your task, its files and acceptance criteria.

@@ -1,0 +1,6 @@
+version: 1
+id: go
+label: Go
+detect:
+  files: [go.mod]
+domains: [go.dev, pkg.go.dev, proxy.golang.org, sum.golang.org]

@@ -53,6 +53,7 @@ export const createFakeAgentAdapter = (options: FakeAgentAdapterOptions): AgentA
   id: "fake",
 
   generatedFiles: [`${FAKE_DIR}/`],
+  skillsDir: ".agents/skills",
   launchCommand: () => [process.execPath, fakeAgentBin()],
 
   writeConfig: (agent, workspace) => {

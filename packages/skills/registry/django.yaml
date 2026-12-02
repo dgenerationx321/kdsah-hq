@@ -1,0 +1,9 @@
+version: 1
+id: django
+label: Django
+detect:
+  files: [manage.py]
+  packages: [django]
+domains: [docs.djangoproject.com]
+notes:
+  - Add a migration (makemigrations) with every model change.

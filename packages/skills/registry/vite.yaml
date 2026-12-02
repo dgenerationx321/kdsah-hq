@@ -1,0 +1,9 @@
+version: 1
+id: vite
+label: Vite
+detect:
+  files: [vite.config.ts, vite.config.js, vite.config.mjs]
+  packages: [vite]
+domains: [vite.dev]
+notes:
+  - Only variables prefixed VITE_ reach client code; never put secrets in them.

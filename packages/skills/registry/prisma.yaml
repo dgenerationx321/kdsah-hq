@@ -1,0 +1,10 @@
+version: 1
+id: prisma
+label: Prisma
+detect:
+  files: [prisma/schema.prisma]
+  packages: [prisma, "@prisma/client"]
+domains: [prisma.io, binaries.prisma.sh]
+env: [DATABASE_URL]
+notes:
+  - Run prisma generate after every schema change, and add a migration for it (prisma migrate dev).

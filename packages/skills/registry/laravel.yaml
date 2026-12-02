@@ -1,0 +1,7 @@
+version: 1
+id: laravel
+label: Laravel
+detect:
+  files: [artisan]
+  packages: [laravel/framework]
+domains: [laravel.com]

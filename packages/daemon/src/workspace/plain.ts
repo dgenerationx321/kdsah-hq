@@ -1,13 +1,17 @@
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { agentIdentity, defaultBranch, installGitHooks, runGit } from "@kdsah-hq/adapters-git";
+import { summarizeKnowledge } from "@kdsah-hq/core";
 import {
   parseProjectJson,
   PROJECT_JSON_PATH,
   type Agent,
   type AgentAdapter,
+  type Logger,
 } from "@kdsah-hq/shared";
 import type { HqHome } from "../home.js";
+import type { AgentSkills, SkillContext } from "../skills/context.js";
+import { deliverSkills, manifestPaths } from "../skills/deliver.js";
 import { writeExcludeBlock } from "./exclude.js";
 import { renderRoleFile, writeRoleFile } from "./role-file.js";
 
@@ -42,6 +46,9 @@ export const provisionWorkspace = async (input: {
   /** The user's checkout (for `.kdsah-hq/project.json`); absent in some tests. */
   repoRoot?: string;
   projectName?: string;
+  /** Skill delivery (§1.10.1): skills, role mission, stack and knowledge; needs `repoRoot`. */
+  skills?: SkillContext;
+  logger?: Logger;
 }): Promise<string> => {
   const { agent, adapter } = input;
   const workspace = join(input.home.agentsDir(input.projectId), agent.id);
@@ -51,12 +58,47 @@ export const provisionWorkspace = async (input: {
   }
   await adapter.writeConfig(agent, workspace);
   const protectedBranch = await branchToProtect(input.repoRoot, workspace);
+  let planned: AgentSkills | undefined;
+  let skillPaths: string[] = [];
+  if (input.skills !== undefined && input.repoRoot !== undefined) {
+    // Skills help an agent; a broken file in the repository must never stop it from starting.
+    const manifestPath = join(input.home.agentsDir(input.projectId), `${agent.id}.skills.json`);
+    try {
+      planned = await input.skills.forAgent({ repoRoot: input.repoRoot, agent });
+      const delivered = await deliverSkills({
+        workspace,
+        skillsDir: adapter.skillsDir,
+        skills: planned.deliverables,
+        manifestPath,
+      });
+      skillPaths = delivered.paths;
+      const warnings = [...planned.warnings, ...delivered.warnings];
+      if (warnings.length > 0) {
+        input.logger?.warn(
+          { agentId: agent.id, warnings },
+          "some skills were not delivered as asked",
+        );
+      }
+    } catch (error) {
+      skillPaths = manifestPaths(manifestPath);
+      input.logger?.warn(
+        { err: error, agentId: agent.id },
+        "skills could not be delivered; the agent starts with its role file only",
+      );
+    }
+  }
   const roleFiles = writeRoleFile(
     workspace,
     renderRoleFile({
       agent,
       projectName: input.projectName ?? input.projectId,
       defaultBranch: protectedBranch,
+      ...(planned?.role === undefined
+        ? {}
+        : { mission: planned.role.mission, checklist: planned.role.checklist }),
+      ...(planned === undefined
+        ? {}
+        : { stacks: planned.stacks, knowledge: summarizeKnowledge(planned.knowledge) }),
     }),
   );
   const identity = agentIdentity({
@@ -73,6 +115,6 @@ export const provisionWorkspace = async (input: {
       defaultBranch: protectedBranch,
     },
   });
-  writeExcludeBlock(workspace, [...roleFiles, ...adapter.generatedFiles]);
+  writeExcludeBlock(workspace, [...roleFiles, ...adapter.generatedFiles, ...skillPaths]);
   return workspace;
 };

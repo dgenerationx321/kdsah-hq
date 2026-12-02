@@ -1,0 +1,9 @@
+version: 1
+id: stripe
+label: Stripe
+detect:
+  packages: [stripe, "@stripe/stripe-js", stripe/stripe-php]
+domains: [docs.stripe.com, api.stripe.com]
+env: [STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET]
+notes:
+  - Use test-mode keys while building; verify webhook signatures with the webhook secret.

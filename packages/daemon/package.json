@@ -35,6 +35,7 @@
     "@kdsah-hq/adapters-git": "workspace:*",
     "@kdsah-hq/core": "workspace:*",
     "@kdsah-hq/shared": "workspace:*",
+    "@kdsah-hq/skills": "workspace:*",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@napi-rs/keyring": "2.1.2",
     "@simplewebauthn/server": "14.1.0",
@@ -44,6 +45,7 @@
     "drizzle-orm": "0.45.4",
     "fastify": "5.12.8",
     "pino": "10.4.0",
+    "yaml": "2.9.1",
     "zod": "4.6.7"
   },
   "devDependencies": {

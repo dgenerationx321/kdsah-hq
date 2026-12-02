@@ -9,6 +9,7 @@ import { ensureHome, type HqHome } from "../home.js";
 import { buildServer } from "../http/server.js";
 import { createTerminalMirrors } from "../terminals/mirrors.js";
 import { createNetworkService, type NetworkService } from "../network/network.js";
+import { createSkillContext } from "../skills/context.js";
 import type { TerminalStreams } from "../ws/hub.js";
 import { DailyFileStream } from "../log/daily-file-stream.js";
 import { createLogger, type DaemonLogger } from "../log/logger.js";
@@ -186,6 +187,9 @@ export const startDaemon = async (options: StartDaemonOptions): Promise<RunningD
       registry.closeAll();
     });
 
+    // Skill delivery (§1.10): one context per daemon, so package files are read once per change
+    // and one third-party skill is fetched at a time.
+    const skills = createSkillContext({ cacheDir: home.skillsCacheDir });
     const network = createNetworkService({ registry, clock, logger: logger.port });
     // §1.7: one-hour grants end on time even while nobody is looking.
     const sweeper = setInterval(() => {
@@ -220,6 +224,7 @@ export const startDaemon = async (options: StartDaemonOptions): Promise<RunningD
             registry,
             wiring,
             logger: logger.port,
+            skills,
             canStartAgents: () => approvals.hasPasskey(),
             mirrors,
           });

@@ -1,5 +1,5 @@
 import { createServer } from "node:net";
-import { writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -21,6 +21,7 @@ import {
   type RegisterProjectResult,
 } from "@kdsah-hq/shared";
 import { EVENT_FIXTURES } from "@kdsah-hq/shared/testing";
+import { loadRole } from "@kdsah-hq/skills";
 import { passThroughGateRunner } from "../flow/pass-through-gates.js";
 import type { HqHome } from "../home.js";
 import type { RunningDaemon } from "../lifecycle/daemon.js";
@@ -203,6 +204,24 @@ describe("task flow: agent PR → checks → merge item → user decision", () =
     expect(types.filter((t) => t === "pr.merged")).toHaveLength(1);
     expect((await resolve(s, item.id, "approve")).status).toBe(409);
     expect((await resolve(s, "nope_000000", "approve")).status).toBe(404);
+  });
+
+  it("a started agent gets its skills and role file; neither reaches the repository (P2-03)", async () => {
+    const s = await setup();
+    const item = await toReady(s);
+    const workspace = join(s.home.agentsDir(s.projectId), "meera");
+    for (const name of ["hq-protocol", "git-workflow", "dev-task-workflow", "handoff-writing"]) {
+      expect(existsSync(join(workspace, ".agents", "skills", name, "SKILL.md"))).toBe(true);
+    }
+    const role = readFileSync(join(workspace, ".kdsah-hq-role.md"), "utf8");
+    expect(role).toContain(loadRole("frontend-dev").mission);
+    expect(role).toContain("## Project knowledge");
+    expect((await runGit(["status", "--porcelain"], { cwd: workspace })).stdout).not.toMatch(
+      /\.agents|kdsah-hq-role/u,
+    );
+    expect((await resolve(s, item.id, "approve")).status).toBe(200);
+    const tree = (await runGit(["ls-tree", "-r", "--name-only", "main"], { cwd: s.bare })).stdout;
+    expect(tree).not.toMatch(/\.agents|kdsah-hq-role/u);
   });
 
   it("deny sends the task back to its author (ADR 0003)", async () => {

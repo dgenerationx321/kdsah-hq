@@ -1,0 +1,6 @@
+version: 1
+id: nestjs
+label: NestJS
+detect:
+  packages: ["@nestjs/core"]
+domains: [docs.nestjs.com]

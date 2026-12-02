@@ -1,0 +1,7 @@
+version: 1
+id: postgres
+label: PostgreSQL
+detect:
+  packages: [pg, postgres, psycopg, psycopg2, psycopg2-binary]
+domains: [postgresql.org]
+env: [DATABASE_URL]

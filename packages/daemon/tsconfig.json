@@ -9,6 +9,7 @@
     { "path": "../shared" },
     { "path": "../core" },
     { "path": "../adapters-agent" },
-    { "path": "../adapters-git" }
+    { "path": "../adapters-git" },
+    { "path": "../skills" }
   ]
 }

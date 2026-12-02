@@ -4,8 +4,8 @@ Spec: full-project.md §1.9 (scheduler rules), §2.5 (tick); ADR 0023, ADR 0026,
 Goal: ready tasks are assigned to free agents automatically — a pure tick in `core`, run by the daemon
 in each project's queue, and the assigned agent is told or started.
 Branch: `feat/p2-scheduler`
-Status: In progress (autonomous mode)
-Stopped at / next step: PR, independent review, CI; then P2-06.
+Status: Done (PR #43 merged 2026-12-03)
+Stopped at / next step: — (next: P2-03, then P2-06).
 
 ## Design (ADR 0027)
 

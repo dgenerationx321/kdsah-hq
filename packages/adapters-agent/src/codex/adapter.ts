@@ -131,6 +131,7 @@ export const createCodexAdapter = (options: CodexAdapterOptions): AgentAdapter =
   return {
     id: "codex",
     generatedFiles: [],
+    skillsDir: ".agents/skills",
 
     launchCommand: (agent) => {
       const binary = options.binary ?? "codex";
