@@ -71,7 +71,13 @@ const home = (name: string): string => {
 afterAll(async () => {
   // Never leave detached daemons behind on CI machines.
   for (const dir of homes) await run(dir, base, ["stop"]);
-  rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  // Windows keeps a folder locked for a moment after the process using it (a stopped daemon) exits.
+  try {
+    rmSync(base, { recursive: true, force: true, maxRetries: 30, retryDelay: 500 });
+  } catch (error) {
+    // A leftover temp folder is not a test failure; the OS cleans its temp folder.
+    console.warn(`could not remove ${base}: ${String(error)}`);
+  }
 });
 
 describe("kdsah-hq CLI (real processes)", () => {
