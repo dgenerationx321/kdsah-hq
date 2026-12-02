@@ -232,7 +232,7 @@ CREATE TABLE snapshots (                      -- ADR 0002: projection snapshots 
 CREATE TABLE schema_version (version INTEGER NOT NULL);   -- ADR 0002
 ```
 
-**Event types (v1):** `project.created`, `project.paused`, `project.resumed` (ADR 0002), `prd.ingested`, `spec.approved`, `plan.created`, `team.proposed`, `team.approved`, `agent.hired`, `agent.state`, `task.created`, `task.assigned`, `task.status`, `message.sent`, `message.delivered`, `tool.used`, `handoff.written`, `pr.opened`, `gate.started`, `gate.passed`, `gate.failed`, `pr.merged`, `task.reverted`, `action.created`, `action.resolved`, `usage.recorded`, `budget.warning`, `ratelimit.paused`, `ratelimit.resumed`, `watchdog.stuck`, `emergency.stop`, `milestone.completed`, and (ADR 0007) `access.requested`, `access.granted`, `access.revoked`, `account.signin`. `tool.used` carries the `PreToolUse` decision and rule id.
+**Event types (v1):** `project.created`, `project.paused`, `project.resumed` (ADR 0002), `prd.ingested`, `spec.approved`, `plan.created`, `team.proposed`, `team.approved`, `agent.hired`, `agent.state`, `task.created`, `task.assigned`, `task.status`, `message.sent`, `message.delivered`, `tool.used`, `handoff.written`, `pr.opened`, `gate.started`, `gate.passed`, `gate.failed`, `pr.merged`, `task.reverted`, `action.created`, `action.resolved`, `usage.recorded`, `budget.warning`, `ratelimit.paused`, `ratelimit.resumed`, `watchdog.stuck`, `emergency.stop`, `milestone.completed`, and (ADR 0007) `access.requested`, `access.granted`, `access.revoked`, `account.signin`, and (ADR 0018) `network.blocked`, `credential.issued`. `tool.used` carries the `PreToolUse` decision and rule id.
 
 ## 1.6 Agent runtime
 
@@ -616,7 +616,7 @@ The main threat is an agent being steered by text it reads (PRD, repo files, web
 | Agent approving its own work (Lite mode)    | Every approval needs the user's passkey with user verification, bound to the decision, payload and PR head; agents start only after a passkey exists; a passkey list changed outside HQ freezes approvals. Code running as the user can still patch HQ itself, so Lite is for trusted work and sbx is the hard boundary (ADR 0011) |
 | Writing outside the task                    | `PreToolUse` file-scope check against task `files` and locks                                                                |
 | Pushing to the default branch               | Provider protection + pre-push hook + hook check                                                                            |
-| Token theft from the workspace              | sbx: tokens never enter the VM. Lite: credential helper, no token in env or files                                           |
+| Token theft from the workspace              | sbx: tokens never enter the VM. Lite: credential helper, no token in env or files; issuance audited and limited, but code running as the user can still ask the helper (fine-grained single-repo token; ADR 0018) |
 | Over-broad git token                        | Fine-grained, single-repo token by default                                                                                  |
 | Malicious or changed skill                  | Commit-pinned, hashed, trust tier shown, scripts listed, update diff                                                        |
 | Data exfiltration over network              | sbx deny-by-default with per-agent allowlist; Lite mode shows a persistent warning                                          |

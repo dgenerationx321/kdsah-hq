@@ -188,6 +188,7 @@ export const EVENT_FIXTURES: Readonly<Record<HqEventType, Record<string, unknown
     expiresAt: "2026-11-30T13:00:00.000Z",
   },
   "access.revoked": { type: "access.revoked", grantId: "grant_dom1", reason: "expired" },
+  "credential.issued": { type: "credential.issued", agentId: "meera", host: "github.com" },
   "network.blocked": {
     type: "network.blocked",
     agentId: "meera",

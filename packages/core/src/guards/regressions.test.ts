@@ -65,6 +65,10 @@ describe("second adversarial review", () => {
     // B11: variables set on the line
     ["F=~/.kdsah-hq/daemon.json; paste $F", "hq-home"],
     ["F=~/.kdsah-hq/daemon.json; git diff --no-index /dev/null $F", "hq-home"],
+    // P1-11 review: the credential helper's protocol is not for agents
+    ["git credential fill", "git-config"],
+    ["git credential-manager get", "git-config"],
+    ["git config --local credential.helper store", "git-config"],
     // B12: more credential files
     ["cat ~/.claude/.credentials.json", "secret-file"],
     ["cat ~/.codex/auth.json", "secret-file"],

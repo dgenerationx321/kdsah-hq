@@ -31,7 +31,26 @@ log needs a home; and the sandbox needs a way to hand its session settings to th
    refused, a stopped agent's token too. `store` and `erase` do nothing.
 5. Lite refuses `setSecret`: secrets other than the repo token need sbx.
 
+6. **Review fixes (PR #29):**
+   - Every credential HQ hands out is recorded (`credential.issued { agentId, host }`, never the token) and
+     limited to 30 per agent per 10 minutes; HTTPS remotes and requests only. The helper answers
+     `quit=1` on any refusal and Lite sessions get `GIT_TERMINAL_PROMPT=0`, so git never waits at a
+     prompt. The guard refuses `git credential …`, credential helpers and `credential.*` config.
+   - A session that outlived the daemon (tmux) still points at its old proxy port: on recovery the proxy
+     reopens on the recorded port (`SandboxAdapter.reattach`); if the port is taken, the session restarts
+     with a new one.
+   - Proxy: the request goes to the host it was checked for (`Host` rewritten, a differing `Host`
+     refused), CONNECT only to port 443, hop-by-hop headers stripped, connection limits and timeouts, at
+     most 20 `network.blocked` entries per agent per minute; the sandbox's variables override the
+     runtime's; a failed start stops its proxy.
+
 ## Consequences
+
+- **Lite cannot keep the repo token from a determined agent**: code running as the user can talk git's
+  credential protocol to HQ's helper and see the token. The guard, the audit trail and the rate limit
+  narrow this; the defaults narrow the damage (a fine-grained token for this one repository, §1.11);
+  sbx is the hard boundary.
+- TLS name fronting behind an allowed host is not detected (no TLS interception, by design).
 
 - A program that ignores proxy settings still reaches the network in Lite (stated in the UI, §1.7).
 - SSH remotes do not use the helper (the user's SSH setup applies); HTTPS remotes are the default.
