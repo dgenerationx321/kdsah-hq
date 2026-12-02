@@ -56,3 +56,5 @@ export {
   type ReviewGate,
 } from "./flow/gate-pipeline.js";
 export { scanWatchdog, sleptBetween, type WatchdogDecision } from "./recovery/watchdog.js";
+export { ratesFor, sumByModel, usdOf, type ModelRates } from "./cost/price.js";
+export { budgetDecisions, type BudgetDecision, type BudgetScope } from "./cost/budget.js";

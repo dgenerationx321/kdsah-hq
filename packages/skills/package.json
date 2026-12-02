@@ -16,7 +16,8 @@
     "!dist/**/*.test.*",
     "roles",
     "core",
-    "registry"
+    "registry",
+    "prices.json"
   ],
   "scripts": {
     "build": "tsc -b"

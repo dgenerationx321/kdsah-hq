@@ -4,8 +4,8 @@ Spec: full-project.md §1.12, §2.5 (watchdog, recovery), §2.3 (emergency stop)
 Goal: stuck or silent agents are nudged, restarted, then escalated; offline agents with work are
 restarted or their task returned; a wake from sleep runs recovery; one call stops every agent.
 Branch: `feat/p2-watchdog`
-Status: In progress (autonomous mode)
-Stopped at / next step: PR, independent review, CI.
+Status: Done (PR #47 merged 2026-12-03)
+Stopped at / next step: — (next: P2-15).
 
 ## Design (ADR 0031)
 

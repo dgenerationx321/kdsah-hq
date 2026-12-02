@@ -4,10 +4,12 @@ import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
 import {
   HqError,
+  parsePrices,
   parseRoleFile,
   parseStackEntry,
   SkillFrontmatterSchema,
   type RoleFile,
+  type Prices,
   type RoleId,
   type StackEntry,
 } from "@kdsah-hq/shared";
@@ -156,3 +158,7 @@ export const loadRegistryDir = (dir: string, label: string): StackEntry[] => {
 /** The stack registry entries shipped with HQ (`packages/skills/registry/`). */
 export const loadShippedRegistry = (root: string = SKILLS_ROOT): StackEntry[] =>
   loadRegistryDir(join(root, "registry"), "registry");
+
+/** The price table shipped with HQ (`packages/skills/prices.json`, §1.14, ADR 0032). */
+export const loadShippedPrices = (root: string = SKILLS_ROOT): Prices =>
+  parsePrices(readFileSync(join(root, "prices.json"), "utf8"), "packages/skills/prices.json");

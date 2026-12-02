@@ -1,5 +1,5 @@
 import { createServer } from "node:net";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -111,6 +111,7 @@ const wiringFor = (
   checks?: Record<string, string>,
   noAuthor = false,
   extra: Partial<AgentWiring> = {},
+  billing: "api" | "subscription" = "subscription",
 ): AgentWiring => ({
   ...extra,
   pollMs: 150,
@@ -130,6 +131,7 @@ const wiringFor = (
     ),
     provider: createLocalBareGitProvider({ bare }),
     remote: bare,
+    billingOf: () => billing,
     gateRunner:
       checks === undefined
         ? passThroughGateRunner
@@ -156,6 +158,8 @@ const setup = async (
     gate?: boolean;
     /** Wiring overrides (watchdog timing in tests). */
     wiring?: Partial<AgentWiring>;
+    /** Every agent's billing mode (ADR 0032). */
+    billing?: "api" | "subscription";
   } = {},
 ) => {
   const home = h.home();
@@ -171,6 +175,7 @@ const setup = async (
     options.checks,
     options.noAuthor,
     options.wiring,
+    options.billing,
   );
   const daemon = await h.daemon(home, { port, agents: wiring });
   const { project } = (await (
@@ -489,6 +494,72 @@ describe("watchdog and emergency stop (P2-13)", () => {
     });
     const all = await h.api(s.daemon, "/api/emergency-stop", { method: "POST" });
     expect(((await all.json()) as { stopped: string[] }).stopped).toContain(s.projectId);
+  });
+});
+
+describe("cost (P2-15)", () => {
+  /** One line in the fake agent's usage format. */
+  const line = (model: string, input: number, output: number) =>
+    `${JSON.stringify({ type: "usage", model, inputTokens: input, outputTokens: output })}\n`;
+  const usageEvents = (s: Awaited<ReturnType<typeof setup>>) =>
+    [...s.runtime.store.since(0)].filter((e) => e.type === "usage.recorded");
+
+  it("records a turn's usage once, priced, and refuses transcripts outside the CLI's folder", async () => {
+    const root = join(h.home().root, "..", `t-${String(Date.now())}`);
+    const s = await setup({ wiring: { transcriptRoots: [root] } });
+    mkdirSync(root, { recursive: true });
+    const transcript = join(root, "meera.jsonl");
+    writeFileSync(
+      transcript,
+      line("claude-opus-5-5", 1_000_000, 0) + line("claude-opus-5-5", 0, 100_000),
+    );
+    s.daemon.supervisor?.recordUsage(s.projectId, "meera", transcript);
+    await until(() => usageEvents(s).length === 1, "usage to be recorded");
+    expect(usageEvents(s)[0]).toMatchObject({
+      usage: {
+        model: "claude-opus-5-5",
+        inputTokens: 1_000_000,
+        outputTokens: 100_000,
+        usdEstimate: 6,
+      },
+      mode: "subscription",
+      taskId: "M1-T01",
+    });
+    // The next stop reads only what came after.
+    writeFileSync(transcript, line("claude-sonnet-5-5", 10, 10), { flag: "a" });
+    s.daemon.supervisor?.recordUsage(s.projectId, "meera", transcript);
+    await until(() => usageEvents(s).length === 2, "the next usage");
+    s.daemon.supervisor?.recordUsage(s.projectId, "meera", transcript);
+    const outside = join(s.home.root, "..", "elsewhere.jsonl");
+    writeFileSync(outside, line("claude-opus-5-5", 5, 5));
+    s.daemon.supervisor?.recordUsage(s.projectId, "meera", outside);
+    await new Promise((r) => setTimeout(r, 500));
+    expect(usageEvents(s)).toHaveLength(2);
+    expect(s.runtime.engine.state("costs").project?.equivalentUsd).toBeGreaterThan(6);
+  });
+
+  it("pauses the project and stops its agents when API spend reaches the daily budget", async () => {
+    const root = join(h.home().root, "..", `b-${String(Date.now())}`);
+    const s = await setup({ wiring: { transcriptRoots: [root] }, billing: "api" });
+    const config = join(s.repo, ".kdsah-hq", "project.json");
+    const json = JSON.parse(readFileSync(config, "utf8")) as { limits: Record<string, unknown> };
+    json.limits.dailyBudgetUsd = 5;
+    writeFileSync(config, JSON.stringify(json));
+    await s.daemon.supervisor?.startAgent(s.projectId, "meera");
+    await until(() => s.sessions.isAlive("meera"), "the agent to start");
+    mkdirSync(root, { recursive: true });
+    const transcript = join(root, "meera.jsonl");
+    writeFileSync(transcript, line("claude-opus-5-5", 1_000_000, 100_000)); // $6
+    s.daemon.supervisor?.recordUsage(s.projectId, "meera", transcript);
+    await until(() => s.daemon.registry.get(s.projectId).status === "paused", "the budget pause");
+    const levels = [...s.runtime.store.since(0)].flatMap((e) =>
+      e.type === "budget.warning" ? [e.level] : [],
+    );
+    expect(levels).toEqual([100]);
+    const item = Object.values(s.runtime.engine.state("actions")).find((a) => a.kind === "budget");
+    expect(item?.title).toMatch(/today's budget is spent/u);
+    expect(s.runtime.engine.state("costs").project?.apiUsd).toBeCloseTo(6);
+    await until(async () => !(await s.sessions.isAlive("meera")), "the agent to stop");
   });
 });
 

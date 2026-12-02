@@ -80,6 +80,9 @@ export const buildServer = async (deps: ServerDeps): Promise<FastifyInstance> =>
     home: deps.home,
     port: deps.port,
     ...(deps.network === undefined ? {} : { network: deps.network }),
+    recordUsage: (projectId, agentId, transcriptPath) => {
+      deps.supervisor?.recordUsage(projectId, agentId, transcriptPath);
+    },
   });
   const supervisor = deps.supervisor;
   registerMcpRoutes(app, deps.registry, (projectId, agentId) => {

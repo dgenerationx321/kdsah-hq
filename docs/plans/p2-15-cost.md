@@ -1,0 +1,26 @@
+# P2-15 Cost
+
+Spec: full-project.md §1.14; ADR 0032.
+Goal: every agent's token usage is read from its transcript on each Stop, priced from `prices.json`, and
+shown per agent, task, milestone and day; API-mode spend is held to the project's daily and total
+budgets (80 % warning, 100 % pause).
+Branch: `feat/p2-cost`
+Status: In progress (autonomous mode)
+Stopped at / next step: PR, independent review, CI.
+
+## Design (ADR 0032)
+
+- `packages/skills/prices.json` + `loadShippedPrices`; daemon: home override, fallback.
+- `shared`: `usage.recorded` gains `mode`, `transcriptPath`, `nextOffset`; `CostRow`/`CostsState`.
+- `core/cost/price.ts` (`priceUsage`, model match), `core/cost/budget.ts` (`budgetDecisions`),
+  `core/projections/costs.ts`.
+- Daemon: Stop hook → supervisor `recordUsage` (path check, offset, adapter `parseUsage`, events) →
+  budget check (warnings, Inbox items, pause + stop at 100 %).
+
+## Tests
+
+- Pricing: exact and prefix match, cache rates, unknown model.
+- Budgets: 80 % once per day and scope, 100 % pause, subscription spend never counts.
+- Costs projection: per agent, task, milestone, day, project.
+- Daemon: a Stop with a transcript records usage once (offset kept across calls), refuses paths outside
+  the CLI's folder, and a budget overrun pauses the project and stops the agent.

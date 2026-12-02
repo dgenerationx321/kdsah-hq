@@ -248,3 +248,28 @@ export interface WatchdogRow {
   strikeAt?: string;
 }
 export type WatchdogState = Readonly<Record<string, WatchdogRow>>;
+
+/** Tokens and spend for one agent, task, day (UTC) or the whole project (ADR 0032). */
+export interface CostRow {
+  key: string;
+  kind: "agent" | "task" | "day" | "project";
+  inputTokens: number;
+  outputTokens: number;
+  cacheRead: number;
+  cacheWrite: number;
+  /** Spend by agents in API mode: what budgets count. */
+  apiUsd: number;
+  /** What subscription-mode usage would cost at API prices. */
+  equivalentUsd: number;
+  /** Tokens of models with no price in the table (their cost is unknown, never guessed). */
+  unpricedTokens: number;
+}
+export type CostsState = Readonly<Record<string, CostRow>>;
+
+/** Where each agent's transcript was last read up to (ADR 0032). */
+export interface UsageOffsetRow {
+  agentId: AgentId;
+  transcriptPath: string;
+  offset: number;
+}
+export type UsageOffsetsState = Readonly<Record<string, UsageOffsetRow>>;
