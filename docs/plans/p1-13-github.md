@@ -5,8 +5,8 @@ requests and a shared rate budget), §2.2 (`GitProvider`); OQ-10; ADR 0020.
 Goal: HQ drives a GitHub repository — access check, branch protection, PRs, reviews, checks, merge,
 revert — over its own HTTP client, with conditional polling and a rate budget shared by all projects.
 Branch: `feat/p1-github`
-Status: In progress (autonomous mode)
-Stopped at / next step: PR, independent review, CI; then P1-14.
+Status: Done (merged in PR #30)
+Stopped at / next step: merged; next P1-14 GitLab.
 
 ## Design (ADR 0020)
 
