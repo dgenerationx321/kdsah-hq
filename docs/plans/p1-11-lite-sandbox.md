@@ -5,8 +5,8 @@ Spec: full-project.md §1.6 (sandbox modes), §1.7 (Lite enforcement, visibility
 Goal: a Lite agent reaches only its allowlist through HQ's proxy, refused requests are logged, and git
 pushes use the project's token through HQ's credential helper — never a token in env or files.
 Branch: `feat/p1-lite`
-Status: In progress (autonomous mode)
-Stopped at / next step: PR, independent review, CI; then P1-12.
+Status: Done (merged #29)
+Stopped at / next step: merged; next P1-12.
 
 ## Design (ADR 0018)
 
