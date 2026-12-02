@@ -13,6 +13,7 @@ export { reconcilePrs, taskIdFromTitle, type ReconcileState } from "./flow/recon
 export { planRecovery, resumePrompt, type RecoveryAction } from "./recovery/plan.js";
 export { deliveryEvents, formatForAgent, inboxFor } from "./messaging/inbox.js";
 export * from "./guards/index.js";
+export * from "./plan/index.js";
 export { baseAllowlist, gitHostOf } from "./network/base.js";
 export {
   allowedDomains,

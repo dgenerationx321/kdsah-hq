@@ -1,0 +1,129 @@
+import type { ProposeTeamInput, RoleId } from "@kdsah-hq/shared";
+
+export interface TeamProblem {
+  code:
+    | "lead-proposed"
+    | "role-not-covered"
+    | "too-many-agents"
+    | "too-many-for-account"
+    | "parallel-too-high"
+    | "unknown-join-milestone"
+    | "estimate-mismatch";
+  message: string;
+}
+
+export interface TeamCheck {
+  /** Refusals: the lead fixes these before the user sees the proposal. */
+  problems: TeamProblem[];
+  /** Roles outside the catalog: allowed, shown to the user as custom (§1.9). */
+  customRoles: string[];
+  /** Notes for the user's approval card (budget, estimate); they never block. */
+  notes: string[];
+}
+
+export interface TeamInput {
+  proposal: ProposeTeamInput;
+  /** The role catalog (the seven v1 roles, plus project roles later). */
+  catalog: readonly string[];
+  /** Roles the plan's tasks need (draft and approved, still to do). */
+  planRoles: ReadonlySet<string>;
+  /** Milestone ids of the plan (draft and approved). */
+  milestones: ReadonlySet<string>;
+  /** How many agents this machine runs at once (§1.17 suggestion, or the user's setting). */
+  machineMax: number;
+  /** Per CLI, how many agents its connected accounts allow; absent: no known limit. */
+  accountMax?: Partial<Record<"claude" | "codex", number>>;
+  /** Plus the lead, who is always on the team. */
+  includeLead?: boolean;
+  dailyBudgetUsd?: number;
+}
+
+/** Roles that take tasks; gate and on-demand roles do not count toward parallel work. */
+const WORKERS: ReadonlySet<string> = new Set(["frontend-dev", "backend-dev"]);
+
+/**
+ * Checks a team proposal before the user sees it (§1.9 "Validation"; ADR 0026): catalog roles (others
+ * flagged custom), the roles the plan needs, machine and account limits, `joinAt` and the estimate.
+ */
+export const validateTeam = (input: TeamInput): TeamCheck => {
+  const { proposal } = input;
+  const problems: TeamProblem[] = [];
+  const notes: string[] = [];
+  const customRoles = [
+    ...new Set(proposal.agents.map((a) => a.role).filter((r) => !input.catalog.includes(r))),
+  ];
+
+  if (proposal.agents.some((a) => a.role === ("lead" satisfies RoleId))) {
+    problems.push({
+      code: "lead-proposed",
+      message: "The lead is always on the team; do not propose it",
+    });
+  }
+  const proposed = new Set(proposal.agents.map((a) => a.role));
+  for (const role of input.planRoles) {
+    if (!proposed.has(role)) {
+      problems.push({
+        code: "role-not-covered",
+        message: `The plan has ${role} tasks but the team has no ${role}; add one or change those tasks`,
+      });
+    }
+  }
+
+  const total =
+    proposal.agents.reduce((sum, a) => sum + a.count, 0) + (input.includeLead === false ? 0 : 1);
+  if (total > input.machineMax) {
+    problems.push({
+      code: "too-many-agents",
+      message: `The team has ${String(total)} agents but this machine runs ${String(input.machineMax)} at once; reduce count or parallelMax`,
+    });
+  }
+  for (const cli of ["claude", "codex"] as const) {
+    const max = input.accountMax?.[cli];
+    if (max === undefined) continue;
+    const wanted = proposal.agents.filter((a) => a.cli === cli).reduce((s, a) => s + a.count, 0);
+    if (wanted > max) {
+      problems.push({
+        code: "too-many-for-account",
+        message: `The team asks for ${String(wanted)} ${cli} agents but the connected ${cli} accounts allow ${String(max)}; reduce count or switch some to another CLI`,
+      });
+    }
+  }
+  const workers = proposal.agents
+    .filter((a) => WORKERS.has(a.role))
+    .reduce((s, a) => s + a.count, 0);
+  if (proposal.parallelMax > Math.max(workers, 1)) {
+    problems.push({
+      code: "parallel-too-high",
+      message: `parallelMax is ${String(proposal.parallelMax)} but only ${String(workers)} agents take tasks; lower parallelMax`,
+    });
+  }
+  for (const agent of proposal.agents) {
+    if (agent.joinAt !== undefined && !input.milestones.has(agent.joinAt)) {
+      problems.push({
+        code: "unknown-join-milestone",
+        message: `joinAt ${agent.joinAt} (${agent.role}) names no milestone in the plan; use a milestone id from the plan`,
+      });
+    }
+  }
+  if (proposal.estimate.tokensByMilestone.length !== proposal.estimate.milestones) {
+    problems.push({
+      code: "estimate-mismatch",
+      message: `The estimate names ${String(proposal.estimate.milestones)} milestones but gives ${String(proposal.estimate.tokensByMilestone.length)} token levels; give one per milestone`,
+    });
+  }
+  if (proposal.estimate.milestones !== input.milestones.size) {
+    notes.push(
+      `The estimate covers ${String(proposal.estimate.milestones)} milestones; the plan has ${String(input.milestones.size)}.`,
+    );
+  }
+  if (input.dailyBudgetUsd !== undefined) {
+    const high = proposal.estimate.tokensByMilestone.filter((l) => l === "high").length;
+    notes.push(
+      `Daily budget: $${String(input.dailyBudgetUsd)}. Estimated usage per milestone: ${proposal.estimate.tokensByMilestone.join(", ")}${high > 0 ? ` (${String(high)} high)` : ""}.`,
+    );
+  }
+  for (const role of customRoles) {
+    notes.push(`${role} is not in the role catalog; review it as a custom role.`);
+  }
+  return { problems, customRoles, notes };
+};
