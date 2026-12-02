@@ -7,14 +7,19 @@ import {
   planRecovery,
   reconcilePrs,
   requiredGates,
+  resumePrompt,
+  scanWatchdog,
+  sleptBetween,
   type GateDispatch,
   type ReviewGate,
+  type WatchdogDecision,
 } from "@kdsah-hq/core";
 import {
   HqError,
   WAKE_NUDGE,
   type ActionRow,
   type Agent,
+  type AgentId,
   type AgentStateReason,
   type AgentAdapter,
   type GateKind,
@@ -25,8 +30,11 @@ import {
   type IdGen,
   type Logger,
   type PullRequest,
+  type RoleId,
   type SessionHost,
+  type TaskRow,
 } from "@kdsah-hq/shared";
+import { loadRole, V1_ROLES } from "@kdsah-hq/skills";
 import type { HqHome } from "../home.js";
 import type { ProjectRegistry } from "../projects/registry.js";
 import type { SkillContext } from "../skills/context.js";
@@ -71,6 +79,12 @@ export interface AgentWiring {
   machineMax?: number;
   /** How often the scheduler ticks (default 5 s, §2.5); local, so independent of the PR poll. */
   scheduleMs?: number;
+  /** How often the watchdog runs (default 60 s, §2.5). */
+  watchdogMs?: number;
+  /** How often the clock is checked for sleep (default 15 s, ADR 0031). */
+  clockMs?: number;
+  /** Each role's idle window in minutes (default: the role file's `watchdog.idle_minutes`; tests). */
+  watchdogMinutes?: (role: string) => number;
 }
 
 export interface AgentSupervisor {
@@ -107,6 +121,11 @@ export interface AgentSupervisor {
    */
   stopAll(): Promise<{ allStopped: boolean }>;
   /**
+   * Emergency stop (§1.12, ADR 0031): records `emergency.stop`, pauses the project (or every wired
+   * project when `projectId` is absent) and stops all its agents at once.
+   */
+  emergencyStop(projectId?: string): Promise<{ stopped: string[]; failed: string[] }>;
+  /**
    * Whether any agent session is alive, asked of the session hosts themselves. A project whose
    * host cannot answer counts as alive: the answer guards passkey registration, so it fails safe.
    */
@@ -142,6 +161,10 @@ export const createAgentSupervisor = (deps: {
   const queues = new Map<string, Promise<unknown>>();
   let poller: NodeJS.Timeout | undefined;
   let scheduler: NodeJS.Timeout | undefined;
+  let watchdogTimer: NodeJS.Timeout | undefined;
+  let clockTimer: NodeJS.Timeout | undefined;
+  /** When the machine last woke (or HQ started): the watchdog never counts idleness before it. */
+  let awakeSince = Date.now();
   /**
    * Timer jobs already waiting in a project's queue, by kind ("poll", "tick"): a timer never queues a
    * second one of the same kind, so a slow git host cannot grow the queue or bury the scheduler behind
@@ -160,7 +183,7 @@ export const createAgentSupervisor = (deps: {
   const checksRetry = new Map<string, { attempts: number; nextAt: number }>();
   const onceQueued = (
     projectId: string,
-    kind: "poll" | "tick",
+    kind: "poll" | "tick" | "watchdog",
     job: () => Promise<void>,
   ): Promise<void> | undefined => {
     const id = `${kind}:${projectId}`;
@@ -727,6 +750,127 @@ export const createAgentSupervisor = (deps: {
     }
   };
 
+  /** Each role's idle window (role file `watchdog.idle_minutes`; 20 minutes for a role without one). */
+  const windowCache = new Map<string, number>();
+  const windowMinutes = (role: string): number => {
+    let minutes = windowCache.get(role);
+    if (minutes === undefined) {
+      minutes = (V1_ROLES as readonly string[]).includes(role)
+        ? loadRole(role as RoleId).watchdog.idle_minutes
+        : 20;
+      windowCache.set(role, minutes);
+    }
+    return minutes;
+  };
+
+  /**
+   * One watchdog pass (§2.5, ADR 0031): nudge, restart or escalate each silent agent; an offline agent
+   * with work is restarted, and on escalation its task goes back to the queue.
+   */
+  const watchdogNow = async (projectId: string): Promise<void> => {
+    const project = registry.runtime(projectId);
+    const runtime = runtimeFor(projectId);
+    const tasks = project.engine.state("tasks");
+    const decisions = scanWatchdog({
+      agents: project.engine.state("agents"),
+      tasks,
+      watchdog: project.engine.state("watchdog"),
+      now: Date.now(),
+      awakeSince,
+      windowMinutes: wiring.watchdogMinutes ?? windowMinutes,
+    });
+    for (const d of decisions) {
+      const task = d.taskId === undefined ? undefined : tasks[d.taskId];
+      append(project, [
+        {
+          type: "watchdog.stuck",
+          agentId: d.agentId as AgentId,
+          ...(task === undefined ? {} : { taskId: task.id }),
+          strike: d.strike,
+          action: d.kind,
+          idleMinutes: d.idleMinutes,
+        },
+      ]);
+      try {
+        if (d.kind === "nudge") {
+          if (await runtime.sessionHost.isAlive(d.agentId)) {
+            runtime.sessionHost.write(d.agentId, WAKE_NUDGE);
+          }
+        } else if (d.kind === "restart") {
+          const prompt =
+            task === undefined
+              ? "HQ restarted your session after a long silence. Call get_my_task and check_inbox, then continue."
+              : resumePrompt(task, latestHandoff(project, task.id));
+          await startAgentNow(projectId, d.agentId, prompt);
+        } else {
+          escalateStuck(projectId, d, task);
+        }
+      } catch (error) {
+        logger.warn({ err: error, projectId, agentId: d.agentId }, `watchdog ${d.kind} failed`);
+      }
+    }
+  };
+
+  /** Strike 3: the lead and the user hear of it; an offline agent's task goes back to the queue. */
+  const escalateStuck = (
+    projectId: string,
+    d: WatchdogDecision,
+    task: TaskRow | undefined,
+  ): void => {
+    const project = registry.runtime(projectId);
+    const what = task === undefined ? "" : ` on task ${task.id}`;
+    const events: HqEvent[] = [];
+    if (!d.offline) {
+      events.push({
+        type: "agent.state",
+        agentId: d.agentId as AgentId,
+        status: "stuck",
+        reason: "watchdog",
+      });
+    }
+    const tried = d.offline ? "restarted it twice" : "nudged it and restarted it";
+    const body = `${d.agentId}${what} has shown no activity for ${String(d.idleMinutes)} minutes; HQ ${tried} without result.`;
+    const next =
+      d.offline && task !== undefined
+        ? "Its task goes back to the queue."
+        : "Help it, or change the plan.";
+    events.push({
+      type: "message.sent",
+      messageId: opaqueIds.next(),
+      threadId: opaqueIds.next(),
+      fromId: "hq",
+      toId: "lead",
+      kind: "blocker",
+      body: `${body} ${next}`,
+    });
+    const ref = `watchdog:${d.agentId}:${task?.id ?? "-"}`;
+    const open = Object.values(project.engine.state("actions")).some(
+      (a) => a.ref === ref && a.status === "open",
+    );
+    if (!open) {
+      events.push({
+        type: "action.created",
+        actionId: opaqueIds.next(),
+        kind: "escalation",
+        title: `${d.agentId} is stuck${what}`,
+        body,
+        agentId: d.agentId as AgentId,
+        ...(task === undefined ? {} : { taskId: task.id }),
+        ref,
+      });
+    }
+    if (d.offline && (task?.status === "assigned" || task?.status === "in_progress")) {
+      events.push({
+        type: "task.status",
+        taskId: task.id,
+        from: task.status,
+        to: "todo",
+        reason: "its agent stayed offline",
+      });
+    }
+    append(project, events);
+  };
+
   const wiredProjects = (): string[] =>
     registry.list().flatMap((project) => (lookup(project.id) === undefined ? [] : [project.id]));
 
@@ -791,7 +935,65 @@ export const createAgentSupervisor = (deps: {
         }
       }, wiring.scheduleMs ?? 5_000);
       scheduler.unref();
+      // The watchdog (§2.5 "every 60 s").
+      watchdogTimer ??= setInterval(() => {
+        for (const projectId of wiredProjects()) {
+          if (pendingRecovery.has(projectId)) continue;
+          void onceQueued(projectId, "watchdog", () => watchdogNow(projectId))?.catch(
+            (error: unknown) => {
+              if (!stopping) logger.warn({ err: error, projectId }, "watchdog pass failed");
+            },
+          );
+        }
+      }, wiring.watchdogMs ?? 60_000);
+      watchdogTimer.unref();
+      // Sleep (§1.12): a clock gap means the machine slept; every project runs its recovery pass.
+      const clockMs = wiring.clockMs ?? 15_000;
+      let lastClock = Date.now();
+      clockTimer ??= setInterval(() => {
+        const now = Date.now();
+        const slept = sleptBetween(lastClock, now, clockMs);
+        const gapMs = now - lastClock;
+        lastClock = now;
+        if (!slept || stopping) return;
+        awakeSince = now;
+        logger.info({ gapMs }, "woke from sleep; checking every project");
+        for (const projectId of wiredProjects()) {
+          void queued(projectId, () => runRecovery(projectId)).catch((error: unknown) => {
+            logger.warn({ err: error, projectId }, "recovery after sleep failed; will retry");
+          });
+        }
+      }, clockMs);
+      clockTimer.unref();
     },
+    async emergencyStop(projectId) {
+      const targets = projectId === undefined ? wiredProjects() : [projectId];
+      const stopped: string[] = [];
+      const failed: string[] = [];
+      for (const id of targets) {
+        // Recorded and paused first, synchronously: nothing is scheduled from here on.
+        registry
+          .runtime(id)
+          .store.append(
+            { type: "emergency.stop", scope: projectId === undefined ? "all" : "project" },
+            { actor: "user" },
+          );
+        registry.pause(id, "emergency");
+      }
+      const results = await Promise.allSettled(
+        targets.map((id) => queued(id, () => stopProjectNow(id))),
+      );
+      results.forEach((r, i) => {
+        const id = targets[i] ?? "";
+        if (r.status === "fulfilled") stopped.push(id);
+        else {
+          failed.push(id);
+          logger.warn({ err: r.reason as unknown, projectId: id }, "emergency stop incomplete");
+        }
+      });
+      return { stopped, failed };
+    },
+
     async stopAll() {
       const results = await Promise.allSettled(
         wiredProjects().map((projectId) => queued(projectId, () => stopProjectNow(projectId))),
@@ -837,6 +1039,10 @@ export const createAgentSupervisor = (deps: {
       poller = undefined;
       if (scheduler !== undefined) clearInterval(scheduler);
       scheduler = undefined;
+      if (watchdogTimer !== undefined) clearInterval(watchdogTimer);
+      watchdogTimer = undefined;
+      if (clockTimer !== undefined) clearInterval(clockTimer);
+      clockTimer = undefined;
       // Running checks end with HQ: none may outlive it and race the next run in the same clone.
       const runs = [...checksRuns.values()];
       for (const run of runs) run.controller.abort();

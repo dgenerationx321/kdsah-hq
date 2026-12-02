@@ -237,3 +237,14 @@ export interface GateRunRow {
   updatedAt: string;
 }
 export type GateRunsState = Readonly<Record<string, GateRunRow>>;
+
+/** Per agent, what the watchdog needs (ADR 0031): its last own activity and the current strike. */
+export interface WatchdogRow {
+  agentId: AgentId;
+  /** The last event the agent recorded itself (hooks, Team MCP). */
+  lastActivityAt: string;
+  /** 0 after activity; 1–3 after each `watchdog.stuck`. */
+  strike: 0 | 1 | 2 | 3;
+  strikeAt?: string;
+}
+export type WatchdogState = Readonly<Record<string, WatchdogRow>>;

@@ -14,6 +14,7 @@ import type { CheckEnv } from "../setup/checks.js";
 import { registerAuth, type DaemonTokens } from "./auth.js";
 import { registerErrorHandling } from "./errors.js";
 import { registerAccountRoutes } from "./routes/accounts.js";
+import { registerEmergencyRoutes } from "./routes/emergency.js";
 import { registerGitCredentialRoute } from "./routes/git-credential.js";
 import { registerActionRoutes } from "./routes/actions.js";
 import { registerApprovalRoutes } from "./routes/approvals.js";
@@ -96,6 +97,7 @@ export const buildServer = async (deps: ServerDeps): Promise<FastifyInstance> =>
     registry: deps.registry,
     supervisor: deps.supervisor,
   });
+  registerEmergencyRoutes(app, deps.registry, deps.supervisor);
   registerAccountRoutes(app, deps.accounts, deps.registry);
   registerGitCredentialRoute(app, deps.registry, deps.accounts);
   await registerWsHub(app, deps.registry, deps.ws, deps.terminals);

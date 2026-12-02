@@ -11,6 +11,7 @@ import { messagesProjection, type MessageRow, type MessagesState } from "./messa
 import { milestonesProjection, type MilestonesState } from "./milestones.js";
 import { prioritiesProjection, type PrioritiesState } from "./priorities.js";
 import { gateRunsProjection, type GateRunsState } from "./gate-runs.js";
+import { watchdogProjection, type WatchdogState } from "./watchdog.js";
 import {
   draftMilestonesProjection,
   draftTasksProjection,
@@ -30,6 +31,7 @@ export * from "./messages.js";
 export * from "./milestones.js";
 export * from "./priorities.js";
 export * from "./gate-runs.js";
+export * from "./watchdog.js";
 export * from "./plan-draft.js";
 export * from "./signins.js";
 export * from "./pull-requests.js";
@@ -53,6 +55,7 @@ export const HQ_PROJECTIONS: {
   draftTasks: ProjectionRegistration<DraftTasksState>;
   priorities: ProjectionRegistration<PrioritiesState>;
   gateRuns: ProjectionRegistration<GateRunsState>;
+  watchdog: ProjectionRegistration<WatchdogState>;
 } = {
   tasks: { projection: tasksProjection, initial: {}, version: 1 },
   agents: { projection: agentsProjection, initial: {}, version: 1 },
@@ -81,6 +84,8 @@ export const HQ_PROJECTIONS: {
   priorities: { projection: prioritiesProjection, initial: {}, version: 1 },
   // Gate runs and their reports (ADR 0030).
   gateRuns: { projection: gateRunsProjection, initial: {}, version: 1 },
+  // Each agent's last own activity and watchdog strike (ADR 0031).
+  watchdog: { projection: watchdogProjection, initial: {}, version: 1 },
 };
 
 export type HqProjections = typeof HQ_PROJECTIONS;

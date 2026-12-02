@@ -776,6 +776,7 @@ npx kdsah-hq list             # all projects and status
 npx kdsah-hq pause <project>  # stop a project's agents, free RAM
 npx kdsah-hq resume <project>
 npx kdsah-hq stop             # stop the daemon
+npx kdsah-hq emergency-stop [project]  # stop every agent now and pause (ADR 0031)
 npx kdsah-hq doctor           # re-run setup checks
 npx kdsah-hq passkeys add     # open the passkey page in the browser (agents start only after one, ADR 0011/0024)
 npx kdsah-hq passkeys reset   # forget every passkey (stops every agent first)
@@ -1100,7 +1101,8 @@ The daemon binds to 127.0.0.1 only; browser calls carry the per-start browser to
 | GET/POST | `/api/passkeys`, `/api/passkeys/options` | UI              | List / register passkeys (ADR 0011)                   |
 | POST   | `/api/passkeys/reset`                    | CLI (local token) | Stop every agent, then remove every passkey (ADR 0011) |
 | POST   | `/api/projects/:id/agents/:agentId/stop` | UI                | Stop one agent                                        |
-| POST   | `/api/projects/:id/emergency-stop`       | UI, Telegram      | Stop all agents in the project                        |
+| POST   | `/api/projects/:id/emergency-stop`       | UI, Telegram, CLI | Stop all agents in the project (and pause it, ADR 0031) |
+| POST   | `/api/emergency-stop`                    | UI, Telegram, CLI | Stop all agents in every project (ADR 0031)           |
 | POST   | `/api/projects/:id/tasks/:taskId/revert` | UI                | Open a revert PR/MR                                   |
 | PUT    | `/api/projects/:id/settings`             | UI                | Budgets, limits, modes, network, notifications        |
 | POST   | `/api/accounts`                          | UI                | Connect an account (secret goes to SecretStore; body in ADR 0007) |
@@ -1273,7 +1275,7 @@ release locks held by tasks that are done, cancelled or reverted
 resume rate-limited agents whose reset time has passed
 ```
 
-**Watchdog** (every 60 s): no `tool.used` or status event for the role's idle window while `working` → nudge; still nothing after a second window → stop session, restart with resume prompt; third time → escalate to lead and create an action for the user. Window lengths live in the role file.
+**Watchdog** (every 60 s): no `tool.used` or status event for the role's idle window while `working` → nudge; still nothing after a second window → stop session, restart with resume prompt; third time → escalate to lead and create an action for the user. Window lengths live in the role file. Details (ADR 0031): activity is any event the agent records itself, and resets the strike; time asleep never counts; an offline agent with an active task is restarted twice, then escalated with its task back to `todo`; a stuck agent is left alone until it shows activity. Sleep is a wall-clock gap of more than a minute beyond the 15 s check, and runs every project's recovery pass.
 
 ## 2.6 Config files and agent workspace
 

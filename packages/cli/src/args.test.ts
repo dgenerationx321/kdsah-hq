@@ -20,6 +20,8 @@ describe("parseCli", () => {
     [["pause", "shopkart"], { command: "pause", project: "shopkart" }],
     [["resume", "shopkart-7f3a2c"], { command: "resume", project: "shopkart-7f3a2c" }],
     [["stop"], { command: "stop" }],
+    [["emergency-stop"], { command: "emergency-stop" }],
+    [["emergency-stop", "shopkart"], { command: "emergency-stop", project: "shopkart" }],
     [["doctor"], { command: "doctor" }],
     [["--help"], { command: "help" }],
     [["-v"], { command: "version" }],
@@ -32,6 +34,7 @@ describe("parseCli", () => {
     [["pause"], /needs a project/],
     [["list", "extra"], /Too many/],
     [["pause", "a", "b"], /Too many/],
+    [["emergency-stop", "a", "b"], /Too many/],
     [["--existing", "--new"], /either --existing or --new/],
     [["--bogus"], /Unknown option/],
   ])("rejects %j as a usage error", (argv, message) => {

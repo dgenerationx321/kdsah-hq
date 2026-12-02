@@ -7,6 +7,7 @@ export type CliCommand =
   | "pause"
   | "resume"
   | "stop"
+  | "emergency-stop"
   | "doctor"
   | "passkeys-add"
   | "passkeys-reset"
@@ -15,7 +16,7 @@ export type CliCommand =
 
 export interface CliArgs {
   command: CliCommand;
-  /** Project id or name for pause / resume. */
+  /** Project id or name for pause / resume (and emergency-stop, where it is optional). */
   project?: string;
   port?: string;
   /** Answer to the "same remote / second clone" question without a prompt. */
@@ -38,6 +39,7 @@ Commands:
   pause <project>    Stop a project's agents and free RAM
   resume <project>   Start a paused project again
   stop               Stop the daemon
+  emergency-stop [project]  Stop every agent now (one project, or all of them) and pause
   doctor             Check this machine's setup
   passkeys add       Open HQ's passkey page in your browser (agents start only after one exists)
   passkeys reset     Forget every passkey (stops every agent first); then add a new one
@@ -50,7 +52,15 @@ Options:
   -v, --version      Show the version
 `;
 
-const COMMANDS = new Set(["list", "pause", "resume", "stop", "doctor", "passkeys"]);
+const COMMANDS = new Set([
+  "list",
+  "pause",
+  "resume",
+  "stop",
+  "emergency-stop",
+  "doctor",
+  "passkeys",
+]);
 
 /** Parses the command line (§1.17 CLI). Wrong usage throws `UsageError` (exit code 2). */
 export const parseCli = (argv: readonly string[]): CliArgs => {
@@ -101,7 +111,11 @@ export const parseCli = (argv: readonly string[]): CliArgs => {
     );
   }
   if (
-    (command === "pause" || command === "resume" ? rest.length : second === undefined ? 0 : 1) > 0
+    (command === "pause" || command === "resume" || command === "emergency-stop"
+      ? rest.length
+      : second === undefined
+        ? 0
+        : 1) > 0
   ) {
     throw new UsageError("Too many arguments");
   }

@@ -36,7 +36,8 @@ export interface ProjectRegistry {
   config(id: string): ProjectJson | undefined;
   runtime(id: string): ProjectRuntime;
   register(body: RegisterProjectBody): Promise<RegisterOutcome>;
-  pause(id: string): ProjectSummary;
+  /** Pauses the project; `reason` is recorded with `project.paused` (default: the user). */
+  pause(id: string, reason?: "user" | "emergency" | "budget"): ProjectSummary;
   resume(id: string): ProjectSummary;
   closeAll(): void;
 }
@@ -231,13 +232,15 @@ export const createProjectRegistry = (deps: {
     return { kind: "created", project: create({ root, config, remote, writeFile: true }) };
   };
 
-  const setStatus = (id: string, status: "active" | "paused"): ProjectSummary => {
+  const setStatus = (
+    id: string,
+    status: "active" | "paused",
+    reason: "user" | "emergency" | "budget" = "user",
+  ): ProjectSummary => {
     const current = requireRow(id);
     if (current.status === status) return summary(current);
     runtime(id).store.append(
-      status === "paused"
-        ? { type: "project.paused", reason: "user" }
-        : { type: "project.resumed" },
+      status === "paused" ? { type: "project.paused", reason } : { type: "project.resumed" },
       { actor: "user" },
     );
     db.update(projects).set({ status }).where(eq(projects.id, id)).run();
@@ -288,7 +291,7 @@ export const createProjectRegistry = (deps: {
       return run;
     },
 
-    pause: (id) => setStatus(id, "paused"),
+    pause: (id, reason) => setStatus(id, "paused", reason),
     resume: (id) => setStatus(id, "active"),
 
     closeAll() {
