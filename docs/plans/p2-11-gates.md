@@ -5,8 +5,8 @@ Goal: after green checks, the project's gate agents (QA, Security, Reviewer) rev
 report; any fail goes back to the author with findings; past the round limit the lead, then the user, is
 told; all pass opens the merge item.
 Branch: `feat/p2-gates`
-Status: In progress (autonomous mode)
-Stopped at / next step: PR, independent review, CI.
+Status: Done (PR #46 merged 2026-12-03)
+Stopped at / next step: — (next: P2-13; P2-12 waits for OQ-19).
 
 ## Design (ADR 0030)
 

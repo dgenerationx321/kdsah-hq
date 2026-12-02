@@ -10,6 +10,8 @@ import { formatProjects, listProjects, resolveProject } from "./commands/project
 import { ensureDaemon, findRunningDaemon, stopDaemon, type DaemonDeps } from "./daemon.js";
 import type { CliIo } from "./io.js";
 
+/** `POST /api/emergency-stop` and `/api/projects/:id/emergency-stop` (ADR 0031). */
+const EmergencyStopSchema = z.object({ stopped: z.array(z.string()), failed: z.array(z.string()) });
 const BrowserLinkSchema = z.object({ url: z.string().startsWith("http://localhost:") });
 
 const PasskeyResetSchema = z.object({
@@ -101,6 +103,24 @@ export const runCli = async (argv: readonly string[], deps: CliDeps): Promise<nu
         );
         io.out(`Project ${updated.id} is now ${updated.status}`);
         return 0;
+      }
+      case "emergency-stop": {
+        const info = await runningDaemon();
+        if (info === undefined) {
+          io.out(`${NO_DAEMON}, so no agent is running.`);
+          return 0;
+        }
+        const path =
+          args.project === undefined
+            ? "/api/emergency-stop"
+            : `/api/projects/${resolveProject(await listProjects(info), args.project).id}/emergency-stop`;
+        const result = await callOk(EmergencyStopSchema, info, path, { method: "POST" });
+        io.out(
+          result.failed.length === 0
+            ? `Every agent stopped; paused: ${result.stopped.join(", ") || "no projects"}`
+            : `Paused everything, but some agents in ${result.failed.join(", ")} could not be stopped; see the daemon log`,
+        );
+        return result.failed.length === 0 ? 0 : 1;
       }
       case "passkeys-add": {
         const port = parsePort(args.port);

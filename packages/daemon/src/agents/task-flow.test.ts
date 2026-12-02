@@ -110,7 +110,9 @@ const wiringFor = (
   wrapHost: (host: Host) => Host = (host) => host,
   checks?: Record<string, string>,
   noAuthor = false,
+  extra: Partial<AgentWiring> = {},
 ): AgentWiring => ({
+  ...extra,
   pollMs: 150,
   scheduleMs: 150,
   forProject: (projectId, tokens) => ({
@@ -152,6 +154,8 @@ const setup = async (
     noAuthor?: boolean;
     /** Also hire a QA gate agent (P2-11). */
     gate?: boolean;
+    /** Wiring overrides (watchdog timing in tests). */
+    wiring?: Partial<AgentWiring>;
   } = {},
 ) => {
   const home = h.home();
@@ -159,7 +163,15 @@ const setup = async (
   const base = join(home.root, "..", `flow-${String(Date.now())}`);
   const bare = await createBareRemote({ dir: base });
   const repo = await cloneRemote(bare, join(base, "repo"));
-  const wiring = wiringFor(home, bare, port, options.wrapHost, options.checks, options.noAuthor);
+  const wiring = wiringFor(
+    home,
+    bare,
+    port,
+    options.wrapHost,
+    options.checks,
+    options.noAuthor,
+    options.wiring,
+  );
   const daemon = await h.daemon(home, { port, agents: wiring });
   const { project } = (await (
     await h.api(daemon, "/api/projects", { body: { path: repo } })
@@ -381,6 +393,102 @@ describe("scheduler (P2-05)", () => {
     expect(task(s.daemon, s.projectId)?.status).toBe("todo");
     // Its agent went offline (revoked), so it is not picked again in a loop.
     expect(s.runtime.engine.state("agents").meera?.status).toBe("offline");
+  });
+});
+
+describe("watchdog and emergency stop (P2-13)", () => {
+  /** Windows of 0.005 minutes (300 ms), checked every 150 ms. */
+  const fast: Partial<AgentWiring> = { watchdogMs: 150, watchdogMinutes: () => 0.005 };
+  const events = (s: Awaited<ReturnType<typeof setup>>) => [...s.runtime.store.since(0)];
+
+  it("nudges a silent working agent, then restarts it with the resume prompt", async () => {
+    const s = await setup({ wiring: fast });
+    // meera is working on her task but goes silent (no session, no events of her own).
+    s.runtime.store.append(ev("agent.state", { status: "working", reason: undefined }), {
+      actor: "hq",
+    });
+    await until(
+      () => events(s).some((e) => e.type === "watchdog.stuck" && e.action === "restart"),
+      "the watchdog to restart the agent",
+    );
+    const strikes = events(s).flatMap((e) =>
+      e.type === "watchdog.stuck" ? [[e.strike, e.action]] : [],
+    );
+    expect(strikes).toEqual([
+      [1, "nudge"],
+      [2, "restart"],
+    ]);
+    // The restart started her session with her task.
+    await until(() => s.sessions.isAlive("meera"), "the agent to be restarted");
+  });
+
+  it("escalates an offline agent whose restarts fail, and gives its task back", async () => {
+    const s = await setup({
+      wiring: fast,
+      wrapHost: (host) => ({ ...host, start: () => Promise.reject(new Error("no terminal")) }),
+    });
+    s.runtime.store.append(ev("agent.state", { status: "offline", reason: undefined }), {
+      actor: "hq",
+    });
+    await until(
+      () => events(s).some((e) => e.type === "watchdog.stuck" && e.action === "escalate"),
+      "the watchdog to escalate",
+    );
+    expect(task(s.daemon, s.projectId)?.status).toBe("todo");
+    const item = Object.values(s.runtime.engine.state("actions")).find(
+      (a) => a.kind === "escalation",
+    );
+    expect(item).toMatchObject({ agentId: "meera", taskId: "M1-T01", status: "open" });
+    const lead = Object.values(s.runtime.engine.state("messages")).find((m) => m.toId === "lead");
+    expect(lead?.body).toMatch(/meera on task M1-T01 has shown no activity/u);
+  });
+
+  it("after an emergency stop the watchdog restarts nobody", async () => {
+    const s = await setup({ wiring: fast });
+    await s.daemon.supervisor?.startAgent(s.projectId, "meera");
+    await until(() => s.sessions.isAlive("meera"), "the agent to start");
+    await h.api(s.daemon, `/api/projects/${s.projectId}/emergency-stop`, { method: "POST" });
+    // Many watchdog windows pass: a stopped agent with work must stay stopped.
+    await new Promise((r) => setTimeout(r, 2_000));
+    expect(events(s).some((e) => e.type === "watchdog.stuck")).toBe(false);
+    expect(await s.sessions.isAlive("meera")).toBe(false);
+    expect(s.runtime.engine.state("agents").meera?.status).toBe("offline");
+  });
+
+  it("after an emergency stop and a resume, the agent with work is started again", async () => {
+    const s = await setup({ wiring: fast });
+    await s.daemon.supervisor?.startAgent(s.projectId, "meera");
+    await until(() => s.sessions.isAlive("meera"), "the agent to start");
+    await h.api(s.daemon, `/api/projects/${s.projectId}/emergency-stop`, { method: "POST" });
+    expect(await s.sessions.isAlive("meera")).toBe(false);
+    // While paused nothing may start it, by hand or otherwise.
+    const refused: unknown = await s.daemon.supervisor
+      ?.startAgent(s.projectId, "meera")
+      .catch((e: unknown) => e);
+    expect((refused as { code?: string }).code).toBe("CONFLICT");
+    await h.api(s.daemon, `/api/projects/${s.projectId}/resume`, { method: "POST" });
+    await until(() => s.sessions.isAlive("meera"), "the watchdog to start the agent again");
+  });
+
+  it("emergency stop pauses the project and stops every agent at once", async () => {
+    const s = await setup();
+    await s.daemon.supervisor?.startAgent(s.projectId, "meera");
+    await until(() => s.sessions.isAlive("meera"), "the agent to start");
+    const response = await h.api(s.daemon, `/api/projects/${s.projectId}/emergency-stop`, {
+      method: "POST",
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ stopped: [s.projectId], failed: [] });
+    expect(s.daemon.registry.get(s.projectId).status).toBe("paused");
+    expect(await s.sessions.isAlive("meera")).toBe(false);
+    expect(s.runtime.engine.state("agents").meera?.status).toBe("offline");
+    const kinds = events(s).map((e) => e.type);
+    expect(kinds).toContain("emergency.stop");
+    expect(events(s).find((e) => e.type === "project.paused")).toMatchObject({
+      reason: "emergency",
+    });
+    const all = await h.api(s.daemon, "/api/emergency-stop", { method: "POST" });
+    expect(((await all.json()) as { stopped: string[] }).stopped).toContain(s.projectId);
   });
 });
 

@@ -55,3 +55,4 @@ export {
   type ReportOutcome,
   type ReviewGate,
 } from "./flow/gate-pipeline.js";
+export { scanWatchdog, sleptBetween, type WatchdogDecision } from "./recovery/watchdog.js";
