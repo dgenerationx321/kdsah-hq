@@ -1,98 +1,32 @@
 import { z } from "zod";
-import {
-  HqError,
-  type CheckStatus,
-  type GitProvider,
-  type PR,
-  type Review,
-} from "@kdsah-hq/shared";
+import { HqError, type CheckStatus, type GitProvider, type Review } from "@kdsah-hq/shared";
 import type { GitlabClient } from "./client.js";
+import {
+  allowsPush,
+  ApprovalsSchema,
+  BranchSchema,
+  checkOf,
+  DEVELOPER,
+  MAINTAINER,
+  MrSchema,
+  NO_ONE,
+  parse,
+  ProjectSchema,
+  ProtectedSchema,
+  ReviewerSchema,
+  ruleMatches,
+  toPr,
+  type GlMr,
+  type GlProtected,
+} from "./mapping.js";
 
-/** GitLab access levels (Developer can push branches and open MRs; Maintainer protects branches). */
-const NO_ONE = 0;
-const DEVELOPER = 30;
-const MAINTAINER = 40;
+const noDefaultBranch = () =>
+  new HqError("CONFLICT", "The GitLab project has no default branch yet", {
+    fix: "Push a first commit to the project, then connect it again.",
+  });
 
-const AccessSchema = z.looseObject({ access_level: z.number().int() }).nullish();
-const ProjectSchema = z.looseObject({
-  default_branch: z.string().nullable(),
-  permissions: z
-    .looseObject({ project_access: AccessSchema, group_access: AccessSchema })
-    .nullish(),
-});
-const BranchSchema = z.looseObject({ protected: z.boolean().optional() });
-const MrSchema = z.looseObject({
-  iid: z.number().int().positive(),
-  title: z.string(),
-  description: z.string().nullable(),
-  state: z.enum(["opened", "closed", "merged", "locked"]),
-  sha: z.string().nullable(),
-  merge_commit_sha: z.string().nullish(),
-  squash_commit_sha: z.string().nullish(),
-  web_url: z.string(),
-  updated_at: z.string(),
-  source_branch: z.string(),
-  head_pipeline: z.looseObject({ status: z.string(), sha: z.string().nullish() }).nullish(),
-});
-type GlMr = z.infer<typeof MrSchema>;
-
-const ApprovalsSchema = z.looseObject({
-  approved_by: z
-    .array(z.looseObject({ user: z.looseObject({ username: z.string() }) }))
-    .default([]),
-});
-const ReviewerSchema = z.looseObject({
-  user: z.looseObject({ username: z.string() }),
-  state: z.string().optional(),
-});
-const AccessLevelEntry = z.looseObject({
-  id: z.number().int(),
-  access_level: z.number().int().nullish(),
-});
-const ProtectedSchema = z.looseObject({
-  push_access_levels: z.array(AccessLevelEntry).default([]),
-  allow_force_push: z.boolean().optional(),
-});
-
-const parse = <T>(schema: z.ZodType<T>, value: unknown, what: string): T => {
-  const result = schema.safeParse(value);
-  if (!result.success) {
-    throw new HqError("INTERNAL", `GitLab sent an unexpected answer for ${what}`, {
-      cause: result.error,
-    });
-  }
-  return result.data;
-};
-
-/** The commit a merged MR put on the target branch (merge commit, squash commit, or fast-forward). */
-const landedSha = (mr: GlMr): string | undefined =>
-  mr.merge_commit_sha ?? mr.squash_commit_sha ?? mr.sha ?? undefined;
-
-const toPr = (mr: GlMr): PR => {
-  const merged = mr.state === "merged";
-  const mergeSha = merged ? landedSha(mr) : undefined;
-  return {
-    number: mr.iid,
-    branch: mr.source_branch,
-    title: mr.title,
-    ...(mr.description === null || mr.description === "" ? {} : { body: mr.description }),
-    // `locked` is GitLab's brief state while a merge runs: still open.
-    state: merged ? "merged" : mr.state === "closed" ? "closed" : "open",
-    headSha: mr.sha ?? "",
-    ...(mergeSha === undefined ? {} : { mergeSha }),
-    url: mr.web_url,
-    updatedAt: mr.updated_at,
-  };
-};
-
-/** Pipeline states (https://docs.gitlab.com/api/pipelines/) as HQ's check state. */
-const PIPELINE: Readonly<Record<string, CheckStatus["state"] | undefined>> = {
-  success: "success",
-  skipped: "success",
-  failed: "failure",
-  canceled: "failure",
-  canceling: "failure",
-};
+const isCode = (error: unknown, code: string): boolean =>
+  error instanceof HqError && error.code === code;
 
 /**
  * The GitLab provider (§1.11, P1-14, ADR 0021) for one project on gitlab.com or a self-hosted
@@ -114,11 +48,7 @@ export const createGitlabProvider = (input: {
   const branch = async (): Promise<string> => {
     if (defaultBranch !== undefined) return defaultBranch;
     const found = (await project()).default_branch;
-    if (found === null) {
-      throw new HqError("CONFLICT", "The GitLab project has no default branch yet", {
-        fix: "Push a first commit to the project, then connect it again.",
-      });
-    }
+    if (found === null) throw noDefaultBranch();
     defaultBranch = found;
     return found;
   };
@@ -126,8 +56,20 @@ export const createGitlabProvider = (input: {
   const mr = async (n: number): Promise<GlMr> =>
     parse(MrSchema, await client.rest("GET", mrPath(n)), `MR !${String(n)}`);
   const ignoreMissing = (error: unknown): undefined => {
-    if (error instanceof HqError && error.code === "NOT_FOUND") return undefined;
+    if (isCode(error, "NOT_FOUND")) return undefined;
     throw error;
+  };
+
+  /**
+   * Other rules (wildcards such as `*` or `ma*`) that match the branch and still allow pushes: GitLab
+   * applies the most permissive matching rule, so HQ's own rule would not hold.
+   */
+  const loosenedBy = async (name: string, kind: "background" | "action"): Promise<string[]> => {
+    const rules = await client.pages(`${projectPath}/protected_branches?per_page=100`, { kind });
+    return rules
+      .map((raw) => parse(ProtectedSchema, raw, "a protected branch rule"))
+      .filter((r: GlProtected) => r.name !== name && ruleMatches(r.name, name) && allowsPush(r))
+      .map((r) => r.name);
   };
 
   return {
@@ -138,11 +80,7 @@ export const createGitlabProvider = (input: {
 
     async checkAccess() {
       const info = await project();
-      if (info.default_branch === null) {
-        throw new HqError("CONFLICT", "The GitLab project has no default branch yet", {
-          fix: "Push a first commit to the project, then connect it again.",
-        });
-      }
+      if (info.default_branch === null) throw noDefaultBranch();
       defaultBranch = info.default_branch;
       const status = parse(
         BranchSchema,
@@ -152,6 +90,14 @@ export const createGitlabProvider = (input: {
         ),
         "the branch",
       );
+      // A wildcard rule that still allows pushes means the branch is not really protected. Below
+      // Maintainer the rules cannot be listed; the branch's own flag is all HQ can see then.
+      const loose = status.protected
+        ? await loosenedBy(info.default_branch, "background").catch((error: unknown) => {
+            if (isCode(error, "FORBIDDEN")) return [];
+            throw error;
+          })
+        : [];
       const level = Math.max(
         info.permissions?.project_access?.access_level ?? 0,
         info.permissions?.group_access?.access_level ?? 0,
@@ -160,14 +106,15 @@ export const createGitlabProvider = (input: {
         canPush: level >= DEVELOPER,
         canOpenPR: level >= DEVELOPER,
         defaultBranch: info.default_branch,
-        protected: status.protected === true,
+        protected: status.protected === true && loose.length === 0,
       };
     },
 
     /**
      * Protects the default branch (§1.11): nobody pushes to it directly (code arrives only by MR) and
      * nobody force-pushes. A new rule lets Maintainers merge; an existing rule keeps who may merge and
-     * only loses its push rights and force push (GitLab 15.6+ for the update).
+     * only loses its push rights and force push (GitLab 15.6+ for the update). A wildcard rule that
+     * still allows pushes would win over HQ's, and changing it would touch other branches: HQ says so.
      */
     async protectDefaultBranch() {
       const name = await branch();
@@ -186,21 +133,33 @@ export const createGitlabProvider = (input: {
             allow_force_push: false,
           },
         });
-        return;
+      } else if (
+        allowsPush(current) ||
+        !current.push_access_levels.some((p) => p.access_level === NO_ONE)
+      ) {
+        const pushers = current.push_access_levels.filter((p) => p.access_level !== NO_ONE);
+        const hasNoOne = current.push_access_levels.some((p) => p.access_level === NO_ONE);
+        await client.rest("PATCH", path, {
+          kind: "action",
+          body: {
+            allow_force_push: false,
+            allowed_to_push: [
+              ...pushers.map((p) => ({ id: p.id, _destroy: true })),
+              ...(hasNoOne ? [] : [{ access_level: NO_ONE }]),
+            ],
+          },
+        });
       }
-      const pushers = current.push_access_levels.filter((p) => p.access_level !== NO_ONE);
-      const hasNoOne = current.push_access_levels.some((p) => p.access_level === NO_ONE);
-      if (pushers.length === 0 && hasNoOne && current.allow_force_push !== true) return;
-      await client.rest("PATCH", path, {
-        kind: "action",
-        body: {
-          allow_force_push: false,
-          allowed_to_push: [
-            ...pushers.map((p) => ({ id: p.id, _destroy: true })),
-            ...(hasNoOne ? [] : [{ access_level: NO_ONE }]),
-          ],
-        },
-      });
+      const loose = await loosenedBy(name, "action");
+      if (loose.length > 0) {
+        throw new HqError(
+          "CONFLICT",
+          `Other protection rules (${loose.join(", ")}) still let people push to ${name}`,
+          {
+            fix: `In GitLab → Settings → Repository → Protected branches, set "Allowed to push" to No one on those rules, or remove them.`,
+          },
+        );
+      }
     },
 
     async createPullRequest({ branch: source, title, body }) {
@@ -250,27 +209,42 @@ export const createGitlabProvider = (input: {
     },
 
     async getChecks(n): Promise<CheckStatus> {
-      const current = await mr(n);
-      const pipeline = current.head_pipeline;
-      if (pipeline === null || pipeline === undefined) return { state: "none" };
-      // A pipeline for an older commit says nothing about the head: wait for the new one.
-      if (pipeline.sha !== undefined && pipeline.sha !== null && pipeline.sha !== current.sha) {
-        return { state: "pending" };
-      }
-      return { state: PIPELINE[pipeline.status] ?? "pending" };
+      return checkOf(await mr(n));
     },
 
     async merge(n, expectedHead) {
       const current = await mr(n);
+      if (current.state === "locked") {
+        throw new HqError("CONFLICT", `Merge request !${String(n)} is already being merged`);
+      }
       if (current.state !== "opened") {
         throw new HqError("PR_NOT_OPEN", `Merge request !${String(n)} is not open`);
       }
       // GitLab refuses (409) if the head is not this one: HQ merges exactly what it checked.
       const sha = expectedHead ?? current.sha;
-      await client.rest("PUT", `${mrPath(n)}/merge`, {
-        kind: "action",
-        body: { ...(sha === null ? {} : { sha }), squash: false },
-      });
+      const answer = await client
+        .rest("PUT", `${mrPath(n)}/merge`, {
+          kind: "action",
+          body: { ...(sha === null ? {} : { sha }), squash: false },
+        })
+        .catch((error: unknown) => {
+          // GitLab answers 401 to a valid token whose role may not merge into the branch.
+          if (isCode(error, "UNAUTHORIZED")) {
+            throw new HqError("FORBIDDEN", `GitLab did not let this token merge !${String(n)}`, {
+              fix: `The token needs a role allowed to merge into ${current.target_branch} (Maintainer for the rule HQ creates).`,
+            });
+          }
+          throw error;
+        });
+      // The merge itself can still fail after GitLab accepted the call (a server hook, a conflict):
+      // it then answers 200 with the MR still open.
+      let after = parse(MrSchema, answer, `the merge of !${String(n)}`);
+      if (after.state === "locked") after = await mr(n);
+      if (after.state === "merged" || after.state === "locked") return;
+      throw new HqError(
+        "CONFLICT",
+        `GitLab did not merge !${String(n)}: ${after.merge_error ?? "the merge did not happen"}`,
+      );
     },
 
     async revert(n) {
@@ -289,27 +263,39 @@ export const createGitlabProvider = (input: {
           { fix: "Revert its commits by hand in a new branch and open a merge request." },
         );
       }
-      const target = await branch();
-      const revertBranch = `revert-mr-${String(n)}-${sha.slice(0, 8)}`;
+      const target = original.target_branch;
+      const revertBranch = `revert-mr-${String(n)}-${sha.slice(0, 8)}-${Date.now().toString(36)}`;
       await client.rest("POST", `${projectPath}/repository/branches`, {
         kind: "action",
         body: { branch: revertBranch, ref: target },
       });
-      await client.rest("POST", `${projectPath}/repository/commits/${sha}/revert`, {
-        kind: "action",
-        body: { branch: revertBranch },
-      });
-      const created = await client.rest("POST", `${projectPath}/merge_requests`, {
-        kind: "action",
-        body: {
-          source_branch: revertBranch,
-          target_branch: target,
-          title: `Revert "${original.title}"`,
-          description: `Reverts !${String(n)}.`,
-          remove_source_branch: true,
-        },
-      });
-      return toPr(parse(MrSchema, created, "the revert MR"));
+      try {
+        await client.rest("POST", `${projectPath}/repository/commits/${sha}/revert`, {
+          kind: "action",
+          body: { branch: revertBranch },
+        });
+        const created = await client.rest("POST", `${projectPath}/merge_requests`, {
+          kind: "action",
+          body: {
+            source_branch: revertBranch,
+            target_branch: target,
+            title: `Revert "${original.title}"`,
+            description: `Reverts !${String(n)}.`,
+            remove_source_branch: true,
+          },
+        });
+        return toPr(parse(MrSchema, created, "the revert MR"));
+      } catch (error) {
+        // No half-done revert left behind.
+        await client
+          .rest(
+            "DELETE",
+            `${projectPath}/repository/branches/${encodeURIComponent(revertBranch)}`,
+            { kind: "action" },
+          )
+          .catch(() => undefined);
+        throw error;
+      }
     },
   };
 };

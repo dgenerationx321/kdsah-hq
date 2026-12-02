@@ -32,6 +32,9 @@ possible, how protection treats a repository that already has some, or how rate 
 5. The token is read from the keychain on each call. Errors in plain words (token, permission, plan,
    repository, conflict).
 
+Revised for PR #32: redirects are followed by hand (at most three) and only on GitHub's own API origin,
+since `fetch` would otherwise carry the token wherever a redirect points.
+
 ## Consequences
 
 - Repositories that allow only squash merges refuse HQ's merge with a plain conflict error.

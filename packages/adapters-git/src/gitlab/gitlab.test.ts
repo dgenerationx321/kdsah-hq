@@ -68,6 +68,7 @@ const mr = (iid: number, over: Record<string, unknown> = {}) => ({
   web_url: `https://gitlab.com/acme/shop/-/merge_requests/${String(iid)}`,
   updated_at: "2026-12-02T10:00:00Z",
   source_branch: `meera/M1-T0${String(iid)}-x`,
+  target_branch: "main",
   ...over,
 });
 
@@ -96,6 +97,7 @@ describe("GitLab client", () => {
       {
         [`GET ${P}`]: { body: project(30) },
         [`GET ${P}/repository/branches/main`]: { body: { protected: true } },
+        [`GET ${P}/protected_branches?per_page=100`]: { body: [] },
       },
       { baseUrl: "https://git.example.com/gitlab/", api },
     );
@@ -105,7 +107,11 @@ describe("GitLab client", () => {
       defaultBranch: "main",
       protected: true,
     });
-    expect(gl.seen.map((s) => s.path)).toEqual([P, `${P}/repository/branches/main`]);
+    expect(gl.seen.map((s) => s.path)).toEqual([
+      P,
+      `${P}/repository/branches/main`,
+      `${P}/protected_branches?per_page=100`,
+    ]);
   });
 
   it("accepts only https addresses (http only on loopback) without credentials in them", () => {
@@ -131,6 +137,17 @@ describe("GitLab client", () => {
     expect(gl.seen).toHaveLength(2);
   });
 
+  it("follows a redirect only within the instance's API, never carrying the token elsewhere", async () => {
+    const { gl, client } = setup({
+      [`GET ${P}`]: { status: 301, headers: { location: `${API}/projects/42` } },
+      [`GET /projects/42`]: { body: project(40) },
+      [`GET ${P}/away`]: { status: 302, headers: { location: "https://evil.example/api/v4/x" } },
+    });
+    expect(await client.rest("GET", P)).toEqual(project(40));
+    await expect(client.rest("GET", `${P}/away`)).rejects.toThrow(/does not send the token/u);
+    expect(gl.seen.map((x) => x.path)).toEqual([P, "/projects/42", `${P}/away`]);
+  });
+
   it("follows x-next-page when there is no Link header", async () => {
     const { client } = setup({
       [`GET ${P}/merge_requests?per_page=1`]: { body: [1], headers: { "x-next-page": "2" } },
@@ -143,11 +160,10 @@ describe("GitLab client", () => {
     let now = 1_000_000;
     const { gl, client } = setup(
       {
-        [`GET ${P}`]: {
-          status: 429,
-          body: { message: "Retry later" },
-          headers: { "retry-after": "30" },
-        },
+        [`GET ${P}`]: [
+          { status: 429, body: { message: "Retry later" }, headers: { "retry-after": "30" } },
+          { body: project(40) },
+        ],
       },
       { now: () => now },
     );
@@ -155,7 +171,7 @@ describe("GitLab client", () => {
     await expect(client.rest("GET", P)).rejects.toMatchObject({ code: "PROVIDER_RATE_LIMITED" });
     expect(gl.seen).toHaveLength(1);
     now += 31_000;
-    await expect(client.rest("GET", P)).rejects.toMatchObject({ code: "PROVIDER_RATE_LIMITED" });
+    expect(await client.rest("GET", P)).toEqual(project(40)); // the pause is over
     expect(gl.seen).toHaveLength(2);
 
     const low = { "ratelimit-remaining": "50", "ratelimit-reset": "9999999" };
@@ -194,6 +210,22 @@ describe("GitLab provider (P1-14)", () => {
       canOpenPR: false,
       protected: false,
     });
+    const loose = setup({
+      [`GET ${P}`]: { body: project(40) },
+      [`GET ${P}/repository/branches/main`]: { body: { protected: true } },
+      [`GET ${P}/protected_branches?per_page=100`]: {
+        body: [
+          {
+            name: "main",
+            push_access_levels: [{ id: 1, access_level: 0 }],
+            allow_force_push: false,
+          },
+          { name: "*", push_access_levels: [{ id: 2, access_level: 30 }] },
+        ],
+      },
+    });
+    // A wildcard rule still lets Developers push: not really protected.
+    expect(await loose.p.checkAccess()).toMatchObject({ protected: false });
     const empty = setup({ [`GET ${P}`]: { body: project(40, null) } });
     await expect(empty.p.checkAccess()).rejects.toThrow(/no default branch/u);
   });
@@ -202,9 +234,10 @@ describe("GitLab provider (P1-14)", () => {
     const { p, gl } = setup({
       [`GET ${P}`]: { body: project(40) },
       [`POST ${P}/protected_branches`]: { status: 201, body: {} },
+      [`GET ${P}/protected_branches?per_page=100`]: { body: [] },
     });
     await p.protectDefaultBranch();
-    expect(gl.seen.at(-1)).toMatchObject({
+    expect(gl.seen.find((x) => x.method === "POST")).toMatchObject({
       method: "POST",
       body: { name: "main", push_access_level: 0, merge_access_level: 40, allow_force_push: false },
     });
@@ -225,9 +258,10 @@ describe("GitLab provider (P1-14)", () => {
         },
       },
       [`PATCH ${P}/protected_branches/main`]: { body: {} },
+      [`GET ${P}/protected_branches?per_page=100`]: { body: [] },
     });
     await p.protectDefaultBranch();
-    expect(gl.seen.at(-1)).toEqual(
+    expect(gl.seen.find((x) => x.method === "PATCH")).toEqual(
       expect.objectContaining({
         method: "PATCH",
         body: {
@@ -243,11 +277,37 @@ describe("GitLab provider (P1-14)", () => {
     const done = setup({
       [`GET ${P}`]: { body: project(40) },
       [`GET ${P}/protected_branches/main`]: {
-        body: { push_access_levels: [{ id: 1, access_level: 0 }], allow_force_push: false },
+        body: {
+          name: "main",
+          push_access_levels: [{ id: 1, access_level: 0 }],
+          allow_force_push: false,
+        },
+      },
+      [`GET ${P}/protected_branches?per_page=100`]: {
+        body: [
+          { name: "main", push_access_levels: [{ id: 1, access_level: 0 }] },
+          { name: "release/*", push_access_levels: [{ id: 3, access_level: 40 }] }, // not main
+        ],
       },
     });
     await done.p.protectDefaultBranch();
-    expect(done.gl.seen.map((s) => s.method)).toEqual(["GET", "GET"]); // already tight: no change
+    expect(done.gl.seen.map((s) => s.method)).toEqual(["GET", "GET", "GET"]); // already tight
+  });
+
+  it("says so when a wildcard rule would still let people push to the default branch", async () => {
+    const { p } = setup({
+      [`GET ${P}`]: { body: project(40) },
+      [`GET ${P}/protected_branches/main`]: {
+        body: { name: "main", push_access_levels: [{ id: 1, access_level: 0 }] },
+      },
+      [`GET ${P}/protected_branches?per_page=100`]: {
+        body: [{ name: "ma*", push_access_levels: [], allow_force_push: true }],
+      },
+    });
+    await expect(p.protectDefaultBranch()).rejects.toMatchObject({
+      code: "CONFLICT",
+      message: expect.stringContaining("ma*") as unknown,
+    });
   });
 
   it("opens a merge request against the default branch", async () => {
@@ -323,6 +383,11 @@ describe("GitLab provider (P1-14)", () => {
     expect(await check({ status: "running", sha: head })).toEqual({ state: "pending" });
     expect(await check({ status: "manual", sha: head })).toEqual({ state: "pending" });
     expect(await check({ status: "success", sha: "0".repeat(40) })).toEqual({ state: "pending" });
+    expect(await check({ status: "skipped", sha: head })).toEqual({ state: "none" });
+    // Merged-results pipelines run on a temporary merge commit: still the head's result.
+    expect(
+      await check({ status: "success", sha: "9".repeat(40), ref: "refs/merge-requests/7/merge" }),
+    ).toEqual({ state: "success" });
   });
 
   it("merges naming the head HQ checked, without squashing; refuses a closed MR", async () => {
@@ -333,6 +398,28 @@ describe("GitLab provider (P1-14)", () => {
     await p.merge(7, "c".repeat(40));
     expect(gl.seen.at(-1)?.body).toEqual({ sha: "c".repeat(40), squash: false });
     await expect(p.merge(7)).rejects.toMatchObject({ code: "PR_NOT_OPEN" });
+  });
+
+  it("reports a merge GitLab accepted but did not do, and a token whose role may not merge", async () => {
+    const failed = setup({
+      [`GET ${P}/merge_requests/7`]: { body: mr(7) },
+      [`PUT ${P}/merge_requests/7/merge`]: {
+        body: mr(7, { merge_error: "pre-receive hook declined" }),
+      },
+    });
+    await expect(failed.p.merge(7)).rejects.toThrow(/pre-receive hook declined/u);
+    const running = setup({
+      [`GET ${P}/merge_requests/7`]: [{ body: mr(7) }, { body: mr(7, { state: "merged" }) }],
+      [`PUT ${P}/merge_requests/7/merge`]: { body: mr(7, { state: "locked" }) },
+    });
+    await running.p.merge(7); // locked, then merged on a second look
+    const role = setup({
+      [`GET ${P}/merge_requests/7`]: { body: mr(7) },
+      [`PUT ${P}/merge_requests/7/merge`]: { status: 401, body: { message: "401 Unauthorized" } },
+    });
+    await expect(role.p.merge(7)).rejects.toMatchObject({ code: "FORBIDDEN" });
+    const busy = setup({ [`GET ${P}/merge_requests/7`]: { body: mr(7, { state: "locked" }) } });
+    await expect(busy.p.merge(7)).rejects.toThrow(/already being merged/u);
   });
 
   it("turns GitLab's refusal of a moved head into a conflict", async () => {
@@ -349,28 +436,46 @@ describe("GitLab provider (P1-14)", () => {
   it("reverts a merged MR: a branch, the revert commit, and a new MR", async () => {
     const sha = "a1b2c3d4".repeat(5);
     const { p, gl } = setup({
-      [`GET ${P}/merge_requests/5`]: { body: mr(5, { state: "merged", merge_commit_sha: sha }) },
-      [`GET ${P}`]: { body: project(40) },
+      [`GET ${P}/merge_requests/5`]: {
+        body: mr(5, { state: "merged", merge_commit_sha: sha, target_branch: "develop" }),
+      },
       [`POST ${P}/repository/branches`]: { status: 201, body: {} },
       [`POST ${P}/repository/commits/${sha}/revert`]: { status: 201, body: {} },
-      [`POST ${P}/merge_requests`]: {
-        status: 201,
-        body: mr(9, { source_branch: "revert-mr-5-a1b2c3d4" }),
-      },
+      [`POST ${P}/merge_requests`]: { status: 201, body: mr(9) },
     });
     const pr = await p.revert(5);
-    expect(gl.seen.filter((s) => s.method === "POST").map((s) => s.body)).toEqual([
-      { branch: "revert-mr-5-a1b2c3d4", ref: "main" },
-      { branch: "revert-mr-5-a1b2c3d4" },
+    const posts = gl.seen.filter((x) => x.method === "POST").map((x) => x.body) as {
+      branch?: string;
+      source_branch?: string;
+    }[];
+    const branch = posts[0]?.branch ?? "";
+    expect(branch).toMatch(/^revert-mr-5-a1b2c3d4-[0-9a-z]+$/u);
+    expect(posts).toEqual([
+      { branch, ref: "develop" },
+      { branch },
       {
-        source_branch: "revert-mr-5-a1b2c3d4",
-        target_branch: "main",
+        source_branch: branch,
+        target_branch: "develop",
         title: 'Revert "MR 5"',
         description: "Reverts !5.",
         remove_source_branch: true,
       },
     ]);
     expect(pr.number).toBe(9);
+  });
+
+  it("removes the revert branch when the revert itself fails; refuses ff and unmerged MRs", async () => {
+    const sha = "a1b2c3d4".repeat(5);
+    const { p, gl } = setup({
+      [`GET ${P}/merge_requests/5`]: { body: mr(5, { state: "merged", merge_commit_sha: sha }) },
+      [`POST ${P}/repository/branches`]: { status: 201, body: {} },
+      [`POST ${P}/repository/commits/${sha}/revert`]: {
+        status: 400,
+        body: { message: "Sorry, we cannot revert this commit automatically." },
+      },
+    });
+    await expect(p.revert(5)).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(gl.seen.at(-1)?.method).toBe("DELETE");
     const ff = setup({ [`GET ${P}/merge_requests/6`]: { body: mr(6, { state: "merged" }) } });
     await expect(ff.p.revert(6)).rejects.toThrow(/fast-forwarded/u);
     const open = setup({ [`GET ${P}/merge_requests/6`]: { body: mr(6) } });

@@ -1,5 +1,13 @@
 import { HqError } from "@kdsah-hq/shared";
-import type { CallKind, FetchLike, RateBudget } from "../github/client.js";
+import {
+  MAX_CACHED,
+  MAX_HOPS,
+  nextLink,
+  REDIRECTS,
+  resolveLocation,
+  RETRYABLE,
+} from "../http/common.js";
+import type { CallKind, FetchLike, RateBudget } from "../http/rate-budget.js";
 
 export interface GitlabClientOptions {
   /** The token (project access token), read from the keychain on each call. */
@@ -33,15 +41,6 @@ export interface GitlabClient {
   /** The same client, with every call counted as the user's action (the reserve is theirs). */
   forAction(): GitlabClient;
 }
-
-const MAX_CACHED = 500;
-const RETRYABLE = new Set([502, 503, 504]);
-
-const nextLink = (link: string | null): string | undefined =>
-  link
-    ?.split(",")
-    .map((part) => /<([^>]+)>;\s*rel="next"/u.exec(part)?.[1])
-    .find((url) => url !== undefined);
 
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
@@ -170,6 +169,7 @@ export const createGitlabClient = (options: GitlabClientOptions): GitlabClient =
     body: unknown,
     kind: CallKind,
     attempt = 0,
+    hops = 0,
   ): Promise<{ body: unknown; headers: Headers }> => {
     options.budget.check(kind, "core", now());
     const cached = method === "GET" ? etags.get(url) : undefined;
@@ -186,9 +186,10 @@ export const createGitlabClient = (options: GitlabClientOptions): GitlabClient =
         },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
         signal: AbortSignal.timeout(timeoutMs),
+        redirect: "manual",
       });
     } catch (cause) {
-      if (method === "GET" && attempt === 0) return call(method, url, body, kind, 1);
+      if (method === "GET" && attempt === 0) return call(method, url, body, kind, 1, hops);
       throw new HqError("INTERNAL", "GitLab did not answer in time", {
         cause,
         fix: "Check the network and the GitLab address; HQ tries again on its next poll.",
@@ -197,6 +198,22 @@ export const createGitlabClient = (options: GitlabClientOptions): GitlabClient =
     options.budget.update(budgetHeaders(response.headers));
     if (response.status === 304 && cached !== undefined) return cached;
     const where = `${method} ${url.slice(apiBase.length) || "/"}`;
+    if (REDIRECTS.has(response.status)) {
+      // Followed by hand: fetch would carry the token to wherever a redirect points.
+      await response.body?.cancel().catch(() => undefined);
+      const next = resolveLocation(response.headers.get("location"), url);
+      const keepsMethod = method === "GET" || response.status === 307 || response.status === 308;
+      if (next !== undefined && sameApi(next) && keepsMethod && hops < MAX_HOPS) {
+        return call(method, next, body, kind, attempt, hops + 1);
+      }
+      throw new HqError(
+        "INTERNAL",
+        `GitLab redirected ${where} elsewhere; HQ does not send the token there`,
+        {
+          fix: "Check the GitLab address in Settings → Accounts (the instance may have moved).",
+        },
+      );
+    }
     if (response.status === 429) {
       await response.body?.cancel().catch(() => undefined);
       const retryAfter = Number(response.headers.get("retry-after"));
@@ -214,7 +231,7 @@ export const createGitlabClient = (options: GitlabClientOptions): GitlabClient =
     }
     if (RETRYABLE.has(response.status) && method === "GET" && attempt === 0) {
       await response.body?.cancel().catch(() => undefined);
-      return call(method, url, body, kind, 1);
+      return call(method, url, body, kind, 1, hops);
     }
     if (!response.ok) throw plainError(response.status, await sayOf(response), where);
     let parsed: unknown;

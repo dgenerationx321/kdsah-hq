@@ -135,6 +135,21 @@ describe("GitHub client", () => {
     }).not.toThrow();
   });
 
+  it("follows a redirect on GitHub's API (a renamed repository) and never to another host", async () => {
+    const gh = fakeGithub({
+      [`GET ${R}`]: {
+        status: 301,
+        headers: { location: "https://api.github.com/repositories/42" },
+      },
+      ["GET /repositories/42"]: { body: { default_branch: "main" } },
+      [`GET ${R}/x`]: { status: 307, headers: { location: "https://evil.example/x" } },
+    });
+    const c = client(gh.fetchFn);
+    expect(await c.rest("GET", R)).toEqual({ default_branch: "main" });
+    await expect(c.rest("GET", `${R}/x`)).rejects.toThrow(/does not send the token/u);
+    expect(gh.seen).toHaveLength(3);
+  });
+
   it("treats a primary limit (403, remaining 0) as a limit until the reset, not as a permission problem", async () => {
     const gh = fakeGithub({
       [`GET ${R}`]: {
