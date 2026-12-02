@@ -30,3 +30,10 @@ export {
   type RateBudget,
 } from "./github/client.js";
 export { createGithubProvider } from "./github/provider.js";
+export {
+  createGitlabClient,
+  gitlabApiBase,
+  type GitlabClient,
+  type GitlabClientOptions,
+} from "./gitlab/client.js";
+export { createGitlabProvider } from "./gitlab/provider.js";

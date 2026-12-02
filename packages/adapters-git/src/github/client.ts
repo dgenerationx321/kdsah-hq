@@ -1,62 +1,20 @@
 import { HqError } from "@kdsah-hq/shared";
+import {
+  MAX_CACHED,
+  MAX_HOPS,
+  nextLink,
+  REDIRECTS,
+  resolveLocation,
+  RETRYABLE,
+} from "../http/common.js";
+import type { CallKind, FetchLike, RateBudget } from "../http/rate-budget.js";
 
-export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
-export type CallKind = "background" | "action";
-
-/**
- * GitHub's rate limits for one token (one budget per connected account, ADR 0020): the last
- * `x-ratelimit-*` headers seen per resource (`core` for REST, `graphql`), and a reserve kept for the
- * user's own actions (merging, protecting a branch) so background polling can never use it up.
- */
-export interface RateBudget {
-  update(headers: Headers): void;
-  /** Throws when background work would eat into the reserve, or a secondary limit is in force. */
-  check(kind: CallKind, resource: string, now: number): void;
-  /** A limit is in force: nothing until this time. */
-  pause(untilMs: number): void;
-}
-
-export const createRateBudget = (reserve = 100): RateBudget => {
-  const pools = new Map<string, { remaining: number; resetMs: number }>();
-  let pausedUntil = 0;
-  return {
-    update(headers) {
-      const left = Number(headers.get("x-ratelimit-remaining"));
-      const reset = Number(headers.get("x-ratelimit-reset")) * 1000;
-      const resource = headers.get("x-ratelimit-resource") ?? "core";
-      if (
-        !Number.isFinite(left) ||
-        !Number.isFinite(reset) ||
-        headers.get("x-ratelimit-remaining") === null
-      ) {
-        return;
-      }
-      const pool = pools.get(resource);
-      // A late answer from an earlier window must not restore a stale, higher count.
-      if (pool !== undefined && reset < pool.resetMs) return;
-      if (reset === pool?.resetMs && left > pool.remaining) return;
-      pools.set(resource, { remaining: left, resetMs: reset });
-    },
-    check(kind, resource, now) {
-      if (now < pausedUntil) {
-        throw new HqError("PROVIDER_RATE_LIMITED", "GitHub asked HQ to slow down", {
-          fix: `HQ waits until ${new Date(pausedUntil).toISOString()} and then carries on.`,
-        });
-      }
-      const pool = pools.get(resource);
-      if (pool === undefined || now >= pool.resetMs) return; // unknown yet, or the window rolled over
-      const floor = kind === "background" ? reserve : 0;
-      if (pool.remaining <= floor) {
-        throw new HqError("PROVIDER_RATE_LIMITED", "GitHub's API limit for this hour is used up", {
-          fix: `It resets at ${new Date(pool.resetMs).toISOString()}; HQ carries on then.`,
-        });
-      }
-    },
-    pause(untilMs) {
-      pausedUntil = Math.max(pausedUntil, untilMs);
-    },
-  };
-};
+export {
+  createRateBudget,
+  type CallKind,
+  type FetchLike,
+  type RateBudget,
+} from "../http/rate-budget.js";
 
 export interface GithubClientOptions {
   /** The token, read from the keychain on each call (never kept in memory longer). */
@@ -91,15 +49,6 @@ export interface GithubClient {
   /** The same client, with every call counted as the user's action (the reserve is theirs). */
   forAction(): GithubClient;
 }
-
-const nextLink = (link: string | null): string | undefined =>
-  link
-    ?.split(",")
-    .map((part) => /<([^>]+)>;\s*rel="next"/u.exec(part)?.[1])
-    .find((url) => url !== undefined);
-
-const MAX_CACHED = 500;
-const RETRYABLE = new Set([502, 503, 504]);
 
 const sayOf = async (response: Response): Promise<string> => {
   const text = await response.text().catch(() => "");
@@ -176,6 +125,7 @@ export const createGithubClient = (options: GithubClientOptions): GithubClient =
     kind: CallKind,
     resource: "core" | "graphql",
     attempt = 0,
+    hops = 0,
   ): Promise<{ body: unknown; link: string | null }> => {
     options.budget.check(kind, resource, now());
     const cached = method === "GET" ? etags.get(url) : undefined;
@@ -193,9 +143,11 @@ export const createGithubClient = (options: GithubClientOptions): GithubClient =
         },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
         signal: AbortSignal.timeout(timeoutMs),
+        redirect: "manual",
       });
     } catch (cause) {
-      if (method === "GET" && attempt === 0) return call(method, url, body, kind, resource, 1);
+      if (method === "GET" && attempt === 0)
+        return call(method, url, body, kind, resource, 1, hops);
       throw new HqError("INTERNAL", "GitHub did not answer in time", {
         cause,
         fix: "Check the network; HQ tries again on its next poll.",
@@ -204,6 +156,22 @@ export const createGithubClient = (options: GithubClientOptions): GithubClient =
     options.budget.update(response.headers);
     if (response.status === 304 && cached !== undefined) return cached;
     const where = `${method} ${url.slice(origin.length)}`;
+    if (REDIRECTS.has(response.status)) {
+      // Followed by hand: fetch would carry the token to wherever a redirect points.
+      await response.body?.cancel().catch(() => undefined);
+      const next = resolveLocation(response.headers.get("location"), url);
+      const keepsMethod = method === "GET" || response.status === 307 || response.status === 308;
+      if (next !== undefined && new URL(next).origin === origin && keepsMethod && hops < MAX_HOPS) {
+        return call(method, next, body, kind, resource, attempt, hops + 1);
+      }
+      throw new HqError(
+        "INTERNAL",
+        `GitHub redirected ${where} elsewhere; HQ does not send the token there`,
+        {
+          fix: "Check the repository name; HQ follows redirects on GitHub's own API only.",
+        },
+      );
+    }
     if (response.status === 403 || response.status === 429) {
       const said = await sayOf(response);
       const retryAfter = Number(response.headers.get("retry-after"));
@@ -228,7 +196,7 @@ export const createGithubClient = (options: GithubClientOptions): GithubClient =
       throw plainError(response.status, said, where);
     }
     if (RETRYABLE.has(response.status) && method === "GET" && attempt === 0) {
-      return call(method, url, body, kind, resource, 1);
+      return call(method, url, body, kind, resource, 1, hops);
     }
     if (!response.ok) throw plainError(response.status, await sayOf(response), where);
     let parsed: unknown;

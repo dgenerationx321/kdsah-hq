@@ -549,7 +549,7 @@ interface GitProvider {
 }
 ```
 
-GitHub uses REST + GraphQL over HQ's own client (ETag polling, a rate budget per token with a reserve for the user's actions, merge commits naming the checked head; ADR 0020); GitLab uses `glab` / REST with a configurable base URL for self-hosted instances. The UI says "PR" or "MR" per provider. Locally HQ polls with conditional requests and a shared rate budget; webhooks arrive with VPS mode.
+GitHub uses REST + GraphQL over HQ's own client (ETag polling, a rate budget per token with a reserve for the user's actions, merge commits naming the checked head; ADR 0020); GitLab uses REST over the same kind of client with a configurable base URL for self-hosted instances, also under a path prefix (MR `iid` as the PR number, head pipeline as the check, approvals as reviews; ADR 0021); `glab` stays optional for the user. The UI says "PR" or "MR" per provider. Locally HQ polls with conditional requests and a shared rate budget; webhooks arrive with VPS mode.
 
 **Credentials (least privilege)**
 
