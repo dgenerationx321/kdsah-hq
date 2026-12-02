@@ -8,6 +8,7 @@ import { randomToken } from "../crypto.js";
 import { ensureHome, type HqHome } from "../home.js";
 import { buildServer } from "../http/server.js";
 import { createTerminalMirrors } from "../terminals/mirrors.js";
+import { createNetworkService, type NetworkService } from "../network/network.js";
 import type { TerminalStreams } from "../ws/hub.js";
 import { DailyFileStream } from "../log/daily-file-stream.js";
 import { createLogger, type DaemonLogger } from "../log/logger.js";
@@ -35,6 +36,8 @@ export interface StartDaemonOptions {
   /** Default 7420; 0 picks a free port (tests). */
   port?: number;
   clock?: Clock;
+  /** How often ended grants are revoked (default 30 s). */
+  grantSweepMs?: number;
   logLevel?: string;
   /** Overrides the daily log files (tests). */
   logStream?: Writable;
@@ -51,6 +54,8 @@ export interface StartDaemonOptions {
 }
 
 export interface RunningDaemon {
+  /** Network access per agent (§1.7). */
+  network: NetworkService;
   /** Always 127.0.0.1 (§1.3); exposed so tests can assert it. */
   host: string;
   port: number;
@@ -180,6 +185,15 @@ export const startDaemon = async (options: StartDaemonOptions): Promise<RunningD
       registry.closeAll();
     });
 
+    const network = createNetworkService({ registry, clock, logger: logger.port });
+    // §1.7: one-hour grants end on time even while nobody is looking.
+    const sweeper = setInterval(() => {
+      network.sweepExpired();
+    }, options.grantSweepMs ?? 30_000);
+    sweeper.unref();
+    undo.push(() => {
+      clearInterval(sweeper);
+    });
     const mirrors = createTerminalMirrors(logger.port);
     undo.push(() => {
       mirrors.closeAll();
@@ -229,6 +243,8 @@ export const startDaemon = async (options: StartDaemonOptions): Promise<RunningD
       ...(options.checkEnv === undefined ? {} : { checkEnv: options.checkEnv }),
       ...(supervisor === undefined ? {} : { supervisor }),
       ...(terminals === undefined ? {} : { terminals }),
+      network,
+      clock,
     });
     undo.push(() => app.close());
     boundPort = await listen(app, options.port ?? DEFAULT_PORT);
@@ -306,6 +322,7 @@ export const startDaemon = async (options: StartDaemonOptions): Promise<RunningD
       globalDb,
       registry,
       supervisor,
+      network,
       stop,
       stopped,
     };
