@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { allowedDomains, type Allowlist } from "@kdsah-hq/core";
 import { hqGitDir, writePrivate } from "@kdsah-hq/adapters-agent";
@@ -24,15 +25,21 @@ const SERVICES: Readonly<Record<string, string>> = {
   anthropic: "anthropic",
   ANTHROPIC_API_KEY: "anthropic",
 };
-const BLOCK_LOG_EVERY_MS = 60_000;
+/** Blocked hosts remembered per agent (oldest dropped first). */
+const MAX_TRACKED_HOSTS = 1_000;
 
-/** The sandbox for an agent: `hq-<project>-<agent>`, lower-case, at most 63 characters. */
-export const sandboxName = (projectId: string, agentId: string): string =>
-  `hq-${projectId}-${agentId}`
-    .toLowerCase()
-    .replaceAll(/[^a-z0-9-]/gu, "-")
-    .slice(0, MAX_NAME)
-    .replace(/-+$/u, "");
+/**
+ * The sandbox for an agent: `hq-<project>-<agent>`, lower-case, at most 63 characters. A name that had
+ * to be changed (upper case, other characters, too long) gets a short hash of the real ids, so two
+ * agents never share one sandbox (and one allowlist).
+ */
+export const sandboxName = (projectId: string, agentId: string): string => {
+  const raw = `hq-${projectId}-${agentId}`;
+  const plain = raw.toLowerCase().replaceAll(/[^a-z0-9-]/gu, "-");
+  if (plain === raw && raw.length <= MAX_NAME) return raw;
+  const hash = createHash("sha256").update(`${projectId}/${agentId}`).digest("hex").slice(0, 8);
+  return `${plain.slice(0, MAX_NAME - hash.length - 1).replace(/-+$/u, "")}-${hash}`;
+};
 
 /** One `KEY=value` line per variable; a newline in a value would add a variable. */
 export const envFile = (env: Record<string, string>): string => {
@@ -46,15 +53,33 @@ export const envFile = (env: Record<string, string>): string => {
     .join("");
 };
 
+/** Multi-line variables go in base64 as `<NAME>_B64`; the hook bridge decodes them. */
+const BASE64_VARS = new Set(["HQ_RESUME_PROMPT"]);
+export const forEnvFile = (env: Record<string, string>): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(env).map(([key, value]) =>
+      BASE64_VARS.has(key)
+        ? [`${key}_B64`, Buffer.from(value, "utf8").toString("base64")]
+        : [key, value],
+    ),
+  );
+
 const record = (value: unknown): Record<string, unknown> | undefined =>
   typeof value === "object" && value !== null ? (value as Record<string, unknown>) : undefined;
+
+export interface BlockedHost {
+  host: string;
+  port?: number;
+  /** Requests blocked so far (sbx sums them per host), when the log says. */
+  count?: number;
+}
 
 /**
  * Blocked hosts from `sbx policy log --json` (its schema is not documented, ADR 0019): every entry that
  * names a host and says it was blocked or denied, from an array or an `{ entries | logs | items }`
  * object.
  */
-export const blockedHosts = (json: string): { host: string; port?: number }[] => {
+export const blockedHosts = (json: string): BlockedHost[] => {
   let value: unknown;
   try {
     value = JSON.parse(json);
@@ -65,7 +90,7 @@ export const blockedHosts = (json: string): { host: string; port?: number }[] =>
   const list = Array.isArray(value)
     ? value
     : ([container?.entries, container?.logs, container?.items].find(Array.isArray) ?? []);
-  const hosts: { host: string; port?: number }[] = [];
+  const hosts: BlockedHost[] = [];
   for (const raw of list as unknown[]) {
     const entry = record(raw);
     if (entry === undefined) continue;
@@ -81,20 +106,65 @@ export const blockedHosts = (json: string): { host: string; port?: number }[] =>
     const match = /^(.*?)(?::(\d{1,5}))?$/u.exec(named);
     const host = (match?.[1] ?? named).toLowerCase();
     const port = match?.[2] === undefined ? undefined : Number(match[2]);
-    hosts.push(port === undefined ? { host } : { host, port });
+    const count = [entry.count, entry.requests, entry.request_count, entry.hits].find(
+      (v): v is number => typeof v === "number" && Number.isFinite(v),
+    );
+    hosts.push({
+      host,
+      ...(port === undefined ? {} : { port }),
+      ...(count === undefined ? {} : { count }),
+    });
   }
   return hosts;
+};
+
+/**
+ * The resources of a sandbox's allow rules, from `sbx policy ls <sandbox> --json` (schema not
+ * documented, ADR 0019): every `resources` (a list or comma-joined) or `resource` anywhere in the
+ * answer. `undefined` when the answer cannot be read.
+ */
+export const ruleResources = (json: string): Set<string> | undefined => {
+  let value: unknown;
+  try {
+    value = JSON.parse(json);
+  } catch {
+    return undefined;
+  }
+  const found = new Set<string>();
+  const visit = (node: unknown, depth: number): void => {
+    if (depth > 8) return;
+    if (Array.isArray(node)) {
+      for (const item of node) visit(item, depth + 1);
+      return;
+    }
+    const entry = record(node);
+    if (entry === undefined) return;
+    for (const field of [entry.resources, entry.resource]) {
+      const list: unknown[] = Array.isArray(field)
+        ? field
+        : typeof field === "string"
+          ? field.split(",")
+          : [];
+      for (const r of list) if (typeof r === "string" && r.trim() !== "") found.add(r.trim());
+    }
+    for (const child of Object.values(entry)) {
+      if (typeof child === "object" && child !== null) visit(child, depth + 1);
+    }
+  };
+  visit(value, 0);
+  return found;
 };
 
 export interface SbxSandboxOptions {
   projectId: string;
   run: SbxRunner;
+  /** The sbx binary for `sbx run` (the same one the runner uses). */
+  binary?: string;
   /** HQ's port: the sandbox reaches it as host.docker.internal:<port> once localhost:<port> is allowed. */
   hqPort: () => number;
   allowlistFor: (agentId: string) => Allowlist;
   secrets: SecretStore;
   record: (event: HqEvent) => void;
-  now?: () => number;
   logger?: Logger;
 }
 
@@ -106,9 +176,10 @@ const SBX_AGENT: Readonly<Record<Agent["cli"], string>> = {
 
 /**
  * sbx mode (§1.6, §1.7, ADR 0019): each agent runs in its own Docker Sandbox (a microVM), the hard
- * boundary. The workspace is mounted at the same path; the network policy is deny-by-default with the
- * agent's merged allowlist plus HQ itself (`localhost:<port>`, reached as `host.docker.internal`);
- * secrets live in sbx's store and its proxy injects them, so the agent never holds them.
+ * boundary. The workspace is mounted at the same path; the network policy is deny-by-default (the
+ * global `deny-all` preset) with the agent's merged allowlist plus HQ itself (`localhost:<port>`,
+ * reached as `host.docker.internal`); secrets live in sbx's store and its proxy injects them, so the
+ * agent never holds them.
  */
 export const createSbxSandbox = (
   options: SbxSandboxOptions,
@@ -116,9 +187,10 @@ export const createSbxSandbox = (
   pollBlocked(agent: Agent): Promise<number>;
 } => {
   const { run, projectId } = options;
+  const binary = options.binary ?? "sbx";
   const applied = new Map<string, Set<string>>();
-  const lastLogged = new Map<string, number>();
-  const now = options.now ?? Date.now;
+  /** Per agent: blocked hosts already seen and their request count (a high-water mark). */
+  const seen = new Map<string, Map<string, number>>();
   const nameOf = (agent: Agent): string => sandboxName(projectId, agent.id);
 
   const sbx = async (args: string[], input?: string): Promise<string> => {
@@ -149,13 +221,39 @@ export const createSbxSandbox = (
     });
   };
 
+  /** The allow rules HQ added to the sandbox, as sbx has them now; unreadable: fail closed. */
+  const liveRules = async (name: string): Promise<Set<string>> => {
+    const live = ruleResources(
+      await sbx([
+        "policy",
+        "ls",
+        name,
+        "--json",
+        "--type",
+        "network",
+        "--decision",
+        "allow",
+        "--created-via",
+        "added",
+      ]),
+    );
+    if (live === undefined) {
+      throw new HqError("INTERNAL", `HQ could not read the network rules of sandbox ${name}`, {
+        fix: "Update sbx, or remove the sandbox (sbx rm) so HQ creates it again.",
+      });
+    }
+    return live;
+  };
+
   const applyNetwork = async (agent: Agent, allow: string[]): Promise<void> => {
     const name = nameOf(agent);
     const wanted = new Set([
       ...(allow.includes("*") ? ["**"] : allow),
       `localhost:${String(options.hqPort())}`,
     ]);
-    const before = applied.get(name) ?? new Set<string>();
+    // The sandbox and its rules outlive the daemon: after a restart HQ reads what is really there, so
+    // a revoked or expired domain (or an old HQ port) never stays allowed (§1.7).
+    const before = applied.get(name) ?? (await liveRules(name));
     const added = [...wanted].filter((r) => !before.has(r));
     if (added.length > 0) {
       await sbx(["policy", "allow", "network", "--sandbox", name, added.join(",")]);
@@ -168,6 +266,36 @@ export const createSbxSandbox = (
     applied.set(name, wanted);
   };
 
+  /**
+   * New blocked requests since the last look. The log keeps its whole history, so HQ remembers each
+   * host's count and records only growth; `baseline` only remembers (before a session starts).
+   */
+  const readBlocked = async (agent: Agent, baseline: boolean): Promise<number> => {
+    const out = await sbx(["policy", "log", nameOf(agent), "--json"]);
+    const known = seen.get(agent.id) ?? new Map<string, number>();
+    seen.set(agent.id, known);
+    let logged = 0;
+    for (const { host, port, count } of blockedHosts(out)) {
+      const key = port === undefined ? host : `${host}:${String(port)}`;
+      const total = count ?? 1;
+      const before = known.get(key);
+      if (before !== undefined && total <= before) continue;
+      known.delete(key);
+      known.set(key, total);
+      while (known.size > MAX_TRACKED_HOSTS) known.delete(known.keys().next().value ?? "");
+      if (baseline) continue;
+      options.record({
+        type: "network.blocked",
+        agentId: agent.id,
+        host: host.slice(0, 253),
+        ...(port === undefined ? {} : { port }),
+        via: "sbx",
+      });
+      logged += 1;
+    }
+    return logged;
+  };
+
   return {
     mode: "sbx",
 
@@ -176,6 +304,9 @@ export const createSbxSandbox = (
       if (!(await exists(name)))
         await sbx(["create", "--name", name, SBX_AGENT[agent.cli], workspace]);
       await applyNetwork(agent, allowedDomains(options.allowlistFor(agent.id)));
+      await readBlocked(agent, true).catch((error: unknown) => {
+        options.logger?.warn({ err: error, agentId: agent.id }, "sbx policy log unreadable");
+      });
       const envPath = join(hqGitDir(workspace), "sbx.env");
       return {
         agentId: agent.id,
@@ -184,8 +315,8 @@ export const createSbxSandbox = (
         // The session host runs `sbx run`; the agent's environment goes in through an owner-only file,
         // never on the command line.
         wrap: (command, env) => {
-          writePrivate(envPath, envFile(env));
-          return ["sbx", "run", "--name", name, "--env-file", envPath, "--", ...command.slice(1)];
+          writePrivate(envPath, envFile(forEnvFile(env)));
+          return [binary, "run", "--name", name, "--env-file", envPath, "--", ...command.slice(1)];
         },
       };
     },
@@ -195,9 +326,13 @@ export const createSbxSandbox = (
     async setSecret(scope, secretName, valueRef) {
       const service = SERVICES[secretName];
       if (service === undefined) {
-        throw new HqError("CONFLICT", `sbx injects only known services, not ${secretName}`, {
-          fix: "Use github, openai or anthropic credentials; custom secrets arrive later.",
-        });
+        throw new HqError(
+          "VALIDATION_FAILED",
+          `sbx injects only known services, not ${secretName}`,
+          {
+            fix: "Use github, openai or anthropic credentials; custom secrets arrive later.",
+          },
+        );
       }
       const value = await options.secrets.get(valueRef);
       if (value === undefined)
@@ -215,26 +350,9 @@ export const createSbxSandbox = (
     async destroy(agent) {
       await sbx(["rm", nameOf(agent)]);
       applied.delete(nameOf(agent));
+      seen.delete(agent.id);
     },
 
-    async pollBlocked(agent) {
-      const out = await sbx(["policy", "log", nameOf(agent), "--json"]);
-      let logged = 0;
-      for (const { host, port } of blockedHosts(out)) {
-        const key = `${agent.id}\u0000${host}`;
-        const last = lastLogged.get(key);
-        if (last !== undefined && now() - last < BLOCK_LOG_EVERY_MS) continue;
-        lastLogged.set(key, now());
-        options.record({
-          type: "network.blocked",
-          agentId: agent.id,
-          host: host.slice(0, 253),
-          ...(port === undefined ? {} : { port }),
-          via: "sbx",
-        });
-        logged += 1;
-      }
-      return logged;
-    },
+    pollBlocked: (agent) => readBlocked(agent, false),
   };
 };

@@ -7,7 +7,8 @@ Goal: an agent in sbx mode runs in its own microVM with a deny-by-default policy
 reaches HQ through the sbx proxy, and gets credentials injected — never holding them.
 Branch: `feat/p1-sbx`
 Status: In progress (autonomous mode)
-Stopped at / next step: PR after P1-11 merges, independent review, CI; then P1-13.
+Stopped at / next step: PR #31 open; review fixes in (restart reconcile, resume prompt in base64,
+blocked-log high-water mark, name hash, deny-all preset); CI, then merge.
 
 ## Design (ADR 0019)
 

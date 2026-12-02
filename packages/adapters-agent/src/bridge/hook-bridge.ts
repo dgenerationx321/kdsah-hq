@@ -72,7 +72,11 @@ const sessionContext = (tokenFile: string): string | undefined => {
   const parts: string[] = [];
   const role = join(dirname(tokenFile), "..", "..", ROLE_FILE);
   if (existsSync(role)) parts.push(readFileSync(role, "utf8"));
-  const resume = process.env.HQ_RESUME_PROMPT;
+  // sbx passes it base64-encoded (its env file holds one line per variable, ADR 0019).
+  const encoded = process.env.HQ_RESUME_PROMPT_B64;
+  const resume =
+    process.env.HQ_RESUME_PROMPT ??
+    (encoded === undefined ? undefined : Buffer.from(encoded, "base64").toString("utf8"));
   if (resume !== undefined && resume !== "") parts.push(`## Where you left off\n\n${resume}`);
   return parts.length === 0 ? undefined : parts.join("\n\n");
 };

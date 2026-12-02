@@ -397,6 +397,14 @@ describe("hook bridge", () => {
     expect(output.hookSpecificOutput.hookEventName).toBe("SessionStart");
     expect(output.hookSpecificOutput.additionalContext).toContain("# Meera — the role");
     expect(output.hookSpecificOutput.additionalContext).toContain("Continue M1-T03");
+    // In sbx the prompt arrives base64-encoded (one line per variable in its env file).
+    const encoded = await runBridge(
+      { hqUrl: hq.url, tokenFile },
+      "SessionStart",
+      payloads.SessionStart,
+      { HQ_RESUME_PROMPT_B64: Buffer.from("Line one\nLine two").toString("base64") },
+    );
+    expect(encoded.stdout).toContain("Line one\\nLine two");
   });
 
   it("refuses tool use when its token file is damaged or the agent id is not valid", async () => {
