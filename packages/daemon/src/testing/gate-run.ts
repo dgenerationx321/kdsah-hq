@@ -25,6 +25,11 @@ import { openProjectRuntime } from "../projects/runtime.js";
  *   node packages/daemon/dist/testing/gate-run.js seed --project <id> --agent <id> --cli codex
  *        --sandbox lite --role backend-dev --task M1-T01 --title "…" --files src/hello.txt
  *   node packages/daemon/dist/testing/gate-run.js evidence --project <id>
+ *   node packages/daemon/dist/testing/gate-run.js revive --project <id> --agent <id>
+ *
+ * `revive`: an agent whose start failed (say, its CLI was not found) is left offline, and only the
+ * Phase 2 watchdog decides about offline agents; once the cause is fixed, this marks it as a restart cut
+ * short (`provisioning`), which the daemon's next start recovers (§2.5).
  */
 
 const quiet: Logger = {
@@ -63,14 +68,37 @@ const main = async (): Promise<void> => {
     clock: { now: () => new Date() },
     logger: quiet,
   });
+  const requireStopped = async (): Promise<void> => {
+    const info = readDaemonFile(home.daemonJson);
+    if (info !== undefined && (await pingDaemon(info))) {
+      throw new HqError("CONFLICT", "Stop the daemon first (npx kdsah-hq stop)", {
+        fix: "This tool writes to the project's event log, which only one process may do.",
+      });
+    }
+  };
   try {
-    if (command === "seed") {
-      const info = readDaemonFile(home.daemonJson);
-      if (info !== undefined && (await pingDaemon(info))) {
-        throw new HqError("CONFLICT", "Stop the daemon first (npx kdsah-hq stop)", {
-          fix: "This tool writes to the project's event log, which only one process may do.",
-        });
+    if (command === "revive") {
+      await requireStopped();
+      const agent = runtime.engine.state("agents")[values.agent ?? ""];
+      if (agent === undefined) {
+        throw new HqError(
+          "NOT_FOUND",
+          `No agent ${values.agent ?? "(none given)"} in ${projectId}`,
+        );
       }
+      if (agent.status !== "offline") {
+        throw new HqError(
+          "CONFLICT",
+          `${agent.id} is ${agent.status}, not offline; nothing to revive`,
+        );
+      }
+      runtime.store.append(
+        { type: "agent.state", agentId: agent.id, status: "provisioning" },
+        { actor: "hq" },
+      );
+      process.stdout.write(`${agent.id} will be started on HQ's next start: npx kdsah-hq\n`);
+    } else if (command === "seed") {
+      await requireStopped();
       const agentId = values.agent ?? "";
       const cli = AgentCliSchema.parse(values.cli);
       const sandboxMode = SandboxModeSchema.parse(values.sandbox);
@@ -142,7 +170,10 @@ const main = async (): Promise<void> => {
       };
       process.stdout.write(`${JSON.stringify(evidence, null, 2)}\n`);
     } else {
-      throw new HqError("VALIDATION_FAILED", "Usage: gate-run.js seed|evidence --project <id> …");
+      throw new HqError(
+        "VALIDATION_FAILED",
+        "Usage: gate-run.js seed|evidence|revive --project <id> …",
+      );
     }
   } finally {
     runtime.close();
