@@ -21,6 +21,8 @@ export const TaskCreated = defineEvent("task.created", {
   shared: z.array(RelPathSchema),
   /** HLD/LLD sections the task implements (ADR 0025); events before Phase 2 have none. */
   implements: z.array(z.string().min(1).max(200)).optional(),
+  /** Why an L task stays whole (ADR 0025), for reviewers and gates. */
+  sizeReason: z.string().min(10).max(500).optional(),
 });
 
 /** Branch name follows §1.11: `<agent>/<task-id>-<slug>`. */

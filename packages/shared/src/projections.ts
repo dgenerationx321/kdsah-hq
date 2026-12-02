@@ -1,6 +1,7 @@
 import type { AccessKind, AccessScope } from "./events/access.js";
 import type { ActionKind } from "./events/ops.js";
 import type { AgentId, MilestoneId, TaskId } from "./ids.js";
+import type { WorkerRole } from "./plan-fields.js";
 import type {
   AgentCli,
   AgentStateReason,
@@ -163,6 +164,8 @@ export interface MilestoneRow {
   title: string;
   position: number;
   acceptance: string[];
+  /** What the milestone delivers (ADR 0025); absent for plans made before Phase 2. */
+  goal?: string;
   status: "open" | "completed";
   completedAt?: string;
 }
@@ -195,7 +198,7 @@ export interface DraftTask {
   milestoneId: MilestoneId;
   title: string;
   body: string;
-  role: "frontend-dev" | "backend-dev" | "qa" | "security-engineer" | "reviewer";
+  role: WorkerRole;
   files: string[];
   needs: TaskId[];
   size: "S" | "M" | "L";

@@ -65,6 +65,24 @@ describe("draft plan (ADR 0025)", () => {
     expect(tasksAfter(events)).toEqual({});
   });
 
+  it("replaces a milestone drafted again (a revision) and removes one on request", () => {
+    const after = milestonesAfter([
+      ev("plan.milestone.drafted"),
+      ev("plan.milestone.drafted", {
+        title: "Walking skeleton v2",
+        goal: "A shell with CI and one page.",
+      }),
+    ]);
+    expect(after.M1).toMatchObject({
+      title: "Walking skeleton v2",
+      goal: "A shell with CI and one page.",
+    });
+    expect(milestonesAfter([ev("plan.milestone.drafted"), ev("plan.milestone.removed")])).toEqual(
+      {},
+    );
+    expect(() => milestonesAfter([ev("plan.milestone.removed")])).toThrow(/does not exist/u);
+  });
+
   it("refuses a task drafted twice, and changes to a task that is not in the draft", () => {
     expect(() => tasksAfter([ev("plan.task.drafted"), ev("plan.task.drafted")])).toThrow(
       /already exists/u,

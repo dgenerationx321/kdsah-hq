@@ -1,5 +1,18 @@
 import { z } from "zod";
 import { MilestoneIdSchema, RelPathSchema, TaskIdSchema } from "./ids.js";
+import {
+  AcceptanceSchema,
+  ChangeReasonSchema,
+  ImplementsSchema,
+  MilestoneGoalSchema,
+  MilestoneTitleSchema,
+  SharedFilesSchema,
+  SizeReasonSchema,
+  TaskBodySchema,
+  TaskFilesSchema,
+  TaskTitleSchema,
+  WorkerRoleSchema,
+} from "./plan-fields.js";
 import { MessageKindSchema, SizeSchema } from "./states.js";
 
 /**
@@ -7,60 +20,64 @@ import { MessageKindSchema, SizeSchema } from "./states.js";
  * not spell out (§1.8's other tools) follow at the end (ADR 0007).
  */
 
-/** `create_milestone` (lead; P2-01, ADR 0025): a milestone of the draft plan. */
+/** `create_milestone` (lead; P2-01, ADR 0025): a milestone of the draft plan; again = revise it. */
 export const createMilestone = z.object({
   milestoneId: MilestoneIdSchema,
-  title: z
-    .string()
-    .min(5, { error: "must be at least 5 characters" })
-    .max(80, { error: "must be at most 80 characters" }),
-  goal: z
-    .string()
-    .min(10, { error: "must say what the milestone delivers in at least 10 characters" }),
-  acceptance: z
-    .array(z.string().min(5, { error: "must be at least 5 characters" }))
-    .min(1, { error: "must have at least one criterion" }),
+  title: MilestoneTitleSchema,
+  goal: MilestoneGoalSchema,
+  acceptance: AcceptanceSchema,
 });
 export type CreateMilestoneInput = z.infer<typeof createMilestone>;
 
 export const createTask = z.object({
   milestoneId: z.string(),
-  title: z
-    .string()
-    .min(5, { error: "must be at least 5 characters" })
-    .max(80, { error: "must be at most 80 characters" }),
-  body: z.string().min(20, { error: "must explain what and why in at least 20 characters" }),
-  role: z.enum(["frontend-dev", "backend-dev", "qa", "security-engineer", "reviewer"]),
-  files: z.array(RelPathSchema).min(1, { error: "must list at least one path or glob" }),
+  title: TaskTitleSchema,
+  body: TaskBodySchema, // what and why, not how-to essays
+  role: WorkerRoleSchema,
+  files: TaskFilesSchema, // paths or globs the task may change
   needs: z.array(TaskIdSchema).default([]),
-  size: SizeSchema,
-  acceptance: z
-    .array(z.string().min(5, { error: "must be at least 5 characters" }))
-    .min(1, { error: "must have at least one criterion" }),
-  shared: z.array(RelPathSchema).default([]),
+  size: SizeSchema, // L must be split unless justified (sizeReason)
+  acceptance: AcceptanceSchema, // each becomes a test or a check
+  shared: SharedFilesSchema.default([]), // files that need a lock
   /** HLD/LLD sections this task implements, when the user gave a design (ADR 0025). */
-  implements: z.array(z.string().min(1).max(200)).default([]),
+  implements: ImplementsSchema.default([]),
   /** Why an L task is not split (§2.4: "L must be split unless justified"). */
-  sizeReason: z.string().min(10, { error: "must explain in at least 10 characters" }).optional(),
+  sizeReason: SizeReasonSchema.optional(),
 });
 export type CreateTaskInput = z.infer<typeof createTask>;
 
-/** `update_task` (lead; ADR 0025): change or remove a task of the draft plan, with a reason. */
-export const updateTask = z.object({
-  taskId: TaskIdSchema,
-  reason: z.string().min(5, { error: "must say why in at least 5 characters" }),
-  remove: z.boolean().default(false),
-  title: z.string().min(5).max(80).optional(),
-  body: z.string().min(20).optional(),
-  role: z.enum(["frontend-dev", "backend-dev", "qa", "security-engineer", "reviewer"]).optional(),
-  files: z.array(RelPathSchema).min(1).optional(),
-  needs: z.array(TaskIdSchema).optional(),
-  size: SizeSchema.optional(),
-  acceptance: z.array(z.string().min(5)).min(1).optional(),
-  shared: z.array(RelPathSchema).optional(),
-  implements: z.array(z.string().min(1).max(200)).optional(),
-  sizeReason: z.string().min(10).optional(),
-});
+/** `update_task` fields that say which task and why, not what changes. */
+const UPDATE_META = new Set(["taskId", "reason", "remove"]);
+
+/**
+ * `update_task` (lead; ADR 0025): change fields of a draft task, or remove it, with a reason. A task
+ * moves to another milestone by removing it and creating it there (it gets a new id).
+ */
+export const updateTask = z
+  .object({
+    taskId: TaskIdSchema,
+    reason: ChangeReasonSchema,
+    remove: z.boolean().default(false),
+    title: TaskTitleSchema.optional(),
+    body: TaskBodySchema.optional(),
+    role: WorkerRoleSchema.optional(),
+    files: TaskFilesSchema.optional(),
+    needs: z.array(TaskIdSchema).optional(),
+    size: SizeSchema.optional(),
+    acceptance: AcceptanceSchema.optional(),
+    shared: SharedFilesSchema.optional(),
+    implements: ImplementsSchema.optional(),
+    sizeReason: SizeReasonSchema.optional(),
+  })
+  .refine(
+    (input) => {
+      const changed = Object.entries(input).some(
+        ([key, value]) => !UPDATE_META.has(key) && value !== undefined,
+      );
+      return input.remove !== changed;
+    },
+    { error: "must either remove the task or change at least one field, not both" },
+  );
 export type UpdateTaskInput = z.infer<typeof updateTask>;
 
 export const proposeTeam = z.object({

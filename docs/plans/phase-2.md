@@ -74,11 +74,11 @@ CLAUDE.md loop (PR → independent review → three CI jobs green → merge).
 - Role file schema (§1.10) and the role catalog type; skill frontmatter (`name`, `description`) and
   `skills-lock.json`; stack registry entry; `prices.json` (per-model rates, versioned); the full
   `project.json` (checks, mode, limits, §2.6) and `team.yaml`.
-- Planner tool inputs (§2.4): `createMilestone`, `createTask`, `updateTask`, `proposeTeam`,
-  `setPriority`, `submitGateReport` — exactly as §2.4, with plain error messages.
-- Events: reuse the §1.5 set (`prd.ingested`, `spec.approved`, `plan.created`, `team.*`, `gate.*`,
-  `milestone.completed`, `watchdog.stuck`, `emergency.stop`, `usage.recorded`, `budget.warning`,
-  `ratelimit.*`); add only what a later task proves missing, by ADR.
+- Planner tool inputs: §2.4 as written, plus `create_milestone` and `update_task` and two `create_task`
+  fields (`implements`, `sizeReason`) — ADR 0025; tools and events share their field schemas.
+- Events: the §1.5 set, plus the lead's draft plan (ADR 0025: `plan.milestone.drafted`,
+  `plan.milestone.removed`, `plan.task.drafted`, `plan.task.revised`, `plan.task.removed`); later
+  tasks add an event only with an ADR (e.g. `task.revised` for re-planning approved work, ADR 0025 §5).
 
 ### P2-02 Skills package
 
@@ -169,6 +169,7 @@ CLAUDE.md loop (PR → independent review → three CI jobs green → merge).
 
 ### P2-11 Gates
 
+- The gate pipeline (§2.5) is a pure `core` function over projections, unit-tested before wiring.
 - On green checks: dispatch the gates the task and project need; gate agents read the diff and handoff,
   `submit_gate_report`; any fail → back to the author with findings; rounds per gate (default 3) → lead →
   user (**escalation** action); all pass → **merge** action (approval 3, passkey-bound as today).
@@ -181,13 +182,13 @@ CLAUDE.md loop (PR → independent review → three CI jobs green → merge).
 
 ### P2-13 Watchdog, sleep, emergency stop
 
-- Watchdog (§2.5) pure: per role idle window → nudge → restart with resume prompt → escalate; also decides
+- Watchdog (§2.5) and the sleep/recovery decisions are pure `core` functions, unit-tested before wiring: per role idle window → nudge → restart with resume prompt → escalate; also decides
   about offline agents (Phase 1 left them to it). Sleep: a clock gap triggers the recovery pass.
 - Emergency stop: one call (API, CLI) stops every agent of a project or all projects; `emergency.stop`.
 
 ### P2-14 Rate limits, revert
 
-- `Notification`/`Stop` signals and the adapters' detectors → `paused` with the reset time → auto-resume
+- Pause/resume decisions are pure (`core`), unit-tested before wiring. `Notification`/`Stop` signals and the adapters' detectors → `paused` with the reset time → auto-resume
   (`ratelimit.*`); no task fails for it. Revert task: revert PR/MR via the provider, task back to todo.
 
 ### P2-15 Cost

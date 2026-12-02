@@ -19,6 +19,7 @@ export const milestonesProjection: Projection<MilestonesState> = {
             title: m.title,
             position: m.position,
             acceptance: m.acceptance,
+            ...(m.goal === undefined ? {} : { goal: m.goal }),
             status: "open",
           };
         }
