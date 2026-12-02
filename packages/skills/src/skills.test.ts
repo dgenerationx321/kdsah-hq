@@ -188,7 +188,14 @@ describe("expected HQ rejections (review of P2-02)", () => {
     for (const name of allCoreSkills()) {
       const body = loadCoreSkill(name).body;
       const section = body.slice(body.indexOf("## Expected HQ rejections"));
-      for (const line of section.split("\n").filter((l) => l.startsWith('- "'))) {
+      // A bullet may wrap: indented continuation lines belong to the bullet above.
+      const bullets = section.split("\n").reduce<string[]>((acc, l) => {
+        const last = acc.at(-1);
+        if (/^\s+\S/u.test(l) && last !== undefined) acc[acc.length - 1] = `${last} ${l.trim()}`;
+        else acc.push(l);
+        return acc;
+      }, []);
+      for (const line of bullets.filter((l) => l.startsWith('- "'))) {
         const arrow = line.indexOf("→");
         const end = line.lastIndexOf('"', arrow < 0 ? undefined : arrow);
         const quoted = line.slice(3, end);

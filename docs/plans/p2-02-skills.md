@@ -5,7 +5,7 @@ Goal: `packages/skills` ships the seven v1 role files and every core skill, vali
 deliver them to agents (P2-03) and score them in benchmarks (P2-16).
 Branch: `feat/p2-skills`
 Status: In progress (autonomous mode) — PR open
-Stopped at / next step: review fixes in; CI, then merge; then P2-03.
+Stopped at / next step: follow-ups in (wrapped rejection bullets checked); CI, then merge; then P2-03.
 
 ## Design
 
@@ -13,8 +13,10 @@ Stopped at / next step: review fixes in; CI, then merge; then P2-03.
   (type, tier, who writes, who blocks) and schema; Security is the §1.10 example verbatim; QA writes test
   paths only; devs' `write: ["**"]` is narrowed by the guard to the task's files.
 - `core/<name>/SKILL.md`: the 13 skills of §1.10.1 in the §2.7 shape (trigger description, hard rules,
-  procedure, template, expected HQ rejections); `lead-planning` keeps §2.7's text and adds the design
-  rules.
+  procedure, template, expected HQ rejections); `lead-planning` grew from §2.7's example (design rules,
+  the `[M2-T07]` PR title, the handoff as `write_handoff` input), and §2.7 is synced to it in this PR.
+- How the lead submits the spec and the milestone review is open (OQ-19, decided in P2-06): the lead
+  skills say "submit it to HQ" and will name the tool once P2-06 settles it.
 - The lead is a senior expert in whatever the project is (the user, 2026-12-03): `lead-prd-analysis`
   classifies the input (PRD only · PRD + HLD · full HLD + LLD), treats a given design as the source of
   truth and designs only when none is given; the role's mission and checklist say the same.
