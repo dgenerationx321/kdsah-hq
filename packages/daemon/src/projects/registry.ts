@@ -29,6 +29,11 @@ export type RegisterOutcome =
 export interface ProjectRegistry {
   list(): ProjectSummary[];
   get(id: string): ProjectSummary;
+  /**
+   * The project's committed `project.json` (§2.6: checks, mode, limits), read from its folder on each
+   * call so an edit takes effect; undefined when missing or invalid (callers use the defaults).
+   */
+  config(id: string): ProjectJson | undefined;
   runtime(id: string): ProjectRuntime;
   register(body: RegisterProjectBody): Promise<RegisterOutcome>;
   pause(id: string): ProjectSummary;
@@ -75,6 +80,8 @@ export const createProjectRegistry = (deps: {
   const { home, globalDb, clock, logger } = deps;
   const db = globalDb.db;
   const runtimes = new Map<string, ProjectRuntime>();
+  /** `project.json` per project as last read: its text and what it parsed to (undefined: none/invalid). */
+  const configs = new Map<string, { text: string | undefined; value: ProjectJson | undefined }>();
 
   const row = (id: string): ProjectRow | undefined =>
     db.select().from(projects).where(eq(projects.id, id)).get();
@@ -246,6 +253,31 @@ export const createProjectRegistry = (deps: {
         .all()
         .map(summary),
     get: (id) => summary(requireRow(id)),
+    config: (id) => {
+      // Read on every scheduler tick: parsed once per file content, and a broken file warns once
+      // (not on every tick) until it changes.
+      const path = join(requireRow(id).repoRoot, PROJECT_JSON_PATH);
+      let text: string | undefined;
+      try {
+        text = readFileSync(path, "utf8");
+      } catch {
+        text = undefined;
+      }
+      const hit = configs.get(id);
+      if (hit !== undefined && hit.text === text) return hit.value;
+      let value: ProjectJson | undefined;
+      try {
+        value = text === undefined ? undefined : parseProjectJson(text);
+      } catch (error) {
+        deps.logger.warn(
+          { err: error, projectId: id },
+          "project.json is not valid; using defaults until it is fixed",
+        );
+        value = undefined;
+      }
+      configs.set(id, { text, value });
+      return value;
+    },
     runtime,
 
     register(body) {

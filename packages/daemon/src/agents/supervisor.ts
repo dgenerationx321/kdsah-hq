@@ -22,6 +22,7 @@ import type { ProjectRegistry } from "../projects/registry.js";
 import type { ProjectRuntime } from "../projects/runtime.js";
 import type { TerminalMirrors } from "../terminals/mirrors.js";
 import { provisionWorkspace } from "../workspace/plain.js";
+import { defaultMachineMax, scheduleProject } from "./scheduling.js";
 import { validateSessionEnv } from "./session-env.js";
 import { mintAgentToken } from "./tokens.js";
 
@@ -55,6 +56,10 @@ export interface AgentWiring {
   pollMs?: number;
   /** Stops the wiring's own background work (timers); called when the supervisor stops. */
   close?(): void | Promise<void>;
+  /** How many agents this machine runs at once (default: the §1.17 suggestion from CPUs and RAM). */
+  machineMax?: number;
+  /** How often the scheduler ticks (default 5 s, §2.5); local, so independent of the PR poll. */
+  scheduleMs?: number;
 }
 
 export interface AgentSupervisor {
@@ -123,6 +128,23 @@ export const createAgentSupervisor = (deps: {
   const runtimes = new Map<string, AgentRuntime>();
   const queues = new Map<string, Promise<unknown>>();
   let poller: NodeJS.Timeout | undefined;
+  let scheduler: NodeJS.Timeout | undefined;
+  /**
+   * Timer jobs already waiting in a project's queue, by kind ("poll", "tick"): a timer never queues a
+   * second one of the same kind, so a slow git host cannot grow the queue or bury the scheduler behind
+   * a run of reconciles.
+   */
+  const timerJobs = new Set<string>();
+  const onceQueued = (
+    projectId: string,
+    kind: "poll" | "tick",
+    job: () => Promise<void>,
+  ): Promise<void> | undefined => {
+    const id = `${kind}:${projectId}`;
+    if (timerJobs.has(id)) return undefined;
+    timerJobs.add(id);
+    return queued(projectId, job).finally(() => timerJobs.delete(id));
+  };
   let stopping = false;
   /**
    * Projects whose recovery failed, with the attempt count and when the next retry is due. Retries back
@@ -293,6 +315,57 @@ export const createAgentSupervisor = (deps: {
       throw error;
     }
     logger.info({ projectId, agentId }, "agent session started");
+  };
+
+  const machineMax = wiring.machineMax ?? defaultMachineMax();
+
+  /**
+   * The scheduler (§2.5, ADR 0027): ready tasks to free agents, recorded with a message to each; an agent
+   * whose session runs gets the wake nudge, one without a session is started with its task.
+   */
+  const assignNow = async (projectId: string): Promise<void> => {
+    // Without a passkey no agent may start (ADR 0011): assigning now would only strand the task.
+    if (deps.canStartAgents?.() === false) return;
+    const { assignments, events } = scheduleProject(projectId, {
+      registry,
+      machineMax,
+      projects: wiredProjects,
+    });
+    if (events.length === 0) return;
+    append(registry.runtime(projectId), events);
+    const runtime = runtimeFor(projectId);
+    for (const a of assignments) {
+      try {
+        if (await runtime.sessionHost.isAlive(a.agentId)) {
+          runtime.sessionHost.write(a.agentId, WAKE_NUDGE);
+        } else {
+          await startAgentNow(
+            projectId,
+            a.agentId,
+            `You have been assigned task ${a.taskId}. Call get_my_task to start; your branch is ${a.branch}.`,
+          );
+        }
+      } catch (error) {
+        logger.warn(
+          { err: error, projectId, agentId: a.agentId },
+          "could not start assigned agent; the task goes back to the queue",
+        );
+        // Give the task back (branch kept, as recovery does) so it neither holds a slot and its paths
+        // nor waits for an agent that did not start; the next tick may pick another agent.
+        const project = registry.runtime(projectId);
+        if (project.engine.state("tasks")[a.taskId]?.status === "assigned") {
+          append(project, [
+            {
+              type: "task.status",
+              taskId: a.taskId,
+              from: "assigned",
+              to: "todo",
+              reason: "its agent could not start",
+            },
+          ]);
+        }
+      }
+    }
   };
 
   const reconcileNow = async (projectId: string): Promise<void> => {
@@ -508,13 +581,16 @@ export const createAgentSupervisor = (deps: {
       poller ??= setInterval(() => {
         for (const projectId of wiredProjects()) {
           const recovering = pendingRecovery.has(projectId);
-          void queued(projectId, async () => {
+          void onceQueued(projectId, "poll", async () => {
             const pending = pendingRecovery.get(projectId);
-            if (pending === undefined) return reconcileNow(projectId);
+            if (pending === undefined) {
+              await reconcileNow(projectId);
+              return;
+            }
             if (Date.now() < pending.nextAt) return; // backing off
             await runRecovery(projectId);
             logger.info({ projectId }, "recovery completed on retry");
-          }).catch((error: unknown) => {
+          })?.catch((error: unknown) => {
             if (!stopping) {
               const what = recovering ? "recovery" : "PR reconcile";
               logger.warn({ err: error, projectId }, `${what} failed; will retry`);
@@ -523,6 +599,21 @@ export const createAgentSupervisor = (deps: {
         }
       }, pollMs);
       poller.unref();
+      // The scheduler is local: it ticks on its own (§2.5 "every 5 s"), so a failing git host never stops
+      // assignment and a slow one delays it by at most the reconcile already queued. Projects still
+      // recovering wait for their recovery.
+      scheduler ??= setInterval(() => {
+        for (const projectId of wiredProjects()) {
+          if (pendingRecovery.has(projectId)) continue;
+          void onceQueued(projectId, "tick", () => assignNow(projectId))?.catch(
+            (error: unknown) => {
+              if (!stopping)
+                logger.warn({ err: error, projectId }, "scheduling failed; will retry");
+            },
+          );
+        }
+      }, wiring.scheduleMs ?? 5_000);
+      scheduler.unref();
     },
     async stopAll() {
       const results = await Promise.allSettled(
@@ -566,6 +657,8 @@ export const createAgentSupervisor = (deps: {
       stopping = true;
       if (poller !== undefined) clearInterval(poller);
       poller = undefined;
+      if (scheduler !== undefined) clearInterval(scheduler);
+      scheduler = undefined;
       await Promise.allSettled([...queues.values()]);
       await Promise.resolve(wiring.close?.()).catch((error: unknown) => {
         logger.warn({ err: error }, "agent wiring did not close cleanly");
