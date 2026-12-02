@@ -4,8 +4,8 @@ Spec: full-project.md §1.5, §1.9, §1.10, §1.10.1, §1.14, §2.4, §2.6; ADR 
 Goal: every schema Phase 2 builds on — the lead's draft plan, planner tool inputs, skills, lock file,
 stack registry, prices and Autopilot limits — validated at the boundary, with tests.
 Branch: `feat/p2-contracts`
-Status: In progress (autonomous mode)
-Stopped at / next step: PR, independent review, CI; then P2-02.
+Status: Done (merged in PR #40)
+Stopped at / next step: merged; next P2-02 (skills package).
 
 ## Design (ADR 0025)
 

@@ -33,15 +33,16 @@ budgets are pure functions in `core` with unit tests before any wiring.
 
 ## 2. What changes from Phase 1
 
-| Phase 1                                      | Phase 2                                                                                                |
-| -------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| Agents and tasks seeded by tests / gate tool | PRD → lead → spec → plan → team proposal → approval → hiring → scheduler                               |
-| Planner tools: ACL rows only                 | `create_milestone`, `create_task`, `update_task`, `propose_team`, `set_priority`, `submit_gate_report` |
-| Pass-through gate runner                     | HQ checks runner (lint, typecheck, test, build) + QA / Security / Reviewer gates                       |
-| Locks derived for the guard (ADR 0023)       | Scheduler takes and releases the same locks; never runs two holders at once                            |
-| Recovery on daemon start                     | + sleep detection, rate-limit pause/resume, watchdog, emergency stop, revert                           |
-| Usage parsers exist                          | `Stop` → `usage.recorded`, `prices.json`, budgets (80 % warning, 100 % pause)                          |
-| Role file = generated text                   | Seven role files + core skills in `packages/skills`, skill layers, lock file                           |
+| Phase 1                                                   | Phase 2                                                                                                                                                   |
+| --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Agents and tasks seeded by tests / gate tool              | PRD → lead → spec → plan → team proposal → approval → hiring → scheduler                                                                                  |
+| Planner tools: ACL rows only                              | `create_milestone`, `create_task`, `update_task`, `propose_team`, `set_priority`, `submit_gate_report`                                                    |
+| Pass-through gate runner                                  | HQ checks runner (lint, typecheck, test, build) + QA / Security / Reviewer gates                                                                          |
+| Locks derived for the guard (ADR 0023)                    | Scheduler takes and releases the same locks; never runs two holders at once                                                                               |
+| Recovery on daemon start                                  | + sleep detection, rate-limit pause/resume, watchdog, emergency stop, revert                                                                              |
+| Usage parsers exist                                       | `Stop` → `usage.recorded`, `prices.json`, budgets (80 % warning, 100 % pause)                                                                             |
+| Role file = generated text                                | Seven role files + core skills in `packages/skills`, skill layers, lock file                                                                              |
+| Handoffs, typed messages, wake nudge (§1.21 Phase 2 item) | Built in Phase 1 (P1-02, P1-03: `write_handoff`, `send_message`, inbox, Stop-hook delivery, the nudge); Phase 2 attaches the handoff to the gates (P2-11) |
 
 ## 3. Task list (one PR each, in order)
 
@@ -74,7 +75,7 @@ CLAUDE.md loop (PR → independent review → three CI jobs green → merge).
 - Role file schema (§1.10) and the role catalog type; skill frontmatter (`name`, `description`) and
   `skills-lock.json`; stack registry entry; `prices.json` (per-model rates, versioned); the full
   `project.json` (checks, mode, limits, §2.6) and `team.yaml`.
-- Planner tool inputs: §2.4 as written, plus `create_milestone` and `update_task` and two `create_task`
+- Planner tool inputs: §2.4 (with ADR 0025's per-call upper limits), plus `create_milestone` and `update_task` and two `create_task`
   fields (`implements`, `sizeReason`) — ADR 0025; tools and events share their field schemas.
 - Events: the §1.5 set, plus the lead's draft plan (ADR 0025: `plan.milestone.drafted`,
   `plan.milestone.removed`, `plan.task.drafted`, `plan.task.revised`, `plan.task.removed`); later

@@ -33,7 +33,9 @@ document with HLD and LLD — and that the lead is a senior expert in whatever t
    `task.created` carries `implements` and `sizeReason`, and `plan.created` each milestone's `goal`
    (optional, so older events stay valid). The tools and the events share one set of field schemas
    (`plan-fields.ts`), so an input the tool accepts is never refused later by its event, and every
-   refusal is a plain sentence.
+   refusal is a plain sentence. They also add upper limits §2.4 leaves open, so no single call can flood
+   the log: a task body of at most 8000 characters (link the spec instead), at most 200 `files` and 100
+   `shared` paths (use globs), at most 50 acceptance criteria of at most 500 characters each.
 3. **Input depth** (§1.9): the lead classifies its input (PRD only · PRD + HLD · full HLD + LLD). With a
    design, the design is the source of truth — the lead does not re-design it, maps it to milestones,
    asks only about real gaps or contradictions, and its tasks name the sections they implement. With a
