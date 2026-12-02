@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -68,6 +68,19 @@ describe("one check command", () => {
     expect(long.exitCode).toBe(3);
     expect(long.output.length).toBeLessThanOrEqual(100);
     expect(long.output).toContain("last words");
+  });
+
+  it("never waits for a process it left running in the background", async () => {
+    const started = Date.now();
+    const result = await runCommand(
+      node(
+        "require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { stdio: 'inherit', detached: true, cwd: require('os').tmpdir() }).unref(); console.log('parent done')",
+      ),
+      { cwd: temp(), timeoutMs: 60_000, maxOutput: 1024 },
+    );
+    expect(result.exitCode).toBe(0);
+    expect(result.output).toContain("parent done");
+    expect(Date.now() - started).toBeLessThan(15_000);
   });
 
   it("is stopped with everything it started when it runs too long", async () => {
@@ -209,10 +222,50 @@ describe("a checks run (§2.5)", () => {
     expect(none.report.findings[0]?.message).toMatch(/No checks are configured/u);
   });
 
-  it("fails plainly when the PR cannot be checked out", async () => {
+  it("reports HQ's own trouble as an error, never as a red PR", async () => {
     const { workspace } = await authorWith({ "a.txt": "one" });
     const result = await runner(workspace, { test: node("0") }).runChecks(pr("e".repeat(40)));
-    expect(result.ok).toBe(false);
-    expect(result.report.findings[0]?.message).toMatch(/could not check out PR #7/u);
+    expect(result.error).toMatch(/does not have the PR head/u);
+    expect(result.report.findings).toEqual([]);
+    const orphan = await createChecksRunner({
+      cloneDir: join(temp(), "checks"),
+      authorOf: () => undefined,
+      config: () => ({ checks: {} }),
+    }).runChecks(pr("e".repeat(40)));
+    expect(orphan.error).toMatch(/no author agent/u);
+  });
+
+  it("stops a run when asked (a newer push, HQ stopping)", async () => {
+    const { workspace, sha } = await authorWith({ "a.txt": "one" });
+    const checks = runner(workspace, { test: node("setInterval(() => {}, 1000)") });
+    const controller = new AbortController();
+    const started = Date.now();
+    const run = checks.runChecks(pr(sha), controller.signal);
+    setTimeout(() => {
+      controller.abort();
+    }, 1_500);
+    const result = await run;
+    expect(result.error).toMatch(/stopped before it finished/u);
+    expect(Date.now() - started).toBeLessThan(20_000);
+    const closing = checks.runChecks(pr(sha));
+    setTimeout(() => checks.close?.(), 1_500);
+    expect((await closing).error).toMatch(/stopped before it finished/u);
+  });
+
+  it("never trusts dependencies a failed run or a PR without a lockfile left behind", async () => {
+    const { workspace, sha } = await authorWith({ "a.txt": "one" });
+    const cloneDir = join(temp(), "checks");
+    const checks = createChecksRunner({
+      cloneDir,
+      authorOf: () => ({ workspace, sandboxMode: "lite" }),
+      config: () => ({ checks: { lint: node("process.exit(1)") } }),
+    });
+    await checks.runChecks(pr(sha));
+    writeFileSync(join(cloneDir, "node_modules-marker"), "x");
+    mkdirSync(join(cloneDir, "node_modules"), { recursive: true });
+    writeFileSync(join(cloneDir, "node_modules", "tampered.js"), "x");
+    await checks.runChecks(pr(sha));
+    expect(existsSync(join(cloneDir, "node_modules", "tampered.js"))).toBe(false);
+    expect(existsSync(join(cloneDir, "node_modules-marker"))).toBe(false);
   });
 });

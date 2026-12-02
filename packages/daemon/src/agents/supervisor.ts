@@ -141,6 +141,10 @@ export const createAgentSupervisor = (deps: {
   const timerJobs = new Set<string>();
   /** Checks runs in flight, by project, task and PR head (ADR 0029). */
   const checking = new Set<string>();
+  /** The live checks run per project and task (a newer head aborts it). */
+  const checksRuns = new Map<string, AbortController>();
+  /** HQ-side checks failures per task head: attempts and when to try again. */
+  const checksRetry = new Map<string, { attempts: number; nextAt: number }>();
   const onceQueued = (
     projectId: string,
     kind: "poll" | "tick",
@@ -426,11 +430,34 @@ export const createAgentSupervisor = (deps: {
   const startChecks = (projectId: string, taskId: string, pr: PullRequest): void => {
     const key = `${projectId}:${taskId}@${pr.headSha}`;
     if (checking.has(key)) return;
+    const retry = checksRetry.get(key);
+    if (retry !== undefined && Date.now() < retry.nextAt) return; // HQ's own failure: backing off
+    // A newer head replaces the run for the task's older one (its result would be dropped anyway).
+    const taskKey = `${projectId}:${taskId}`;
+    checksRuns.get(taskKey)?.abort();
+    const controller = new AbortController();
+    checksRuns.set(taskKey, controller);
     checking.add(key);
-    runtimeFor(projectId)
-      .gateRunner.runChecks(pr)
-      .then((result) =>
-        queued(projectId, () => {
+    Promise.resolve()
+      .then(() => runtimeFor(projectId).gateRunner.runChecks(pr, controller.signal))
+      .then((result) => {
+        if (result.error !== undefined) {
+          // HQ could not run them: not the PR's fault — nothing is recorded, retried with back-off.
+          const attempts = (retry?.attempts ?? 0) + 1;
+          checksRetry.set(key, {
+            attempts,
+            nextAt: Date.now() + Math.min(pollMs * 2 ** attempts, 10 * 60_000),
+          });
+          if (!stopping && !controller.signal.aborted) {
+            logger.warn(
+              { projectId, taskId, prNumber: pr.number, attempts, reason: result.error },
+              "HQ could not run the checks; will retry",
+            );
+          }
+          return undefined;
+        }
+        checksRetry.delete(key);
+        return queued(projectId, () => {
           const project = registry.runtime(projectId);
           const task = project.engine.state("tasks")[taskId];
           const head = project.engine.state("pullRequests")[String(pr.number)]?.headSha;
@@ -440,13 +467,16 @@ export const createAgentSupervisor = (deps: {
           append(project, eventsForChecks(task, pr.number, result, opaqueIds));
           advanceGates(projectId, taskId);
           return Promise.resolve();
-        }),
-      )
+        });
+      })
       .catch((error: unknown) => {
         if (!stopping)
           logger.warn({ err: error, projectId, taskId }, "checks could not run; will retry");
       })
-      .finally(() => checking.delete(key));
+      .finally(() => {
+        checking.delete(key);
+        if (checksRuns.get(taskKey) === controller) checksRuns.delete(taskKey);
+      });
   };
 
   const recoverNow = async (projectId: string): Promise<void> => {
@@ -573,6 +603,9 @@ export const createAgentSupervisor = (deps: {
   const stopProjectNow = async (projectId: string): Promise<void> => {
     const project = registry.runtime(projectId);
     const runtime = runtimeFor(projectId);
+    for (const [taskKey, controller] of checksRuns) {
+      if (taskKey.startsWith(`${projectId}:`)) controller.abort();
+    }
     const failed: string[] = [];
     for (const agent of Object.values(project.engine.state("agents"))) {
       // Revoked first, so the agent cannot act while its session is being ended.
@@ -694,6 +727,9 @@ export const createAgentSupervisor = (deps: {
     },
     async stop() {
       stopping = true;
+      // Running checks end with HQ: none may outlive it and race the next run in the same clone.
+      for (const controller of checksRuns.values()) controller.abort();
+      for (const runtime of runtimes.values()) runtime.gateRunner.close?.();
       if (poller !== undefined) clearInterval(poller);
       poller = undefined;
       if (scheduler !== undefined) clearInterval(scheduler);

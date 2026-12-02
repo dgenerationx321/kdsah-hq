@@ -285,6 +285,7 @@ describe("review of PR #13", () => {
     expect(body.length).toBeLessThanOrEqual(4000);
     expect(body).toMatch(/^HQ's checks failed on your PR #1 \(task M1-T01\)/u);
     expect(body).toContain("src/a.ts:3 the real error");
+    expect(body).toContain("lint failed"); // which check failed survives the shortening
     w.apply(events);
     const green = eventsForChecks(
       task,

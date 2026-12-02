@@ -97,6 +97,7 @@ const wiringFor = (
   port: number,
   wrapHost: (host: Host) => Host = (host) => host,
   checks?: Record<string, string>,
+  noAuthor = false,
 ): AgentWiring => ({
   pollMs: 150,
   scheduleMs: 150,
@@ -120,10 +121,10 @@ const wiringFor = (
         ? passThroughGateRunner
         : createChecksRunner({
             cloneDir: join(home.projectDir(projectId), "checks"),
-            authorOf: () => ({
-              workspace: join(home.agentsDir(projectId), "meera"),
-              sandboxMode: "lite",
-            }),
+            authorOf: () =>
+              noAuthor
+                ? undefined
+                : { workspace: join(home.agentsDir(projectId), "meera"), sandboxMode: "lite" },
             config: () => ({ checks }),
           }),
   }),
@@ -136,6 +137,7 @@ const setup = async (
     scheduled?: boolean;
     paused?: boolean;
     checks?: Record<string, string>;
+    noAuthor?: boolean;
   } = {},
 ) => {
   const home = h.home();
@@ -143,7 +145,7 @@ const setup = async (
   const base = join(home.root, "..", `flow-${String(Date.now())}`);
   const bare = await createBareRemote({ dir: base });
   const repo = await cloneRemote(bare, join(base, "repo"));
-  const wiring = wiringFor(home, bare, port, options.wrapHost, options.checks);
+  const wiring = wiringFor(home, bare, port, options.wrapHost, options.checks, options.noAuthor);
   const daemon = await h.daemon(home, { port, agents: wiring });
   const { project } = (await (
     await h.api(daemon, "/api/projects", { body: { path: repo } })
@@ -257,6 +259,17 @@ describe("task flow: agent PR → checks → merge item → user decision", () =
     );
     expect(told?.body).toContain("src/hello.txt: not allowed");
     expect(openMergeItem(s.daemon, s.projectId)).toBeUndefined();
+  });
+
+  it("HQ's own trouble running the checks is no verdict on the PR (ADR 0029)", async () => {
+    const s = await setup({ checks: { lint: "node -e 0" }, noAuthor: true });
+    await s.daemon.supervisor?.startAgent(s.projectId, "meera");
+    await until(() => task(s.daemon, s.projectId)?.status === "checks", "the PR to reach checks");
+    await new Promise((r) => setTimeout(r, 1_500));
+    const types = [...s.runtime.store.since(0)].map((e) => e.type);
+    expect(types).not.toContain("gate.failed");
+    expect(types).not.toContain("gate.passed");
+    expect(task(s.daemon, s.projectId)?.status).toBe("checks");
   });
 
   it("deny sends the task back to its author (ADR 0003)", async () => {

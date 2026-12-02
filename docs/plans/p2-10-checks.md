@@ -24,3 +24,15 @@ Stopped at / next step: PR, independent review, CI.
 - Clone: checks out exactly the PR head; refuses a head the author's workspace does not have.
 - Runner: first failure stops; sbx author not run; findings and the author's message.
 - Flow: a red run sends the task back with the output; a stale head result is dropped; green continues.
+
+## Review fixes (independent review of PR #45)
+
+- A background process left by a check no longer holds the run: HQ stops waiting 2 s after the
+  command exits; idempotent finish; abort support.
+- Runs are aborted by a newer push for the same task and by stopping the project or HQ.
+- A fresh `.git` per run (no hooks or config from earlier runs); dependencies kept only after a passed
+  run with the same lockfile.
+- HQ's own failures are errors, not red PRs: nothing recorded, retried with back-off.
+- The author's message keeps which check failed when shortened; env allowlist wording and Windows
+  build variables.
+- Tests: background process, abort and close, error vs red, dependency reset, flow without an author.

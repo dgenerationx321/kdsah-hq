@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { runGit } from "@kdsah-hq/adapters-git";
 import { HqError } from "@kdsah-hq/shared";
@@ -8,7 +8,8 @@ const SHA = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/u;
 /**
  * Puts the project's checks clone at exactly the PR's head commit (ADR 0029 §1). The commit is fetched by
  * id from the author agent's workspace — a local path, so no credentials or network — and checked out
- * detached; anything a previous run left is removed (dependency folders are kept as a cache).
+ * detached into a freshly created `.git`; anything a previous run left is removed (dependency folders
+ * are kept as a cache, see the runner).
  */
 export const prepareChecksClone = async (input: {
   dir: string;
@@ -29,10 +30,10 @@ export const prepareChecksClone = async (input: {
       },
     );
   }
-  if (!existsSync(join(dir, ".git"))) {
-    mkdirSync(dir, { recursive: true, mode: 0o700 });
-    await runGit(["init", "--quiet", dir], { cwd: dir });
-  }
+  // A fresh .git every run: hooks or config a previous run's code may have written there never run.
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  rmSync(join(dir, ".git"), { recursive: true, force: true });
+  await runGit(["init", "--quiet", dir], { cwd: dir });
   try {
     await runGit(["fetch", "--quiet", "--no-tags", source, headSha], {
       cwd: dir,
@@ -57,4 +58,9 @@ export const prepareChecksClone = async (input: {
     },
   );
   await runGit(["clean", "-ffdxq", "-e", "node_modules"], { cwd: dir });
+};
+
+/** Removes every untracked file, dependency folders included (the cache cannot be trusted). */
+export const cleanAll = async (dir: string): Promise<void> => {
+  await runGit(["clean", "-ffdxq"], { cwd: dir });
 };

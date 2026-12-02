@@ -52,8 +52,14 @@ export const checksFailedMessage = (
 ): string => {
   const head = `HQ's checks failed on your PR #${String(prNumber)} (task ${task.id}). Fix it and push again:\n\n`;
   const detail = result.report.findings.map((f) => f.message).join("\n\n");
-  const room = 4000 - head.length;
-  return head + (detail.length <= room ? detail : `…${detail.slice(detail.length - room + 1)}`);
+  if (head.length + detail.length <= 4000) return head + detail;
+  // Too long: keep the first line (which check failed) and as much of the output's end as fits.
+  const newline = detail.indexOf("\n");
+  const first = (newline === -1 ? detail : detail.slice(0, newline)).slice(0, 500);
+  const rest = newline === -1 ? "" : detail.slice(newline);
+  const room = 4000 - head.length - first.length - 2;
+  const end = Array.from(rest).slice(-Math.max(room, 0)).join(""); // never splits a character
+  return `${head}${first}\n…${end}`.slice(0, 4000);
 };
 
 /** Whether the task's PR already has an open merge item in the Inbox. */
