@@ -19,8 +19,8 @@ The automated half runs in CI on every PR. The real-account half uses your accou
     allows both, its expiry blocks both again.
   - P1-I4 default branch — a push to it and a force push are refused by the clone's pre-push hook and
     by the guard; provider protection is covered by the GitHub/GitLab contract tests.
-- [ ] CI green on the three PR jobs (Ubuntu, Windows, bare Linux) — or, while GitHub Actions is billing
-      blocked, the full local suite on Windows plus a Linux run (WSL or a VM).
+- [ ] CI green on the three PR jobs (Ubuntu, Windows, bare Linux). The repository is public, so the
+      runners cost nothing, and `master` requires all three before a merge.
 - [ ] The manual **macos** workflow (Actions → macos → Run workflow) green on `master` (ADR 0013).
 
 ## 2. Before the real run (with you)
