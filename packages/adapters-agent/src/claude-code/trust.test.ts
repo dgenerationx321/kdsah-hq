@@ -1,4 +1,13 @@
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  lstatSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -49,6 +58,28 @@ describe("Claude Code folder trust (OQ-14)", () => {
     setClaudeFolderTrust(path, "/w/ravi", false, "linux");
     expect(read(path)).toEqual({ projects: {} });
     setClaudeFolderTrust(path, "/w/ravi", false, "linux"); // already gone: fine
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "keeps a symlinked config a symlink and writes the real file; leaves no temp file",
+    () => {
+      const real = configFile(JSON.stringify({ projects: {} }));
+      const linkDir = mkdtempSync(join(tmpdir(), "kdsah-claude-link-"));
+      dirs.push(linkDir);
+      const link = join(linkDir, ".claude.json");
+      symlinkSync(real, link);
+      setClaudeFolderTrust(link, "/w/ravi", true, "linux");
+      expect(lstatSync(link).isSymbolicLink()).toBe(true);
+      expect(read(real)).toEqual({ projects: { "/w/ravi": { hasTrustDialogAccepted: true } } });
+      expect(readdirSync(linkDir)).toEqual([".claude.json"]);
+    },
+  );
+
+  it("never leaves its temp file next to the user's config", () => {
+    const path = configFile(JSON.stringify({ projects: {} }));
+    setClaudeFolderTrust(path, "/w/ravi", true, "linux");
+    setClaudeFolderTrust(path, "/w/ravi", false, "linux");
+    expect(readdirSync(join(path, ".."))).toEqual([".claude.json"]);
   });
 
   it("never overwrites a file it cannot read", () => {

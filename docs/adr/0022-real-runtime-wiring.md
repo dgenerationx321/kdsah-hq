@@ -4,12 +4,11 @@ Date: 2026-12-02 · Status: Accepted · Phase plan: docs/plans/phase-1.md (P1-15
 
 ## Context
 
-Until P1-15 only the fake wiring existed (`testing/main-fake.ts`). §1.6 lets each agent of a project
-use its own CLI (Claude Code or Codex) and sandbox mode (sbx or Lite), and §1.11 ties the git provider
-to the project's remote and a connected account. The supervisor's runtime held one adapter and one
-sandbox per project, the daemon had no way to build a wiring from its own services (accounts, network,
-secrets, its bound port), and sbx sandboxes had nothing that applied grant changes or read their
-blocked-request log.
+Until P1-15 only the fake wiring existed (`testing/main-fake.ts`). §1.6 lets each agent of a project use
+its own CLI (Claude Code or Codex) and sandbox mode (sbx or Lite), and §1.11 ties the git provider to the
+project's remote and a connected account. The supervisor's runtime held one adapter and one sandbox per
+project, the daemon had no way to build a wiring from its own services (accounts, network, secrets, its
+bound port), and sbx sandboxes had nothing that applied grant changes or read their blocked-request log.
 
 ## Decision
 
@@ -22,9 +21,9 @@ blocked-request log.
    the bound port). `main.ts` passes `createRealWiring`; the fake wiring stays test-only.
 3. **Remotes**: agents clone and push over https with HQ's credential helper (ADR 0018), so a project's
    remote is used in its https form: an https remote as it is, an SSH remote on GitHub or GitLab
-   (`git@host:path`, `ssh://…`) as `https://host/path` — for the providers, the agents' clone URL and
-   the credential helper's same-repository check alike. Plain http and local paths are not run by this
-   daemon (logged once). An SSH remote of a GitLab under a path prefix needs its https remote instead.
+   (`git@host:path`, `ssh://…`) as `https://host/path` — for the providers, the agents' clone URL and the
+   credential helper's same-repository check alike. Plain http and local paths are not run by this daemon
+   (logged once). An SSH remote of a GitLab under a path prefix needs its https remote instead.
 4. **Providers** (`git/providers.ts`): the account is resolved on every provider call among accounts of
    the project's provider (the project's own first, then the newest for the host — the same choice as the
    credential helper, shared in `accounts/select.ts`), so a token connected after the project is picked
@@ -37,22 +36,23 @@ blocked-request log.
    allowlist (`applyNetwork` is a diff) and new blocked requests are read; up to four agents at a time,
    so one hung sbx call does not hold up the rest. Per agent, sync, create, stop and destroy run one
    after another, so a pass never lands on a sandbox stopped or removed meanwhile. Sessions that outlived
-   the daemon rejoin through `reattach` — unless HQ now listens on another port than the one recorded
-   at create (`.git/kdsah-hq/sbx-hq-port`), when the agent restarts with a config that reaches HQ.
+   the daemon rejoin through `reattach` — unless HQ now listens on another port than the one recorded at
+   create (`.git/kdsah-hq/sbx-hq-port`), when the agent restarts with a config that reaches HQ.
 7. **Claude Code folder trust (OQ-14, decided by the user 2026-12-02)**: when HQ writes a local Claude
    Code agent's config it marks that workspace trusted in Claude Code's own config
    (`$CLAUDE_CONFIG_DIR/.claude.json` or `~/.claude.json`, `projects[<path>].hasTrustDialogAccepted`;
    forward slashes on Windows), and `AgentAdapter.removeConfig` removes the entry when the agent is
-   removed. Only that folder's entry changes; the write is atomic (temp file and rename, the file's mode
-   kept) and retried if Claude Code rewrote the file meanwhile; a file HQ cannot read is never
-   overwritten (plain error, answer the prompt once in the agent's terminal). Not in sbx: Claude Code runs
-   in the VM with its own config.
+   removed. Only that folder's entry changes; the change goes to a temp file next to the real file (a
+   symlinked config stays a link; the file's mode is kept) and replaces it only if the file still reads
+   exactly as HQ read it, else HQ reads it again (a busy file on Windows too); the temp file never stays
+   behind; a file HQ cannot read is never overwritten (plain error, answer the prompt once in the agent's
+   terminal). Not in sbx: Claude Code runs in the VM with its own config.
 8. PR polling defaults to 10 s for real providers (the rate budget is shared by every project of an
    account; ETag answers cost nothing).
 9. **Setup checks** (§1.17): tmux must be 3.2 or newer (`outdated` otherwise); `gh`/`glab` are optional
-   (HQ uses the APIs itself, ADR 0020/0021); a keychain check asks the OS keychain for an entry that never
-   exists (no prompt) and passes on HQ's plain reason and fix. `KDSAH_HQ_KEYCHAIN_CHECK=skip` skips it —
-   for sbx-only machines and for test runs, which never touch the real keychain.
+   (HQ uses the APIs itself, ADR 0020/0021); a keychain check asks the OS keychain for an entry that
+   never exists (no prompt) and passes on HQ's plain reason and fix. `KDSAH_HQ_KEYCHAIN_CHECK=skip` skips
+   it — for sbx-only machines and for test runs, which never touch the real keychain.
 
 ## Consequences
 
@@ -65,5 +65,5 @@ blocked-request log.
 
 ## Spec sections changed
 
-§1.17 (prerequisites: tmux 3.2+, keychain, `gh`/`glab` optional), §1.6 (Claude Code folder trust,
-OQ-14), §2.2 (`AgentAdapter.removeConfig?`).
+§1.17 (prerequisites: tmux 3.2+, keychain, `gh`/`glab` optional), §1.6 (Claude Code folder trust, OQ-14),
+§2.2 (`AgentAdapter.removeConfig?`).

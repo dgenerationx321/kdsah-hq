@@ -6,9 +6,8 @@ checks, `kdsah-hq doctor`); ADR 0012, 0018, 0019, 0020, 0021, 0022.
 Goal: `main.ts` runs real agents — Claude Code or Codex, in Lite or sbx — against the project's real
 GitHub or GitLab repository; `doctor` shows every prerequisite.
 Branch: `feat/p1-runtime-wiring`
-Status: In progress (autonomous mode)
-Stopped at / next step: PR #33; review fixes and OQ-14 (decided: HQ marks the folder trusted) in;
-re-review, then merge; then P1-16.
+Status: Done (merged in PR #33)
+Stopped at / next step: merged; next P1-16 gate scenarios and runbook.
 
 ## Design (ADR 0022)
 
