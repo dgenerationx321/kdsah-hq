@@ -86,6 +86,35 @@ describe("gate-run tool (test-only)", () => {
       agents: [{ id: "ravi", cli: "codex", sandboxMode: "lite" }],
       tasks: [{ id: "M1-T01", assignee: "ravi" }],
     });
+    // An agent left offline by a failed start comes back as a restart cut short.
+    const revive = ["revive", "--project", project.id, "--agent", "ravi"];
+    expect((await run(home.root, revive)).err).toMatch(/provisioning, not offline/u);
+    const offline = openProjectRuntime({
+      home,
+      projectId: project.id,
+      clock: { now: () => new Date() },
+      logger: {
+        debug: () => undefined,
+        info: () => undefined,
+        warn: () => undefined,
+        error: () => undefined,
+        child: function () {
+          return this;
+        },
+      },
+    });
+    offline.store.append(
+      { type: "agent.state", agentId: "ravi" as never, status: "offline" },
+      { actor: "hq" },
+    );
+    offline.close();
+    const revived = await run(home.root, revive);
+    expect(revived.out).toMatch(/ravi will be started/u);
+    expect(
+      JSON.parse((await run(home.root, ["evidence", "--project", project.id])).out),
+    ).toMatchObject({
+      agents: [{ id: "ravi", status: "provisioning" }],
+    });
     expect((await run(home.root, ["seed", "--project", "nope-000000"])).err).toMatch(
       /registered project/u,
     );
