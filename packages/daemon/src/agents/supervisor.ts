@@ -422,9 +422,9 @@ export const createAgentSupervisor = (deps: {
           { fix: "Confirm the merge again; your passkey covers only the head you saw." },
         );
       }
-      const live = (await runtime.provider.listPullRequests()).find(
-        (p) => p.number === action.prNumber,
-      );
+      // The user is waiting on this merge: every provider call counts as theirs (ADR 0020).
+      const provider = runtime.provider.forUserAction?.() ?? runtime.provider;
+      const live = (await provider.listPullRequests()).find((p) => p.number === action.prNumber);
       if (live?.state === "open" && live.headSha !== checked) {
         throw new HqError(
           "CONFLICT",
@@ -434,7 +434,7 @@ export const createAgentSupervisor = (deps: {
           },
         );
       }
-      await runtime.provider.merge(action.prNumber);
+      await provider.merge(action.prNumber, checked);
       try {
         await reconcileNow(projectId); // records pr.merged, done, and resolves the item
       } finally {

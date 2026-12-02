@@ -276,7 +276,13 @@ export interface GitProvider {
   listPullRequests(since?: string): Promise<PR[]>;
   getReviews(n: number): Promise<Review[]>;
   getChecks(n: number): Promise<CheckStatus>;
-  merge(n: number): Promise<void>;
+  /** Merges the PR; `expectedHead`: refused if the PR's head is any other commit (ADR 0020). */
+  merge(n: number, expectedHead?: string): Promise<void>;
+  /**
+   * The same provider with every call counted as the user's own action (a rate reserve is kept for
+   * them, ADR 0020); absent: one budget for everything.
+   */
+  forUserAction?(): GitProvider;
   revert(n: number): Promise<PR>;
 }
 
