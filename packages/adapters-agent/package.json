@@ -20,6 +20,9 @@
     },
     "./hook-bridge": {
       "default": "./dist/bridge/hook-bridge.js"
+    },
+    "./mcp-proxy": {
+      "default": "./dist/bridge/mcp-proxy.js"
     }
   },
   "files": [

@@ -1303,7 +1303,7 @@ Committed config lives in `<repo>/.kdsah-hq/`; machine and secret state lives in
 ├── .git/kdsah-hq/claude/settings.json  # hooks → bridge → /hooks/<agentId>/<event>, passed with --settings (Claude Code, ADR 0015)
 ├── .claude/skills/<name>/SKILL.md  # resolved skills (Claude Code)
 ├── .git/kdsah-hq/claude/mcp.json   # Team MCP entry with this agent's own token, --mcp-config --strict-mcp-config (Claude Code)
-├── .codex/config.toml              # MCP + hooks, mode 600                        (Codex)
+├── (Codex: no config file — MCP proxy and hooks passed as -c overrides; token in .git/kdsah-hq/agent.json, ADR 0016)
 ├── .agents/skills/<name>/SKILL.md  # resolved skills (Codex)
 └── .git/
     ├── info/exclude                # lists every generated file above

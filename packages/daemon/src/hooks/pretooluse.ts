@@ -180,7 +180,11 @@ export const decidePreToolUse = async (
           reason: "HQ could not tell which tool this is",
         }
       : evaluatePreToolUse(ctx, call);
-  if (decision.decision === "allow") return { body: ALLOW_BODY, events: [] };
+  if (decision.decision === "allow") {
+    // Codex documents only "deny" for PreToolUse (its approvals are off, ADR 0016); Claude Code needs
+    // an explicit allow, or it asks a human (ADR 0015).
+    return { body: agent.cli === "codex" ? {} : ALLOW_BODY, events: [] };
+  }
   const target = toolTarget(payload.tool_input, payload.cwd);
   return {
     body: denyBody(decision.reason),

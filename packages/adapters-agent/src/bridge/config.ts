@@ -59,3 +59,28 @@ export const bridgeCommand = (input: {
     ? `${command} PreToolUse || { echo "KDSah-HQ: the hook bridge failed, so the tool was blocked" >&2; exit 2; }`
     : `${command} ${input.hook}`;
 };
+
+/** cmd.exe double-quoting (paths with spaces); a `"` inside an argument is not allowed there. */
+const cmdQuote = (text: string): string => `"${text.replaceAll('"', "")}"`;
+
+/** The same hook command for a Windows shell (cmd): same fail-closed rule for PreToolUse. */
+export const bridgeCommandWindows = (input: Parameters<typeof bridgeCommand>[0]): string => {
+  const command = [input.nodePath, input.bridgePath, input.hqUrl, input.agentId, input.tokenFile]
+    .map(cmdQuote)
+    .join(" ");
+  return input.hook === "PreToolUse"
+    ? `${command} PreToolUse || (echo KDSah-HQ: the hook bridge failed, so the tool was blocked 1>&2 & exit 2)`
+    : `${command} ${input.hook}`;
+};
+
+/** The built Team MCP proxy (`dist/bridge/mcp-proxy.js`, ADR 0016). */
+export const mcpProxyBin = (): string => {
+  try {
+    return createRequire(import.meta.url).resolve("@kdsah-hq/adapters-agent/mcp-proxy");
+  } catch (cause) {
+    throw new HqError("INTERNAL", "The Team MCP proxy has not been built yet", {
+      cause,
+      fix: "Run: pnpm build",
+    });
+  }
+};

@@ -1,0 +1,11 @@
+{
+  "auth": [
+    "Not signed in. Please run `codex login` to sign in.",
+    "unexpected status 401 Unauthorized: Missing bearer or basic authentication in header",
+    "Your access token could not be refreshed because your refresh token has expired. Please log out and sign in again."
+  ],
+  "notAuth": ["Approval required to run command", "Fixed the 401 Unauthorized handler in api.ts"],
+  "limitIn": "You've hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), or try again in 2 hours 15 minutes.",
+  "limitAt": "You've hit your usage limit. Try again at 3:45 PM.",
+  "limitPlain": "stream error: exceeded retry limit, last status: 429 Too Many Requests"
+}
