@@ -21,3 +21,12 @@ export {
   type BranchCheck,
   type PushLine,
 } from "./hooks/policy.js";
+export {
+  createGithubClient,
+  createRateBudget,
+  type FetchLike,
+  type GithubClient,
+  type GithubClientOptions,
+  type RateBudget,
+} from "./github/client.js";
+export { createGithubProvider } from "./github/provider.js";
