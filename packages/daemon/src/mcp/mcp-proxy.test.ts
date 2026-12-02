@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -43,6 +44,17 @@ describe("Team MCP proxy", () => {
     const workspace = w.workspaceOf("meera");
     mkdirSync(join(workspace, ".git"), { recursive: true });
     const tokenFile = writeTokenFile(workspace, "x".repeat(43));
-    await expect(connect(w.daemon.url, tokenFile)).rejects.toThrow();
+    await expect(connect(w.daemon.url, tokenFile)).rejects.toThrow(/KDSah-HQ cannot be reached/);
+  });
+
+  it("exits when the CLI goes away (stdin closes)", async () => {
+    const w = await createAgentWorld(h);
+    const workspace = w.workspaceOf("meera");
+    mkdirSync(join(workspace, ".git"), { recursive: true });
+    const tokenFile = writeTokenFile(workspace, w.tokens.meera);
+    const child = spawn(process.execPath, [mcpProxyBin(), w.daemon.url, tokenFile]);
+    const exited = new Promise<number | null>((done) => child.on("exit", done));
+    child.stdin.end();
+    expect(await exited).toBe(0);
   });
 });

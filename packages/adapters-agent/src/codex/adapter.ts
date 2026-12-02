@@ -1,10 +1,12 @@
-import type { Agent, AgentAdapter, ModelTier } from "@kdsah-hq/shared";
+import { join } from "node:path";
+import { HqError, type Agent, type AgentAdapter, type ModelTier } from "@kdsah-hq/shared";
 import {
   bridgeCommand,
-  bridgeCommandWindows,
   hookBridgeBin,
+  hqGitDir,
   mcpProxyBin,
   tokenFilePath,
+  writePrivate,
   writeTokenFile,
 } from "../bridge/config.js";
 import { isCodexAuthError, isCodexRateLimited } from "./signals.js";
@@ -28,10 +30,14 @@ const TOOL_HOOKS = new Set<string>(["PreToolUse", "PostToolUse"]);
 export const CODEX_FIRST_PROMPT =
   "You are an agent of the KDSah-HQ team. Follow the role in your session context: call get_my_task (Team MCP) and work on your task.";
 
+/** The Windows hook shim, relative to the workspace (the session's working folder). */
+export const CODEX_WINDOWS_SHIM = ".git\\kdsah-hq\\codex-hook.cmd";
+const TOKEN_FILE_RELATIVE = ".git\\kdsah-hq\\agent.json";
+
 export interface CodexAdapterOptions {
   hqUrl: () => string;
   tokenFor: (agentId: string) => string;
-  /** The Codex binary (default `codex` on PATH). */
+  /** The Codex binary (default `codex` on PATH); never a `.cmd`/`.bat` shim on Windows. */
   binary?: string;
   /** Model per tier; without one, Codex's own default model is used (model names change often). */
   models?: Partial<Record<ModelTier, string>>;
@@ -42,6 +48,23 @@ export interface CodexAdapterOptions {
   workspaceOf: (agentId: string) => string;
 }
 
+/** A path inside a batch file: quoted, with `%` doubled so cmd does not expand it. */
+const batchQuote = (path: string): string => `"${path.replaceAll("%", "%%")}"`;
+
+/**
+ * The Windows hook shim: cmd may strip or mangle quotes in a hook command line, so the command Codex
+ * runs has none (`.git\kdsah-hq\codex-hook.cmd <url> <agent> <token file> <Hook>`), and the quoted node
+ * and bridge paths live in this file. A failing bridge becomes exit 2 for PreToolUse (block).
+ */
+export const codexWindowsShim = (nodePath: string, bridgePath: string): string =>
+  [
+    "@echo off",
+    `${batchQuote(nodePath)} ${batchQuote(bridgePath)} %*`,
+    'if errorlevel 1 if /i "%~4"=="PreToolUse" (echo KDSah-HQ: the hook bridge failed, so the tool was blocked 1>&2& exit /b 2)',
+    "exit /b %errorlevel%",
+    "",
+  ].join("\r\n");
+
 /**
  * The Codex adapter (§1.6, §2.2, ADR 0016). Everything is passed as `-c` overrides: Codex reads config
  * files only from `CODEX_HOME` (the user's login) and trusted project `.codex/` folders, and HQ writes
@@ -51,7 +74,7 @@ export const createCodexAdapter = (options: CodexAdapterOptions): AgentAdapter =
   const nodePath = (): string => options.nodePath ?? process.execPath;
 
   const overrides = (agent: Agent): string[] => {
-    const hqUrl = options.hqUrl();
+    const hqUrl = options.hqUrl().replace(/\/+$/u, "");
     const tokenFile = tokenFilePath(options.workspaceOf(agent.id));
     const bridgePath = options.bridgePath ?? hookBridgeBin();
     const hooks = CODEX_HOOKS.flatMap((hook) => {
@@ -61,8 +84,9 @@ export const createCodexAdapter = (options: CodexAdapterOptions): AgentAdapter =
           {
             type: "command",
             command: bridgeCommand(input),
-            commandWindows: bridgeCommandWindows(input),
-            timeout: 60,
+            commandWindows: `${CODEX_WINDOWS_SHIM} ${hqUrl} ${agent.id} ${TOKEN_FILE_RELATIVE} ${hook}`,
+            // SessionEnd runs while Codex shuts down: never hold it up for long.
+            timeout: hook === "SessionEnd" ? 5 : 60,
           },
         ],
       };
@@ -72,10 +96,12 @@ export const createCodexAdapter = (options: CodexAdapterOptions): AgentAdapter =
     const mcp = override(["mcp_servers", CODEX_MCP_SERVER], {
       command: nodePath(),
       args: [options.proxyPath ?? mcpProxyBin(), hqUrl, tokenFile],
+      required: true,
       startup_timeout_sec: 20,
       tool_timeout_sec: 120,
     });
-    return [...mcp, ...hooks];
+    // A user's `features.hooks = false` must not switch HQ's hooks (the guard) off.
+    return [...override(["features", "hooks"], true), ...mcp, ...hooks];
   };
 
   return {
@@ -83,9 +109,20 @@ export const createCodexAdapter = (options: CodexAdapterOptions): AgentAdapter =
     generatedFiles: [],
 
     launchCommand: (agent) => {
+      const binary = options.binary ?? "codex";
+      if (/\.(?:cmd|bat)$/iu.test(binary)) {
+        // cmd.exe would re-parse the -c values (quotes, |, &, %): launch the native codex.exe.
+        throw new HqError(
+          "VALIDATION_FAILED",
+          `Codex must be started from codex.exe, not ${binary}`,
+          {
+            fix: "Point HQ at the codex.exe the Codex package ships (vendor folder of the npm package).",
+          },
+        );
+      }
       const model = options.models?.[agent.modelTier ?? "medium"];
       return [
-        options.binary ?? "codex",
+        binary,
         ...overrides(agent),
         "--dangerously-bypass-hook-trust",
         "--sandbox",
@@ -99,6 +136,10 @@ export const createCodexAdapter = (options: CodexAdapterOptions): AgentAdapter =
 
     writeConfig: (agent, workspace) => {
       writeTokenFile(workspace, options.tokenFor(agent.id));
+      writePrivate(
+        join(hqGitDir(workspace), "codex-hook.cmd"),
+        codexWindowsShim(nodePath(), options.bridgePath ?? hookBridgeBin()),
+      );
       return Promise.resolve();
     },
 

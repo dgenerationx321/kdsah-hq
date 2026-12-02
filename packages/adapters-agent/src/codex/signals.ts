@@ -14,7 +14,8 @@ export const isCodexAuthError = (signal: HookEvent | string): boolean => {
   return AUTH_PATTERNS.some((pattern) => pattern.test(text));
 };
 
-const LIMIT = /hit your usage limit|usage limit reached|last status: 429\b|429 Too Many Requests/iu;
+// Codex's own wording only: a bare "429 Too Many Requests" also appears in an agent's test output.
+const LIMIT = /hit your usage limit|usage limit reached|exceeded retry limit, last status: 429\b/iu;
 const IN = /try again in\s+(?:(\d+)\s*days?)?\s*(?:(\d+)\s*hours?)?\s*(?:(\d+)\s*minutes?)?/iu;
 const AT = /try again at\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)/iu;
 

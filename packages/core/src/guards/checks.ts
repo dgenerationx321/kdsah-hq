@@ -49,7 +49,8 @@ export type GuardRule =
   | "env-override"
   | "network"
   | "lite-denylist"
-  | "unparsed-command";
+  | "unparsed-command"
+  | "foreign-mcp";
 
 export type GuardDecision =
   { decision: "allow" } | { decision: "deny"; rule: GuardRule; reason: string };

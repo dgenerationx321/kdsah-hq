@@ -46,3 +46,14 @@ Stopped at / next step: PR, independent review, CI; then P1-10.
   `get_my_task` as the agent; a bad token is refused.
 - Daemon: `{}` for an allowed Codex `PreToolUse`, `allow` for Claude Code.
 - Usage and signals from fixtures (duplicate totals, partial lines, resume offset).
+
+## Review fixes (independent review of PR #27)
+
+- Blocking: foreign MCP tools (`mcp__<server>__*` not HQ's) refused by the guard for every CLI.
+- Blocking: `transcript_path: null` accepted (Codex sends it).
+- Blocking: Windows hook command without quotes + `codex-hook.cmd` shim (fail closed), tested via
+  `cmd /d /s /c` with a spaced node path; `.cmd` Codex binaries refused.
+- `features.hooks=true`, `required = true`, SessionEnd timeout 5 s; proxy: errors answered, session
+  re-established, protocol version set, exits on stdin end; usage state across reads; narrower 429;
+  TOML refuses lone surrogates / non-finite numbers / non-bare keys and escapes DEL.
+- Accepted gaps documented in ADR 0016: user-level hooks run without review; `write_stdin`.

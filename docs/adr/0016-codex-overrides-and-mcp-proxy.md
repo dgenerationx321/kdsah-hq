@@ -35,10 +35,31 @@ policy refuses.
    total counted once. Codex's docs do not describe this format; fixtures follow its source and are
    re-recorded at the real-account gate run (OQ-10).
 
+6. **Review fixes (PR #27):**
+   - The guard refuses MCP tools of any server but HQ's (`mcp__<server>__*`) for every CLI: Codex has no
+     `--strict-mcp-config`, and a user's own MCP servers (their GitHub token, a filesystem server) would
+     bypass the path guard and the Team MCP ACL.
+   - `-c features.hooks=true` (a user's `hooks = false` cannot switch HQ's off); the Team MCP entry is
+     `required = true`; the hook payload's `transcript_path` may be null.
+   - **Windows:** cmd strips or mangles quotes in a hook command line, so `commandWindows` has none —
+     `.git\kdsah-hq\codex-hook.cmd <url> <agent> .git\kdsah-hq\agent.json <Hook>` (relative to the
+     session folder); the shim holds the quoted node and bridge paths and turns a failing bridge into exit
+     2 for PreToolUse. Tested through `cmd /d /s /c` with a node path containing a space. A `.cmd`/`.bat`
+     Codex binary is refused (cmd would re-parse the overrides): HQ starts `codex.exe`.
+   - The proxy answers a failed request with a JSON-RPC error instead of exiting, re-establishes a lost
+     session by replaying the client's handshake, sets the negotiated protocol version, and ends its
+     session and exits when the CLI goes away.
+   - Usage keeps the model and the running total across reads (recovered from the lines before the
+     offset).
+
 ## Consequences
 
 - No dependency is needed to write TOML (inline values only); `smol-toml` from the phase plan is dropped.
-- The user's own `~/.codex/config.toml` still applies (as Claude Code's user settings do, ADR 0015).
+- The user's own `~/.codex/config.toml` still applies (as Claude Code's user settings do, ADR 0015), and
+  `--dangerously-bypass-hook-trust` also runs the user's own user-level hooks without a review prompt.
+- Codex's `write_stdin` does not re-run PreToolUse (Codex docs): input written to an already running
+  program is not checked. Interactive interpreters are refused at start (ADR 0009); this gap is accepted
+  for Lite (trusted work) and closed by sbx.
 - Real Codex behaviour (override parsing of hook arrays, hook trust bypass, Windows hook shell) is
   confirmed at the gate run; contract tests pin the shapes from the docs.
 

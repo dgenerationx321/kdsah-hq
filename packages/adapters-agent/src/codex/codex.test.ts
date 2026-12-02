@@ -1,11 +1,12 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { AgentIdSchema, type Agent } from "@kdsah-hq/shared";
 import { tokenFilePath } from "../bridge/config.js";
-import { CODEX_FIRST_PROMPT, createCodexAdapter } from "./adapter.js";
+import { CODEX_FIRST_PROMPT, CODEX_WINDOWS_SHIM, createCodexAdapter } from "./adapter.js";
 import { isCodexAuthError, isCodexRateLimited } from "./signals.js";
 import { tomlInline } from "./toml.js";
 import { parseCodexUsage } from "./usage.js";
@@ -59,7 +60,7 @@ describe("Codex launch (ADR 0016)", () => {
     const values = command.filter((_, i) => command[i - 1] === "-c");
     const mcp = values.find((v) => v.startsWith("mcp_servers.kdsah-hq="));
     expect(mcp).toBe(
-      `mcp_servers.kdsah-hq={ command = "/usr/bin/node", args = ["/opt/hq/mcp-proxy.js", "http://127.0.0.1:7420", ${JSON.stringify(tokenFilePath(ws))}], startup_timeout_sec = 20, tool_timeout_sec = 120 }`,
+      `mcp_servers.kdsah-hq={ command = "/usr/bin/node", args = ["/opt/hq/mcp-proxy.js", "http://127.0.0.1:7420", ${JSON.stringify(tokenFilePath(ws))}], required = true, startup_timeout_sec = 20, tool_timeout_sec = 120 }`,
     );
     const hooks = values.filter((v) => v.startsWith("hooks."));
     expect(hooks.map((v) => v.slice(0, v.indexOf("=")))).toEqual([
@@ -72,8 +73,20 @@ describe("Codex launch (ADR 0016)", () => {
     ]);
     const pre = hooks.find((v) => v.startsWith("hooks.PreToolUse=")) ?? "";
     expect(pre).toContain('matcher = "*"');
-    expect(pre).toContain("exit 2"); // a failing bridge blocks the tool (both shells)
-    expect(pre).toContain("commandWindows");
+    expect(pre).toContain("exit 2"); // a failing bridge blocks the tool
+    // Windows: no quotes at all in the command line (cmd strips them); the shim holds the paths.
+    expect(pre).toContain(
+      'commandWindows = ".git\\\\kdsah-hq\\\\codex-hook.cmd http://127.0.0.1:7420 ravi .git\\\\kdsah-hq\\\\agent.json PreToolUse"',
+    );
+    expect(values[0]).toBe("features.hooks=true"); // a user's hooks = false cannot switch HQ's off
+    expect(() =>
+      createCodexAdapter({
+        hqUrl: () => "http://127.0.0.1:7420",
+        tokenFor: () => TOKEN,
+        workspaceOf: () => ws,
+        binary: "C:\\npm\\codex.cmd",
+      }).launchCommand(agent),
+    ).toThrow(/codex.exe/u);
     expect(command.slice(-6)).toEqual([
       "--dangerously-bypass-hook-trust",
       "--sandbox",
@@ -100,11 +113,49 @@ describe("Codex launch (ADR 0016)", () => {
     expect(adapter.generatedFiles).toEqual([]);
   });
 
-  it("writes inline TOML that escapes like TOML basic strings", () => {
-    expect(tomlInline({ a: 'say "hi"\n', "odd key": [1, true] })).toBe(
-      '{ a = "say \\"hi\\"\\n", "odd key" = [1, true] }',
+  it("writes inline TOML that escapes like TOML basic strings, and refuses what TOML cannot hold", () => {
+    expect(tomlInline({ a: 'say "hi"\n', b: [1, true], c: "del\u007f" })).toBe(
+      '{ a = "say \\"hi\\"\\n", b = [1, true], c = "del\\u007F" }',
     );
+    expect(() => tomlInline({ "odd key": 1 })).toThrow(/bare key/u);
+    expect(() => tomlInline("\ud800")).toThrow(/surrogate/u);
+    expect(() => tomlInline(Number.NaN)).toThrow(/finite/u);
   });
+
+  it.runIf(process.platform === "win32")(
+    "the Windows shim runs through cmd /d /s /c, passes the decision, and blocks when the bridge fails",
+    async () => {
+      const ws = workspace();
+      const tools = join(ws, "bridge dir with space");
+      mkdirSync(tools, { recursive: true });
+      const good = join(tools, "good.cjs");
+      const bad = join(tools, "bad.cjs");
+      writeFileSync(good, "process.stdout.write(JSON.stringify({ args: process.argv.slice(2) }))");
+      writeFileSync(bad, "process.exit(3)");
+      const run = async (bridgePath: string, hook: string) => {
+        const adapter = createCodexAdapter({
+          hqUrl: () => "http://127.0.0.1:7420",
+          tokenFor: () => TOKEN,
+          workspaceOf: () => ws,
+          nodePath: process.execPath, // C:\Program Files\nodejs\node.exe on CI: has a space
+          bridgePath,
+          proxyPath: "unused",
+        });
+        await adapter.writeConfig(agent, ws);
+        const command = `${CODEX_WINDOWS_SHIM} http://127.0.0.1:7420 ravi .git\\kdsah-hq\\agent.json ${hook}`;
+        return spawnSync("cmd", ["/d", "/s", "/c", command], { cwd: ws, encoding: "utf8" });
+      };
+      const ok = await run(good, "PreToolUse");
+      expect(ok.status).toBe(0);
+      expect(JSON.parse(ok.stdout)).toEqual({
+        args: ["http://127.0.0.1:7420", "ravi", ".git\\kdsah-hq\\agent.json", "PreToolUse"],
+      });
+      const failed = await run(bad, "PreToolUse");
+      expect(failed.status).toBe(2);
+      expect(failed.stderr).toContain("the hook bridge failed");
+      expect((await run(bad, "Stop")).status).toBe(3);
+    },
+  );
 });
 
 describe("Codex usage", () => {
@@ -130,6 +181,21 @@ describe("Codex usage", () => {
     expect(nextOffset).toBe(statSync(file).size);
     expect(parseCodexUsage(file, nextOffset).usage).toEqual([]);
   });
+
+  it("keeps the model and the running total across reads split anywhere", () => {
+    const file = join(FIXTURES, "rollout.jsonl");
+    const lines = readFileSync(file, "utf8").split("\n");
+    for (const cut of [2, 4, 5, 6]) {
+      const offset = Buffer.byteLength(lines.slice(0, cut).join("\n") + "\n");
+      const first = parseCodexUsage(file, 0, offset);
+      const second = parseCodexUsage(file, first.nextOffset);
+      const all = [...first.usage, ...second.usage];
+      expect(all.map((u) => [u.model, u.inputTokens])).toEqual([
+        ["gpt-5.1-codex", 2000],
+        ["gpt-5.1-codex", 1000],
+      ]);
+    }
+  });
 });
 
 describe("Codex signals", () => {
@@ -146,5 +212,6 @@ describe("Codex signals", () => {
     expect(isCodexRateLimited(signals.limitAt, now)?.resetAt).toMatch(/^2026-12-0[23]T/u);
     expect(isCodexRateLimited(signals.limitPlain, now)).toEqual({});
     expect(isCodexRateLimited("Handled 429 in the retry helper", now)).toBeNull();
+    expect(isCodexRateLimited("GET /api -> 429 Too Many Requests (expected)", now)).toBeNull();
   });
 });
