@@ -59,3 +59,15 @@ export const bridgeCommand = (input: {
     ? `${command} PreToolUse || { echo "KDSah-HQ: the hook bridge failed, so the tool was blocked" >&2; exit 2; }`
     : `${command} ${input.hook}`;
 };
+
+/** The built Team MCP proxy (`dist/bridge/mcp-proxy.js`, ADR 0016). */
+export const mcpProxyBin = (): string => {
+  try {
+    return createRequire(import.meta.url).resolve("@kdsah-hq/adapters-agent/mcp-proxy");
+  } catch (cause) {
+    throw new HqError("INTERNAL", "The Team MCP proxy has not been built yet", {
+      cause,
+      fix: "Run: pnpm build",
+    });
+  }
+};

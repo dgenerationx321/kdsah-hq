@@ -1,7 +1,8 @@
 import { mkdirSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { createAgentWorld } from "../testing/agent-world.js";
+import { mintAgentToken } from "../agents/tokens.js";
+import { createAgentWorld, fixtureEvent } from "../testing/agent-world.js";
 import { createHarness } from "../testing/harness.js";
 
 let h = createHarness();
@@ -122,5 +123,48 @@ describe("links are judged by where they lead (ADR 0009)", () => {
     expect(((await write.json()) as Deny).hookSpecificOutput?.permissionDecisionReason).toMatch(
       /managed by HQ/,
     );
+  });
+
+  it("answers an allowed call in each CLI's format: explicit allow for Claude Code, nothing for Codex", async () => {
+    const w = await createAgentWorld(h);
+    const { token, tokenHash } = mintAgentToken();
+    w.runtime.store.append(
+      fixtureEvent("agent.hired", {
+        agentId: "cora",
+        name: "Cora",
+        role: "backend-dev",
+        cli: "codex",
+        tokenHash,
+      }),
+      { actor: "hq" },
+    );
+    const body = { tool_name: "Read", tool_input: { file_path: "README.md" } };
+    const claude = await w.hook("meera", "PreToolUse", w.tokens.meera, body);
+    expect(await claude.json()).toMatchObject({
+      hookSpecificOutput: { permissionDecision: "allow" },
+    });
+    const codex = await w.hook("cora", "PreToolUse", token, body);
+    expect(await codex.json()).toEqual({});
+  });
+
+  it("refuses MCP tools of any server but HQ's own, and accepts Codex's null transcript_path", async () => {
+    const w = await createAgentWorld(h);
+    const deny = await w.hook("meera", "PreToolUse", w.tokens.meera, {
+      tool_name: "mcp__github__merge_pull_request",
+      tool_input: { pull_number: 1 },
+      transcript_path: null,
+    });
+    expect(deny.status).toBe(200);
+    expect(await deny.json()).toMatchObject({
+      hookSpecificOutput: { permissionDecision: "deny" },
+    });
+    const own = await w.hook("meera", "PreToolUse", w.tokens.meera, {
+      tool_name: "mcp__kdsah-hq__get_my_task",
+      tool_input: {},
+      transcript_path: null,
+      model: "gpt-5.1-codex",
+      tool_use_id: "call_1",
+    });
+    expect(await own.json()).toMatchObject({ hookSpecificOutput: { permissionDecision: "allow" } });
   });
 });

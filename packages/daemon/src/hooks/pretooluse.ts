@@ -122,6 +122,15 @@ export const ALLOW_BODY = {
   },
 } as const;
 
+/**
+ * MCP tools of any server but HQ's own (`mcp__<server>__<tool>`): the user's own MCP servers (a GitHub
+ * server with their token, a filesystem server) would bypass the path guard and the Team MCP ACL, so
+ * they are refused for every CLI (ADR 0016). Claude Code also loads only HQ's server
+ * (`--strict-mcp-config`); Codex has no such switch.
+ */
+export const isForeignMcpTool = (tool: string | undefined): boolean =>
+  tool !== undefined && tool.startsWith("mcp__") && !tool.startsWith("mcp__kdsah-hq__");
+
 const denyBody = (reason: string) => ({
   hookSpecificOutput: {
     hookEventName: "PreToolUse",
@@ -172,15 +181,25 @@ export const decidePreToolUse = async (
     lockedByOthers: [],
     allowedDomains: baseAllowlist(agent.cli, env.registry.get(projectId).remoteUrl),
   };
-  const decision: GuardDecision =
-    call === undefined
+  const decision: GuardDecision = isForeignMcpTool(tool)
+    ? {
+        decision: "deny",
+        rule: "foreign-mcp",
+        reason:
+          "Only KDSah-HQ's Team MCP tools may be used; other MCP servers are not allowed for agents",
+      }
+    : call === undefined
       ? {
           decision: "deny",
           rule: "unparsed-command",
           reason: "HQ could not tell which tool this is",
         }
       : evaluatePreToolUse(ctx, call);
-  if (decision.decision === "allow") return { body: ALLOW_BODY, events: [] };
+  if (decision.decision === "allow") {
+    // Codex documents only "deny" for PreToolUse (its approvals are off, ADR 0016); Claude Code needs
+    // an explicit allow, or it asks a human (ADR 0015).
+    return { body: agent.cli === "codex" ? {} : ALLOW_BODY, events: [] };
+  }
   const target = toolTarget(payload.tool_input, payload.cwd);
   return {
     body: denyBody(decision.reason),

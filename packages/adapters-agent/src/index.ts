@@ -16,3 +16,11 @@ export {
   type ClaudeCodeAdapterOptions,
 } from "./claude-code/adapter.js";
 export { bridgeCommand, hookBridgeBin, tokenFilePath, writeTokenFile } from "./bridge/config.js";
+export {
+  CODEX_FIRST_PROMPT,
+  CODEX_HOOKS,
+  CODEX_MCP_SERVER,
+  createCodexAdapter,
+  type CodexAdapterOptions,
+} from "./codex/adapter.js";
+export { mcpProxyBin } from "./bridge/config.js";

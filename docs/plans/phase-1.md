@@ -6,7 +6,7 @@ Also consulted: §1.5 (event types, accounts table), §1.12 (pre-push hook, hand
 What exists: docs/plans/phase-0.md (Phase 0 gate signed off by the user on 2026-12-01).
 
 Status: In progress (autonomous mode)
-Stopped at / next step: P1-01…P1-05 merged (#16, #18, #19, #20, #21); P1-17 merged (#22); P1-06 merged (#23); P1-07 merged (#25); P1-08 merged (#26); next P1-09.
+Stopped at / next step: P1-01…P1-05 merged (#16, #18, #19, #20, #21); P1-17 merged (#22); P1-06 merged (#23); P1-07 merged (#25); P1-08 merged (#26); P1-09 in review.
 
 ---
 
@@ -187,7 +187,7 @@ CLAUDE.md autonomous loop (PR → independent review → 4-OS CI green → merge
 - `.codex/config.toml` (mode 600): Team MCP server entry, `[[hooks.*]]` tables running the bridge, project
   trust for the workspace so project hooks load; HQ's `.kdsah-hq-role.md` through Codex's instructions
   setting (the repo's own `AGENTS.md` is never touched, ADR 0014); skills under `.agents/skills/`.
-- **Dependency:** `smol-toml` (BSD-3-Clause) to write TOML safely — pinned.
+- ~~Dependency `smol-toml`~~ — not needed: only inline TOML values are written (ADR 0016).
 - `parseUsage` from Codex session logs, auth and rate-limit detection.
 - **Contract tests:** same shape as P1-08.
 
