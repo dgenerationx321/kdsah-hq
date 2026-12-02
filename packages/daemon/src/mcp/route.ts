@@ -25,6 +25,7 @@ export const registerMcpRoutes = (
     const server = buildTeamMcpServer({
       caller,
       wake: (agentId) => wake?.(caller.projectId, agentId),
+      config: () => registry.config(caller.projectId),
     });
     // No sessionIdGenerator: stateless mode.
     const transport = new StreamableHTTPServerTransport({ enableJsonResponse: true });

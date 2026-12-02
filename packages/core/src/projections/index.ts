@@ -10,6 +10,7 @@ import { settledWhen, type ProjectionRegistration } from "./engine.js";
 import { messagesProjection, type MessageRow, type MessagesState } from "./messages.js";
 import { milestonesProjection, type MilestonesState } from "./milestones.js";
 import { prioritiesProjection, type PrioritiesState } from "./priorities.js";
+import { gateRunsProjection, type GateRunsState } from "./gate-runs.js";
 import {
   draftMilestonesProjection,
   draftTasksProjection,
@@ -28,6 +29,7 @@ export * from "./machines.js";
 export * from "./messages.js";
 export * from "./milestones.js";
 export * from "./priorities.js";
+export * from "./gate-runs.js";
 export * from "./plan-draft.js";
 export * from "./signins.js";
 export * from "./pull-requests.js";
@@ -50,6 +52,7 @@ export const HQ_PROJECTIONS: {
   draftMilestones: ProjectionRegistration<DraftMilestonesState>;
   draftTasks: ProjectionRegistration<DraftTasksState>;
   priorities: ProjectionRegistration<PrioritiesState>;
+  gateRuns: ProjectionRegistration<GateRunsState>;
 } = {
   tasks: { projection: tasksProjection, initial: {}, version: 1 },
   agents: { projection: agentsProjection, initial: {}, version: 1 },
@@ -76,6 +79,8 @@ export const HQ_PROJECTIONS: {
   draftTasks: { projection: draftTasksProjection, initial: {}, version: 1 },
   // The lead's order for ready tasks (ADR 0027).
   priorities: { projection: prioritiesProjection, initial: {}, version: 1 },
+  // Gate runs and their reports (ADR 0030).
+  gateRuns: { projection: gateRunsProjection, initial: {}, version: 1 },
 };
 
 export type HqProjections = typeof HQ_PROJECTIONS;

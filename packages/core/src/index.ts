@@ -45,3 +45,13 @@ export {
 } from "./stack/detect.js";
 export { summarizeKnowledge, type KnowledgeFiles } from "./knowledge/summary.js";
 export * from "./scheduler/index.js";
+export {
+  evaluateReport,
+  planGates,
+  requiredGates,
+  type GateDispatch,
+  type GatePlan,
+  type GateRoleRules,
+  type ReportOutcome,
+  type ReviewGate,
+} from "./flow/gate-pipeline.js";

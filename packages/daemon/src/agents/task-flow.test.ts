@@ -41,6 +41,18 @@ const ev = (type: keyof typeof EVENT_FIXTURES, overrides: Record<string, unknown
   parseEvent({ ...EVENT_FIXTURES[type], ...overrides });
 
 const BRANCH = "meera/M1-T01-add-greeting";
+/** A QA gate agent: reads its review and passes PR #1 (P2-11). */
+const GATE_SCRIPT: FakeScriptInput = {
+  version: 1,
+  agent: { name: "Quinn" },
+  steps: [
+    { hook: "SessionStart" },
+    { mcp: "get_my_task" },
+    { mcp: "submit_gate_report", args: { prNumber: 1, verdict: "pass", findings: [] } },
+    { hook: "Stop" },
+  ],
+};
+
 const SCRIPT: FakeScriptInput = {
   version: 1,
   agent: { name: "Meera" },
@@ -106,7 +118,7 @@ const wiringFor = (
       createFakeAgentAdapter({
         hqUrl: () => `http://127.0.0.1:${String(port)}`,
         tokenFor: (agentId) => tokens.tokenFor(agentId),
-        scriptFor: () => SCRIPT,
+        scriptFor: (agent) => (agent.role === "qa" ? GATE_SCRIPT : SCRIPT),
         provider: { kind: "local", bare },
       }),
     sessionHost: wrapHost(
@@ -138,6 +150,8 @@ const setup = async (
     paused?: boolean;
     checks?: Record<string, string>;
     noAuthor?: boolean;
+    /** Also hire a QA gate agent (P2-11). */
+    gate?: boolean;
   } = {},
 ) => {
   const home = h.home();
@@ -154,6 +168,20 @@ const setup = async (
   const passkey = await addPasskey(h, daemon);
   const runtime = daemon.registry.runtime(project.id);
   if (options.paused === true) daemon.registry.pause(project.id);
+  if (options.gate === true) {
+    runtime.store.appendMany(
+      [
+        ev("agent.hired", {
+          agentId: "quinn",
+          name: "Quinn",
+          role: "qa",
+          tokenHash: mintAgentToken().tokenHash,
+        }),
+        ev("agent.state", { agentId: "quinn", status: "idle", reason: undefined }),
+      ],
+      { actor: "hq" },
+    );
+  }
   runtime.store.appendMany(
     options.scheduled === true
       ? // An idle agent and a todo task: the scheduler assigns it (P2-05).
@@ -173,6 +201,7 @@ const setup = async (
     workspaceOf: (id) => join(home.agentsDir(project.id), id),
   });
   h.defer(() => sessions.kill("meera"));
+  h.defer(() => sessions.kill("quinn"));
   return {
     home,
     port,
@@ -270,6 +299,20 @@ describe("task flow: agent PR → checks → merge item → user decision", () =
     expect(types).not.toContain("gate.failed");
     expect(types).not.toContain("gate.passed");
     expect(task(s.daemon, s.projectId)?.status).toBe("checks");
+  });
+
+  it("the team's gate reviews the PR before the merge item opens (P2-11)", async () => {
+    const s = await setup({ gate: true });
+    const item = await toReady(s);
+    const passed = [...s.runtime.store.since(0)].filter(
+      (e) => e.type === "gate.passed" && e.gate === "qa",
+    );
+    expect(passed).toHaveLength(1);
+    const started = [...s.runtime.store.since(0)].find(
+      (e) => e.type === "gate.started" && e.gate === "qa",
+    );
+    expect(started).toMatchObject({ agentId: "quinn", round: 1 });
+    expect(item.prNumber).toBe(1);
   });
 
   it("deny sends the task back to its author (ADR 0003)", async () => {

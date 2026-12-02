@@ -143,10 +143,11 @@ export const runFakeAgent = async (deps: RunnerDeps): Promise<number> => {
     } else if ("mcp" in step) {
       const text = await mcp(step.mcp, fillArgs(step.args));
       if (step.mcp === "get_my_task") {
-        const parsed = JSON.parse(text) as { task: TaskView | null };
-        if (parsed.task === null)
+        const parsed = JSON.parse(text) as { task: TaskView | null; reviews?: unknown[] };
+        // A gate agent has reviews instead of a task (P2-11).
+        if (parsed.task === null && (parsed.reviews?.length ?? 0) === 0)
           throw new ScriptError("HQ says no task is assigned to this agent");
-        task = parsed.task;
+        if (parsed.task !== null) task = parsed.task;
       }
     } else if ("write" in step) {
       const path = join(workspace, step.write.path);

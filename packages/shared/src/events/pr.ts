@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { GitShaSchema, OpaqueIdSchema, TaskIdSchema } from "../ids.js";
+import { AgentIdSchema, GitShaSchema, OpaqueIdSchema, TaskIdSchema } from "../ids.js";
 import { GateKindSchema } from "../states.js";
 import { defineEvent, GateReportSchema } from "./common.js";
 
@@ -31,7 +31,12 @@ const gateRun = {
   round: z.number().int().positive(),
 };
 
-export const GateStarted = defineEvent("gate.started", gateRun);
+/** A gate run; for a review gate, the agent it went to and the PR head it reviews (ADR 0030). */
+export const GateStarted = defineEvent("gate.started", {
+  ...gateRun,
+  agentId: AgentIdSchema.optional(),
+  headSha: GitShaSchema.optional(),
+});
 export const GatePassed = defineEvent("gate.passed", { ...gateRun, report: GateReportSchema });
 export const GateFailed = defineEvent("gate.failed", { ...gateRun, report: GateReportSchema });
 

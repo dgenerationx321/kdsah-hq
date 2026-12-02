@@ -1,4 +1,5 @@
 import type { AccessKind, AccessScope } from "./events/access.js";
+import type { GateReport } from "./events/common.js";
 import type { ActionKind } from "./events/ops.js";
 import type { AgentId, MilestoneId, TaskId } from "./ids.js";
 import type { WorkerRole } from "./plan-fields.js";
@@ -6,6 +7,7 @@ import type {
   AgentCli,
   AgentStateReason,
   AgentStatus,
+  GateKind,
   MessageKind,
   ModelTier,
   PrState,
@@ -218,3 +220,20 @@ export interface PriorityRow {
   rank: number;
 }
 export type PrioritiesState = Readonly<Record<string, PriorityRow>>;
+
+/** One gate run on a PR (ADR 0030): HQ's checks or a review gate's request and its report. */
+export interface GateRunRow {
+  runId: string;
+  prNumber: number;
+  gate: GateKind;
+  round: number;
+  /** The gate agent it went to (review gates). */
+  agentId?: AgentId;
+  /** The PR head it is about (review gates). */
+  headSha?: string;
+  status: "running" | "passed" | "failed";
+  report?: GateReport;
+  startedAt: string;
+  updatedAt: string;
+}
+export type GateRunsState = Readonly<Record<string, GateRunRow>>;

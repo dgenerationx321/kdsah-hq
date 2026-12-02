@@ -1,6 +1,14 @@
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
-import { eventsForChecks, eventsForGates, planRecovery, reconcilePrs } from "@kdsah-hq/core";
+import {
+  eventsForChecks,
+  eventsForGates,
+  planGates,
+  planRecovery,
+  reconcilePrs,
+  requiredGates,
+  type ReviewGate,
+} from "@kdsah-hq/core";
 import {
   HqError,
   WAKE_NUDGE,
@@ -411,15 +419,65 @@ export const createAgentSupervisor = (deps: {
     const project = registry.runtime(projectId);
     const task = project.engine.state("tasks")[taskId];
     if (task?.status !== "gates" && task?.status !== "ready_to_merge") return;
-    append(
-      project,
-      eventsForGates(
+    const runtime = runtimeFor(projectId);
+    // The team's gate roles (ADR 0030 §1); a wiring may fix them (tests).
+    const gates =
+      runtime.requiredGates?.filter((g): g is ReviewGate => g !== "checks") ??
+      requiredGates(project.engine.state("agents"));
+    if (task.status === "gates" && gates.length > 0) {
+      const pr =
+        task.prNumber === undefined
+          ? undefined
+          : project.engine.state("pullRequests")[String(task.prNumber)];
+      if (pr === undefined) return;
+      const handoff = latestHandoff(project, task.id);
+      const plan = planGates({
         task,
-        runtimeFor(projectId).requiredGates ?? [],
-        project.engine.state("actions"),
-        opaqueIds,
-      ),
-    );
+        pr,
+        agents: project.engine.state("agents"),
+        runs: project.engine.state("gateRuns"),
+        gates,
+        ...(handoff === undefined ? {} : { handoff }),
+        ids: opaqueIds,
+      });
+      append(project, plan.events);
+      for (const d of plan.dispatch) {
+        // In the project's queue, after this job: starting an agent records events of its own.
+        void queued(projectId, () => reachAgent(projectId, d.agentId, d.message)).catch(
+          (error: unknown) => {
+            logger.warn(
+              { err: error, projectId, agentId: d.agentId },
+              "could not reach gate agent",
+            );
+          },
+        );
+      }
+      if (!plan.allPassed) return;
+    }
+    // No gates, or every gate passed at this head: ready to merge, with exactly one merge item.
+    const fresh = project.engine.state("tasks")[taskId];
+    if (fresh === undefined) return;
+    append(project, eventsForGates(fresh, [], project.engine.state("actions"), opaqueIds));
+  };
+
+  /** The author's latest handoff summary for a task (attached to gate requests, §1.12). */
+  const latestHandoff = (project: ProjectRuntime, taskId: string): string | undefined => {
+    let summary: string | undefined;
+    for (const event of project.store.since(0, { types: ["handoff.written"] })) {
+      if (event.type === "handoff.written" && event.taskId === taskId) summary = event.summary;
+    }
+    return summary;
+  };
+
+  /** Gets an agent to read HQ's message: the wake nudge into its live session, or a start with it. */
+  const reachAgent = async (projectId: string, agentId: string, prompt: string): Promise<void> => {
+    const runtime = runtimeFor(projectId);
+    if (await runtime.sessionHost.isAlive(agentId)) {
+      runtime.sessionHost.write(agentId, WAKE_NUDGE);
+      return;
+    }
+    if (deps.canStartAgents?.() === false) return; // it reads the message once agents may start
+    await startAgentNow(projectId, agentId, prompt);
   };
 
   /**

@@ -1,6 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { TeamTool } from "../acl.js";
 import { registerAccessTools } from "./access.js";
+import { registerGateTools } from "./gates.js";
 import { guard, type ToolContext } from "./common.js";
 import { registerMessagingTools } from "./messaging.js";
 import { registerPlanTools } from "./plan.js";
@@ -19,12 +20,13 @@ export const buildTeamMcpServer = (ctx: ToolContext): McpServer => {
   registerMessagingTools(server, ctx, guarded);
   registerAccessTools(server, ctx, guarded);
   registerPlanTools(server, ctx, guarded);
+  registerGateTools(server, ctx, guarded);
   return server;
 };
 
 /**
- * Tools served today. The planner and gate tools (`create_milestone`, `create_task`, `update_task`,
- * `propose_team`, `set_priority`, `submit_gate_report`) have ACL rows but arrive with Phase 2.
+ * Tools served today. The planner tools (`create_milestone`, `create_task`, `update_task`,
+ * `propose_team`, `set_priority`) have ACL rows but arrive with P2-07 and P2-08.
  */
 export const REGISTERED_TOOLS: readonly TeamTool[] = [
   "get_my_task",
@@ -36,4 +38,5 @@ export const REGISTERED_TOOLS: readonly TeamTool[] = [
   "request_access",
   "read_plan",
   "list_workers",
+  "submit_gate_report",
 ];
