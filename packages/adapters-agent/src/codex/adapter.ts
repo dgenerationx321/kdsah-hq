@@ -2,10 +2,12 @@ import { join } from "node:path";
 import { HqError, type Agent, type AgentAdapter, type ModelTier } from "@kdsah-hq/shared";
 import {
   bridgeCommand,
+  copyBridgeInto,
   hookBridgeBin,
   hqGitDir,
   mcpProxyBin,
   tokenFilePath,
+  VM_BRIDGE,
   writePrivate,
   writeTokenFile,
 } from "../bridge/config.js";
@@ -35,7 +37,8 @@ export const CODEX_WINDOWS_SHIM = ".git\\kdsah-hq\\codex-hook.cmd";
 const TOKEN_FILE_RELATIVE = ".git\\kdsah-hq\\agent.json";
 
 export interface CodexAdapterOptions {
-  hqUrl: () => string;
+  /** HQ's URL as this agent reaches it (127.0.0.1 locally; host.docker.internal from an sbx VM). */
+  hqUrl: (agent: Agent) => string;
   tokenFor: (agentId: string) => string;
   /** The Codex binary (default `codex` on PATH); never a `.cmd`/`.bat` shim on Windows. */
   binary?: string;
@@ -74,17 +77,25 @@ export const createCodexAdapter = (options: CodexAdapterOptions): AgentAdapter =
   const nodePath = (): string => options.nodePath ?? process.execPath;
 
   const overrides = (agent: Agent): string[] => {
-    const hqUrl = options.hqUrl().replace(/\/+$/u, "");
-    const tokenFile = tokenFilePath(options.workspaceOf(agent.id));
-    const bridgePath = options.bridgePath ?? hookBridgeBin();
+    const hqUrl = options.hqUrl(agent).replace(/\/+$/u, "");
+    const workspace = options.workspaceOf(agent.id);
+    const tokenFile = tokenFilePath(workspace);
+    // Inside an sbx VM (Linux) HQ's install paths do not exist: the bridge copy runs with the VM's node.
+    const sbx = agent.sandboxMode === "sbx";
+    const hookNode = sbx ? "node" : nodePath();
+    const bridgePath = sbx ? join(workspace, VM_BRIDGE) : (options.bridgePath ?? hookBridgeBin());
     const hooks = CODEX_HOOKS.flatMap((hook) => {
-      const input = { nodePath: nodePath(), bridgePath, hqUrl, agentId: agent.id, tokenFile, hook };
+      const input = { nodePath: hookNode, bridgePath, hqUrl, agentId: agent.id, tokenFile, hook };
       const entry: Record<string, TomlValue> = {
         hooks: [
           {
             type: "command",
             command: bridgeCommand(input),
-            commandWindows: `${CODEX_WINDOWS_SHIM} ${hqUrl} ${agent.id} ${TOKEN_FILE_RELATIVE} ${hook}`,
+            ...(sbx
+              ? {}
+              : {
+                  commandWindows: `${CODEX_WINDOWS_SHIM} ${hqUrl} ${agent.id} ${TOKEN_FILE_RELATIVE} ${hook}`,
+                }),
             // SessionEnd runs while Codex shuts down: never hold it up for long.
             timeout: hook === "SessionEnd" ? 5 : 60,
           },
@@ -93,13 +104,26 @@ export const createCodexAdapter = (options: CodexAdapterOptions): AgentAdapter =
       if (TOOL_HOOKS.has(hook)) entry.matcher = "*";
       return override(["hooks", hook], [entry]);
     });
-    const mcp = override(["mcp_servers", CODEX_MCP_SERVER], {
-      command: nodePath(),
-      args: [options.proxyPath ?? mcpProxyBin(), hqUrl, tokenFile],
-      required: true,
-      startup_timeout_sec: 20,
-      tool_timeout_sec: 120,
-    });
+    // In sbx the VM cannot start HQ's proxy; Codex talks HTTP MCP with the token from the sandbox's
+    // env file (ADR 0019). Locally the stdio proxy keeps the token out of every environment.
+    const mcp = override(
+      ["mcp_servers", CODEX_MCP_SERVER],
+      sbx
+        ? {
+            url: `${hqUrl}/mcp`,
+            bearer_token_env_var: "HQ_AGENT_TOKEN",
+            required: true,
+            startup_timeout_sec: 20,
+            tool_timeout_sec: 120,
+          }
+        : {
+            command: nodePath(),
+            args: [options.proxyPath ?? mcpProxyBin(), hqUrl, tokenFile],
+            required: true,
+            startup_timeout_sec: 20,
+            tool_timeout_sec: 120,
+          },
+    );
     // A user's `features.hooks = false` must not switch HQ's hooks (the guard) off.
     return [...override(["features", "hooks"], true), ...mcp, ...hooks];
   };
@@ -136,6 +160,8 @@ export const createCodexAdapter = (options: CodexAdapterOptions): AgentAdapter =
 
     writeConfig: (agent, workspace) => {
       writeTokenFile(workspace, options.tokenFor(agent.id));
+      if (agent.sandboxMode === "sbx")
+        copyBridgeInto(workspace, options.bridgePath ?? hookBridgeBin());
       writePrivate(
         join(hqGitDir(workspace), "codex-hook.cmd"),
         codexWindowsShim(nodePath(), options.bridgePath ?? hookBridgeBin()),

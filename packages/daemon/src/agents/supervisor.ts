@@ -254,12 +254,25 @@ export const createAgentSupervisor = (deps: {
         });
       }
       const handle = await runtime.sandbox?.create(agent, workspace);
-      await runtime.sessionHost.start(agent, runtime.adapter.launchCommand(agent), workspace, {
+      const env = {
         ...runtime.sessionEnv,
         ...(prompt === undefined ? {} : { HQ_RESUME_PROMPT: prompt }),
         // Last: a runtime's variables must never replace the sandbox's proxy settings.
         ...handle?.env,
-      });
+      };
+      const launch = runtime.adapter.launchCommand(agent);
+      if (handle?.wrap === undefined) {
+        await runtime.sessionHost.start(agent, launch, workspace, env);
+      } else {
+        // sbx runs the agent itself: its environment goes into the sandbox, never the host command
+        // line. Codex reaches Team MCP over HTTP with the agent's own token (the VM cannot start HQ's
+        // stdio proxy); Claude reads it from its MCP config, so only Codex gets it (ADR 0019).
+        const command = handle.wrap(
+          launch,
+          agent.cli === "codex" ? { ...env, HQ_AGENT_TOKEN: token } : env,
+        );
+        await runtime.sessionHost.start(agent, command, workspace, {});
+      }
       deps.mirrors?.attach(projectId, agentId, runtime.sessionHost);
     } catch (error: unknown) {
       // No session: its sandbox (a Lite proxy) goes too, and the token minted for it must not stay
