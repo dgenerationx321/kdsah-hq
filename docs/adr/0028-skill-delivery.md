@@ -40,7 +40,7 @@ folder the repository itself tracks is protected.
    fetch when a server refuses one) from `https://github.com/<source>` into a temporary bare repository,
    and the skill's files are read straight from the commit's tree (`ls-tree` + `cat-file`) — no
    checkout, so the user's git settings (line endings, filters, links) cannot change a byte, and a
-   committed symbolic link is never followed (a link or submodule inside the skill refuses it). The skill
+   committed symbolic link is never followed (a link or submodule inside the skill refuses it). File names must be safe on every OS (no backslash, colon, control character, trailing dot or space, or Windows device name), and every write is checked to stay inside its folder. The skill
    is the folder whose `SKILL.md` names it (`skills/<skill>/` first). The files go to
    `~/.kdsah-hq/skills-cache/<owner>/<repo>@<sha>/<skill>/`, staged and moved into place. One skill is
    fetched or verified at a time (single flight per skill). Before every delivery the cached copy is

@@ -11,6 +11,7 @@ import { dirname, join } from "node:path";
 import { z } from "zod";
 import { runGit } from "@kdsah-hq/adapters-git";
 import type { Deliverable } from "./context.js";
+import { writeSkillFile } from "./folder.js";
 
 /** The skill folders HQ may write into (one per agent CLI, §1.10.1). */
 export const SKILL_DIRS = [".claude/skills", ".agents/skills"] as const;
@@ -47,7 +48,10 @@ const writeManifest = (path: string, manifest: Manifest): void => {
   writeFileSync(path, `${JSON.stringify(manifest, null, 2)}\n`, { mode: 0o600 });
 };
 
-/** Top-level folder names under `dir` that git tracks (HQ never touches a tracked file, ADR 0014). */
+/**
+ * Top-level folder names under `dir` that git tracks, lowercased (HQ never touches a tracked file,
+ * ADR 0014; on Windows and macOS `React` and `react` are one folder).
+ */
 const trackedNames = async (workspace: string, dir: string): Promise<Set<string>> => {
   const { stdout } = await runGit(["ls-files", "-z", "--", dir], { cwd: workspace });
   const prefix = `${dir}/`;
@@ -55,7 +59,7 @@ const trackedNames = async (workspace: string, dir: string): Promise<Set<string>
     stdout
       .split("\0")
       .filter((p) => p.startsWith(prefix))
-      .map((p) => p.slice(prefix.length).split("/")[0] ?? "")
+      .map((p) => (p.slice(prefix.length).split("/")[0] ?? "").toLowerCase())
       .filter((n) => n !== ""),
   );
 };
@@ -112,8 +116,10 @@ export const deliverSkills = async (input: {
   if (previous !== undefined && confined(workspace, previous.skillsDir)) {
     const tracked = await trackedNames(workspace, previous.skillsDir);
     for (const name of previous.names) {
-      const keep = previous.skillsDir === skillsDir && wanted.some((s) => s.name === name);
-      if (!keep && !tracked.has(name)) {
+      const keep =
+        previous.skillsDir === skillsDir &&
+        wanted.some((s) => s.name.toLowerCase() === name.toLowerCase());
+      if (!keep && !tracked.has(name.toLowerCase())) {
         rmSync(join(workspace, previous.skillsDir, name), { recursive: true, force: true });
       }
     }
@@ -130,15 +136,17 @@ export const deliverSkills = async (input: {
   }
 
   const tracked = await trackedNames(workspace, skillsDir);
-  const ours = new Set(previous?.skillsDir === skillsDir ? previous.names : []);
+  const ours = new Set(
+    (previous?.skillsDir === skillsDir ? previous.names : []).map((n) => n.toLowerCase()),
+  );
   const toWrite = wanted.filter((skill) => {
-    if (tracked.has(skill.name)) {
+    if (tracked.has(skill.name.toLowerCase())) {
       warnings.push(
         `${skillsDir}/${skill.name} is part of the repository, so HQ's skill of that name was not copied`,
       );
       return false;
     }
-    if (existsSync(join(workspace, skillsDir, skill.name)) && !ours.has(skill.name)) {
+    if (existsSync(join(workspace, skillsDir, skill.name)) && !ours.has(skill.name.toLowerCase())) {
       warnings.push(
         `${skillsDir}/${skill.name} exists and was not written by HQ, so it was left as is`,
       );
@@ -149,18 +157,19 @@ export const deliverSkills = async (input: {
   // Before any copy: everything HQ may have written, so a crash midway is cleaned up next time.
   writeManifest(input.manifestPath, {
     skillsDir,
-    names: [...new Set([...ours, ...toWrite.map((s) => s.name)])],
+    names: [
+      ...new Set([
+        ...(previous?.skillsDir === skillsDir ? previous.names : []),
+        ...toWrite.map((s) => s.name),
+      ]),
+    ],
   });
 
   for (const skill of toWrite) {
     const target = join(workspace, skillsDir, skill.name);
     rmSync(target, { recursive: true, force: true });
     mkdirSync(target, { recursive: true });
-    for (const file of skill.files) {
-      const path = join(target, ...file.path.split("/"));
-      mkdirSync(dirname(path), { recursive: true });
-      writeFileSync(path, file.bytes);
-    }
+    for (const file of skill.files) writeSkillFile(target, file);
     if (skill.addendum !== undefined && skill.addendum.body !== "") {
       appendFileSync(
         join(target, "SKILL.md"),

@@ -46,3 +46,5 @@ Stopped at / next step: PR, independent review, CI.
 - yarn.lock picks the declared range's version; declared ranges marked; registry skills go only where
   their stack is detected; skill names compare case-insensitively; every skip warns.
 - Tests for each, including a hostile record, committed links, autocrlf and concurrent starts.
+- Second review: tree names unsafe on Windows (backslash, colon, devices, trailing dot) refused and
+  every write confined to its folder; tracked folders compared case-insensitively.

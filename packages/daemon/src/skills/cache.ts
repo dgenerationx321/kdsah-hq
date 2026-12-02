@@ -1,14 +1,16 @@
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { readGitBlob, runGit } from "@kdsah-hq/adapters-git";
 import { HqError, type LockedSkill } from "@kdsah-hq/shared";
 import {
   hashSkillFiles,
+  isSafeSkillPath,
   MAX_SKILL_BYTES,
   MAX_SKILL_FILES,
   readSkillFolder,
+  writeSkillFile,
   type SkillFile,
 } from "./folder.js";
 
@@ -165,8 +167,8 @@ const readSkillFromTree = async (repo: string, pin: SkillPin): Promise<SkillFile
   const files: SkillFile[] = [];
   for (const entry of inside) {
     const path = entry.path.slice(prefix.length + 1);
-    if (path.split("/").some((part) => part === "" || part === "." || part === "..")) {
-      throw new HqError("VALIDATION_FAILED", `The skill has an unsafe path (${path})`);
+    if (!isSafeSkillPath(path)) {
+      throw new HqError("VALIDATION_FAILED", `The skill has an unsafe file name (${path})`);
     }
     files.push({ path, bytes: await readGitBlob(repo, entry.sha, MAX_SKILL_BYTES + 1) });
   }
@@ -178,11 +180,7 @@ const publish = (cacheDir: string, target: string, files: readonly SkillFile[]):
   const staged = join(cacheDir, `.stage-${randomBytes(6).toString("hex")}`);
   try {
     mkdirSync(staged, { recursive: true });
-    for (const file of files) {
-      const path = join(staged, ...file.path.split("/"));
-      mkdirSync(dirname(path), { recursive: true });
-      writeFileSync(path, file.bytes);
-    }
+    for (const file of files) writeSkillFile(staged, file);
     rmSync(target, { recursive: true, force: true });
     mkdirSync(dirname(target), { recursive: true });
     renameSync(staged, target);

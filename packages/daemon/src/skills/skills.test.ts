@@ -7,6 +7,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -68,8 +69,32 @@ const commitLink = async (repo: string, path: string, target: string): Promise<s
   writeFileSync(file, target);
   const blob = (await git(repo, ["hash-object", "-w", file])).stdout.trim();
   await git(repo, ["update-index", "--add", "--cacheinfo", `120000,${blob},${path}`]);
-  await git(repo, ["commit", "--quiet", "-m", `link ${path}`]);
+  await git(repo, [...IDENTITY, "commit", "--quiet", "-m", `link ${path}`]);
   return head(repo);
+};
+
+/** CI machines have no git identity of their own. */
+const IDENTITY = ["-c", "user.name=Test", "-c", "user.email=test@example.com"];
+
+/** A commit whose skill folder holds one extra file under any tree name (git itself refuses some). */
+const commitOddName = (repo: string, name: string): string => {
+  const blob = (text: string): string => {
+    const file = join(temp(), "blob");
+    writeFileSync(file, text);
+    return execFileSync("git", ["hash-object", "-w", file], { cwd: repo }).toString().trim();
+  };
+  const tree = (lines: string[]): string =>
+    execFileSync("git", ["mktree"], { cwd: repo, input: `${lines.join("\n")}\n` })
+      .toString()
+      .trim();
+  const skill = tree([
+    `100644 blob ${blob(skillMd("evil"))}\tSKILL.md`,
+    `100644 blob ${blob("pwned")}\t${name}`,
+  ]);
+  const root = tree([`040000 tree ${tree([`040000 tree ${skill}\tevil`])}\tskills`]);
+  return execFileSync("git", [...IDENTITY, "commit-tree", root, "-m", "odd"], { cwd: repo })
+    .toString()
+    .trim();
 };
 
 const lockFor = (
@@ -321,6 +346,20 @@ describe("third-party skills: cache, verify, install (§1.10 skill safety)", () 
     );
   });
 
+  it("refuses tree names that would leave the folder on Windows (backslash, colon, devices)", async () => {
+    const { repo } = await sourceRepo({ "README.md": "vendor" });
+    const cacheDir = join(temp(), "cache");
+    const cache = createSkillCache({ cacheDir, gitUrl: () => repo });
+    for (const name of ["a\\..\\..\\..\\escaped.txt", "a:stream", "CON", "trailing."]) {
+      const ref = commitOddName(repo, name);
+      await expect(cache.fetch({ source: "a/b", skill: "evil", ref })).rejects.toThrow(
+        /unsafe file name/u,
+      );
+    }
+    expect(existsSync(join(dirname(cacheDir), "escaped.txt"))).toBe(false);
+    expect(existsSync(join(cacheDir, "escaped.txt"))).toBe(false);
+  });
+
   it("previews tier, scripts and an update's diff, then writes the lock", async () => {
     const { repo, sha } = await sourceRepo({ "skills/pdf-tools/SKILL.md": skillMd("pdf-tools") });
     const project = temp();
@@ -452,11 +491,8 @@ describe("delivery into a workspace (§1.10.1, ADR 0028 §7)", () => {
   it("never writes through a skills folder the repository made a link", async () => {
     const { ws, manifest } = await workspace();
     const outside = temp();
-    try {
-      symlinkSync(outside, join(ws, ".claude"), "junction");
-    } catch {
-      return; // no link permission on this account
-    }
+    // A junction needs no privilege on Windows; elsewhere "junction" is a plain directory link.
+    symlinkSync(outside, join(ws, ".claude"), "junction");
     const result = await deliverSkills({
       workspace: ws,
       skillsDir: ".claude/skills",
@@ -466,6 +502,34 @@ describe("delivery into a workspace (§1.10.1, ADR 0028 §7)", () => {
     expect(result.paths).toEqual([]);
     expect(result.warnings.join(" ")).toMatch(/is a link or a file/u);
     expect(existsSync(join(outside, "skills"))).toBe(false);
+  });
+
+  it("treats a tracked folder as the repository's whatever its case", async () => {
+    const { ws, manifest } = await workspace();
+    const deliver = (skills: Deliverable[]) =>
+      deliverSkills({ workspace: ws, skillsDir: ".claude/skills", manifestPath: manifest, skills });
+    await deliver([skill("react")]);
+    // Later the repository starts tracking the same folder under another case.
+    rmSync(join(ws, ".claude/skills/react"), { recursive: true, force: true });
+    await commitFile(ws, ".claude/skills/React/SKILL.md", "the team's own");
+    expect((await deliver([skill("react")])).paths).toEqual([]);
+    expect(readFileSync(join(ws, ".claude/skills/React/SKILL.md"), "utf8")).toBe("the team's own");
+    await deliver([]);
+    expect(readFileSync(join(ws, ".claude/skills/React/SKILL.md"), "utf8")).toBe("the team's own");
+  });
+
+  it("removes only the link when a folder it once wrote has become a link", async () => {
+    const { ws, manifest } = await workspace();
+    const deliver = (skills: Deliverable[]) =>
+      deliverSkills({ workspace: ws, skillsDir: ".claude/skills", manifestPath: manifest, skills });
+    await deliver([skill("x-skill")]);
+    const outside = temp();
+    write(outside, "keep.txt", "precious");
+    rmSync(join(ws, ".claude/skills/x-skill"), { recursive: true, force: true });
+    symlinkSync(outside, join(ws, ".claude/skills/x-skill"), "junction");
+    await deliver([]);
+    expect(readFileSync(join(outside, "keep.txt"), "utf8")).toBe("precious");
+    expect(existsSync(join(ws, ".claude/skills/x-skill"))).toBe(false);
   });
 
   it("gives an agent its role's skills, the project's skills and its stack in context", async () => {

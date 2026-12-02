@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { lstatSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import type { SkillFiles } from "@kdsah-hq/core";
 import { HqError } from "@kdsah-hq/shared";
 
@@ -45,6 +45,9 @@ export const readSkillFolder = (dir: string): SkillFile[] => {
           "VALIDATION_FAILED",
           `The skill is too large (at most ${String(MAX_SKILL_FILES)} files and 5 MB)`,
         );
+      }
+      if (!isSafeSkillPath(path)) {
+        throw new HqError("VALIDATION_FAILED", `The skill has an unsafe file name (${path})`);
       }
       files.push({ path, bytes: readFileSync(full) });
     }
@@ -91,4 +94,41 @@ export const toSkillFiles = (files: readonly SkillFile[]): SkillFiles => {
       text === undefined || text.includes("\uFFFD") ? { sha256: sha256(f.bytes) } : text;
   }
   return out;
+};
+
+const WINDOWS_DEVICE = /^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\..*)?$/iu;
+
+/**
+ * Whether a skill's relative POSIX path is safe to write on every OS: plain segments only — no `.`/`..`,
+ * no backslash or colon (a Windows separator or alternate data stream), no control characters, no
+ * trailing dot or space (Windows aliases), no device names (CON, NUL, COM1…).
+ */
+export const isSafeSkillPath = (path: string): boolean =>
+  path !== "" &&
+  path
+    .split("/")
+    .every(
+      (part) =>
+        part !== "" &&
+        part !== "." &&
+        part !== ".." &&
+        !Array.from(part).some(
+          (c) => c === "\\" || c === ":" || c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127,
+        ) &&
+        !/[. ]$/u.test(part) &&
+        !WINDOWS_DEVICE.test(part),
+    );
+
+/** Writes a skill file under `base`, refusing any path that would land outside it. */
+export const writeSkillFile = (base: string, file: SkillFile): void => {
+  if (!isSafeSkillPath(file.path)) {
+    throw new HqError("VALIDATION_FAILED", `The skill has an unsafe file name (${file.path})`);
+  }
+  const target = resolve(base, ...file.path.split("/"));
+  const rel = relative(resolve(base), target);
+  if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) {
+    throw new HqError("VALIDATION_FAILED", `The skill file ${file.path} would leave its folder`);
+  }
+  mkdirSync(dirname(target), { recursive: true });
+  writeFileSync(target, file.bytes);
 };
