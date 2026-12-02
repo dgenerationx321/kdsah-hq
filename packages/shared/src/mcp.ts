@@ -76,7 +76,10 @@ export const updateTask = z
       );
       return input.remove !== changed;
     },
-    { error: "must either remove the task or change at least one field, not both" },
+    {
+      path: ["remove"],
+      error: "must be true with no other field, or false with at least one field to change",
+    },
   );
 export type UpdateTaskInput = z.infer<typeof updateTask>;
 

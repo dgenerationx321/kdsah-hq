@@ -1210,7 +1210,7 @@ export const submitGateReport = z.object({
 });
 ```
 
-Inputs for the §1.8 tools not shown here (`get_my_task`, `set_my_status`, `check_inbox`, `ask_user`, `read_plan`, `list_workers`, `set_priority`) are defined in ADR 0007; `create_milestone` (`milestoneId`, `title`, `goal`, `acceptance`) and `update_task` (`taskId`, `reason`, `remove`, any `create_task` field) in ADR 0025, which also adds `implements` (design sections) and `sizeReason` (why an L task stays whole) to `create_task`. The planner tools write the lead's draft plan. Role checks live in one table (`tool → allowed roles`) in `daemon/mcp/acl.ts`; tests assert every tool has an entry. Validation errors are written in plain sentences ("Task M2-T07 has size L; split it or add a reason") because the agent reads them.
+Inputs for the §1.8 tools not shown here (`get_my_task`, `set_my_status`, `check_inbox`, `ask_user`, `read_plan`, `list_workers`, `set_priority`) are defined in ADR 0007; `create_milestone` (`milestoneId`, `title`, `goal`, `acceptance`) and `update_task` (`taskId`, `reason`, `remove`, any `create_task` field) in ADR 0025, which also adds `implements` (design sections) and `sizeReason` (why an L task stays whole) to `create_task`, and upper limits per call (body ≤ 8000 characters, ≤ 200 `files`, ≤ 100 `shared`, ≤ 50 acceptance criteria of ≤ 500 characters). The planner tools write the lead's draft plan. Role checks live in one table (`tool → allowed roles`) in `daemon/mcp/acl.ts`; tests assert every tool has an entry. Validation errors are written in plain sentences ("Task M2-T07 has size L; split it or add a reason") because the agent reads them.
 
 ## 2.5 Scheduler and recovery algorithms
 

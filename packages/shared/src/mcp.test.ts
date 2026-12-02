@@ -164,7 +164,7 @@ describe("MCP tool inputs not spelled out in §2.4 (ADR 0007)", () => {
       { taskId: "M1-T02", reason: "Both at once", remove: true, size: "S" },
     ]) {
       expect(reasons(updateTask.safeParse(input))).toEqual([
-        "value must either remove the task or change at least one field, not both",
+        "remove must be true with no other field, or false with at least one field to change",
       ]);
     }
   });
