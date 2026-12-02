@@ -712,7 +712,7 @@ The wizard detects the OS, shows only that OS's commands, verifies each step wit
 **Wizard steps**
 
 1. Machine check: OS, RAM, CPU → suggested max agents.
-2. Prerequisites: Node 22+, git, `gh` or `glab`, tmux 3.2+ (macOS/Linux), optional Docker sbx.
+2. Prerequisites: Node 22+, git, tmux 3.2+ (macOS/Linux), a working OS keychain, optional Docker sbx; `gh` or `glab` optional (HQ uses the GitHub and GitLab APIs itself, ADR 0020/0021).
 3. Sandbox mode: sbx or Lite (with plain-language trade-off).
 4. Connect repo (local, URL, or new) and git credentials; offer default-branch protection.
 5. Connect AI accounts (Claude subscription / API key, ChatGPT / OpenAI key).

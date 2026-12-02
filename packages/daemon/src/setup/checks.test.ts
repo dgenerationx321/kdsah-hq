@@ -103,6 +103,46 @@ describe("setup checks", () => {
     expect(report.ok).toBe(false);
   });
 
+  it("need tmux 3.2 or newer, and no longer require gh or glab (HQ uses their APIs)", async () => {
+    const report = await runSetupChecks(env("linux", { git: everything.git, tmux: "tmux 3.1c" }));
+    expect(report.checks.find((c) => c.id === "tmux")).toMatchObject({
+      status: "outdated",
+      version: "3.1",
+      required: true,
+    });
+    expect(report.checks.find((c) => c.id === "gh-or-glab")).toMatchObject({
+      status: "missing",
+      required: false,
+    });
+    expect(report.ok).toBe(false);
+    const fine = await runSetupChecks(env("linux", { git: everything.git, tmux: "tmux 3.2a" }));
+    expect(fine.ok).toBe(true);
+  });
+
+  it("check the OS keychain and pass on its plain reason and fix", async () => {
+    const locked = {
+      ...env("linux", everything),
+      keychain: () =>
+        Promise.resolve({
+          message: "The OS keychain did not answer (it may be locked or waiting for a prompt)",
+          fix: "Install and unlock a Secret Service keyring",
+        }),
+    };
+    const report = await runSetupChecks(locked);
+    expect(report.checks.find((c) => c.id === "keychain")).toMatchObject({
+      status: "missing",
+      required: true,
+      fix: "Install and unlock a Secret Service keyring",
+    });
+    expect(report.ok).toBe(false);
+    const ready = await runSetupChecks({
+      ...env("linux", everything),
+      keychain: () => Promise.resolve(undefined),
+    });
+    expect(ready.checks.find((c) => c.id === "keychain")?.status).toBe("ok");
+    expect(ready.ok).toBe(true);
+  });
+
   it("explain every tool in one plain sentence", async () => {
     const report = await runSetupChecks(env("darwin", {}));
     for (const check of report.checks) expect(check.explain).toMatch(/^[A-Z].+\.$/);
@@ -120,7 +160,7 @@ describe("GET /api/setup/checks", () => {
         checks: unknown[];
         machine: object;
       };
-      expect(report.checks).toHaveLength(5);
+      expect(report.checks).toHaveLength(6);
       expect(report.machine).toHaveProperty("suggestedMaxAgents");
     } finally {
       await h.cleanup();

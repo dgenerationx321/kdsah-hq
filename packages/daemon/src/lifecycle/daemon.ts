@@ -18,6 +18,7 @@ import {
   type AgentSupervisor,
   type AgentWiring,
 } from "../agents/supervisor.js";
+import type { WiringContext } from "../agents/real-wiring.js";
 import { createProjectRegistry, type ProjectRegistry } from "../projects/registry.js";
 import { createKeychainSecretStore } from "../secrets/keychain.js";
 import { openGlobalDb, type GlobalDb } from "../storage/global/open-global-db.js";
@@ -45,8 +46,11 @@ export interface StartDaemonOptions {
   ws?: WsHubOptions;
   /** Machine facts for the setup checks (tests). */
   checkEnv?: () => CheckEnv;
-  /** How agents, sessions and git providers are wired per project (tests now; real CLIs in Phase 1). */
-  agents?: AgentWiring;
+  /**
+   * How agents, sessions and git providers are wired per project: a wiring (tests), or a factory that
+   * builds one from the daemon's services (the real wiring, `main.ts`).
+   */
+  agents?: AgentWiring | ((ctx: WiringContext) => AgentWiring);
   /** Overrides every projection's snapshot interval (tests). */
   snapshotEvery?: number;
   /** Where secrets live; the OS keychain by default (tests inject an in-memory store). */
@@ -168,11 +172,8 @@ export const startDaemon = async (options: StartDaemonOptions): Promise<RunningD
       port: () => boundPortForApprovals,
       logger: logger.port,
     });
-    const accounts = createAccountRepository({
-      globalDb,
-      secrets: options.secretStore ?? createKeychainSecretStore({ registry: secrets }),
-      clock,
-    });
+    const secretStore = options.secretStore ?? createKeychainSecretStore({ registry: secrets });
+    const accounts = createAccountRepository({ globalDb, secrets: secretStore, clock });
 
     const registry = createProjectRegistry({
       home,
@@ -198,13 +199,26 @@ export const startDaemon = async (options: StartDaemonOptions): Promise<RunningD
     undo.push(() => {
       mirrors.closeAll();
     });
+    let boundPort = 0;
+    const wiring =
+      typeof options.agents === "function"
+        ? options.agents({
+            home,
+            registry,
+            accounts,
+            network,
+            secrets: secretStore,
+            port: () => boundPort,
+            logger: logger.port,
+          })
+        : options.agents;
     const supervisor =
-      options.agents === undefined
+      wiring === undefined
         ? undefined
         : createAgentSupervisor({
             home,
             registry,
-            wiring: options.agents,
+            wiring,
             logger: logger.port,
             canStartAgents: () => approvals.hasPasskey(),
             mirrors,
@@ -226,7 +240,6 @@ export const startDaemon = async (options: StartDaemonOptions): Promise<RunningD
     secrets.add(tokens.local);
     secrets.add(tokens.browser);
 
-    let boundPort = 0;
     let requestStop: () => void = () => undefined;
     const app = await buildServer({
       logger: logger.pino,

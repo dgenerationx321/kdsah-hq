@@ -1,5 +1,8 @@
 import { availableParallelism, release, totalmem } from "node:os";
-import type { SetupCheck, SetupReport } from "@kdsah-hq/shared";
+import { tmuxVersionOk } from "@kdsah-hq/adapters-agent";
+import { isHqError, type SecretRef, type SetupCheck, type SetupReport } from "@kdsah-hq/shared";
+import { createSecretRegistry } from "../log/secret-registry.js";
+import { createKeychainSecretStore } from "../secrets/keychain.js";
 import { compareVersions } from "../lifecycle/version.js";
 import { systemExec, type Exec } from "./exec.js";
 import { INSTALL, type SetupOs } from "./install-commands.js";
@@ -14,7 +17,27 @@ export interface CheckEnv {
   cpus: number;
   nodeVersion: string;
   exec: Exec;
+  /**
+   * Whether the OS keychain answers: `undefined` when it does, else HQ's plain reason (and fix).
+   * Absent: not checked (tests of other tools).
+   */
+  keychain?: () => Promise<{ message: string; fix?: string } | undefined>;
 }
+
+/** Asks the keychain for an entry that never exists: no prompt, and a locked or missing store says so. */
+const probeKeychain = async (): Promise<{ message: string; fix?: string } | undefined> => {
+  try {
+    await createKeychainSecretStore({ registry: createSecretRegistry() }).has(
+      "setup-probe" as SecretRef,
+    );
+    return undefined;
+  } catch (error) {
+    if (isHqError(error)) {
+      return { message: error.message, ...(error.fix === undefined ? {} : { fix: error.fix }) };
+    }
+    return { message: String(error) };
+  }
+};
 
 export const systemCheckEnv = (): CheckEnv => ({
   platform: process.platform,
@@ -23,6 +46,9 @@ export const systemCheckEnv = (): CheckEnv => ({
   cpus: availableParallelism(),
   nodeVersion: process.versions.node,
   exec: systemExec,
+  // Skippable for machines that keep no tokens here (sbx-only servers) and for test runs, which must
+  // never touch the real keychain.
+  ...(process.env.KDSAH_HQ_KEYCHAIN_CHECK === "skip" ? {} : { keychain: probeKeychain }),
 });
 
 /**
@@ -87,14 +113,18 @@ export const runSetupChecks = async (env: CheckEnv = systemCheckEnv()): Promise<
       id: "gh-or-glab",
       label: "GitHub CLI (gh) or GitLab CLI (glab)",
       status: providerVersion === undefined ? "missing" : "ok",
-      required: true,
+      // HQ talks to GitHub and GitLab over their APIs itself (ADR 0020, ADR 0021).
+      required: false,
       ...(providerVersion === undefined ? {} : { version: providerVersion }),
-      explain: "Lets KDSah-HQ open and merge pull requests on GitHub, or merge requests on GitLab.",
+      explain:
+        "Optional: handy for looking at the repository yourself; KDSah-HQ talks to GitHub and GitLab directly.",
     },
     INSTALL.gh[os],
   );
 
-  const tmuxVersion = os === "windows" ? undefined : await probe(env.exec, "tmux", ["-V"]);
+  const tmuxRun = os === "windows" ? undefined : await env.exec("tmux", ["-V"]);
+  const tmuxVersion = tmuxRun?.ok === true ? (versionIn(tmuxRun.stdout) ?? "unknown") : undefined;
+  const tmuxNew = tmuxRun?.ok === true && tmuxVersionOk(tmuxRun.stdout);
   const tmux: SetupCheck =
     os === "windows"
       ? {
@@ -108,8 +138,8 @@ export const runSetupChecks = async (env: CheckEnv = systemCheckEnv()): Promise<
       : withFix(
           {
             id: "tmux",
-            label: "tmux",
-            status: tmuxVersion === undefined ? "missing" : "ok",
+            label: "tmux 3.2 or newer",
+            status: tmuxVersion === undefined ? "missing" : tmuxNew ? "ok" : "outdated",
             required: true,
             ...(tmuxVersion === undefined ? {} : { version: tmuxVersion }),
             explain: "Keeps agent terminals running even if the daemon restarts.",
@@ -130,7 +160,21 @@ export const runSetupChecks = async (env: CheckEnv = systemCheckEnv()): Promise<
     INSTALL.sbx[os],
   );
 
-  const checks = [node, git, gh, tmux, sbx];
+  const keychainProblem = env.keychain === undefined ? undefined : await env.keychain();
+  const keychain: SetupCheck = {
+    id: "keychain",
+    label: "OS keychain",
+    status:
+      env.keychain === undefined ? "skipped" : keychainProblem === undefined ? "ok" : "missing",
+    required: env.keychain !== undefined,
+    explain:
+      keychainProblem === undefined
+        ? "Keeps your tokens safe; KDSah-HQ never writes them to files."
+        : `Keeps your tokens safe, but it did not answer: ${keychainProblem.message.replace(/\.?$/u, ".")}`,
+    ...(keychainProblem?.fix === undefined ? {} : { fix: keychainProblem.fix }),
+  };
+
+  const checks = [node, git, gh, tmux, sbx, keychain];
   return {
     machine: {
       os,

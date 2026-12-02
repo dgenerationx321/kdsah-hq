@@ -3,6 +3,7 @@ import { url as inspectorUrl } from "node:inspector";
 import { createRequire } from "node:module";
 import { parseArgs } from "node:util";
 import { isHqError } from "@kdsah-hq/shared";
+import { createRealWiring } from "./agents/real-wiring.js";
 import { resolveHome } from "./home.js";
 import { startDaemon } from "./lifecycle/daemon.js";
 import { parsePort } from "./lifecycle/port.js";
@@ -26,6 +27,8 @@ const main = async (): Promise<void> => {
     home: resolveHome(),
     version,
     port,
+    // Real CLIs, sandboxes and git providers (P1-15); the fake wiring lives in testing/main-fake.ts.
+    agents: (ctx) => createRealWiring(ctx),
     ...(values["log-level"] === undefined ? {} : { logLevel: values["log-level"] }),
   });
 

@@ -6,6 +6,7 @@ export {
   createPtySessionHost,
   createTmuxSessionHost,
   tmuxSocketFor,
+  tmuxVersionOk,
 } from "./session/index.js";
 export {
   CLAUDE_MCP,
