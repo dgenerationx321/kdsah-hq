@@ -258,6 +258,7 @@ const team = (over: Partial<ProposeTeamInput> = {}, input: Partial<TeamInput> = 
     planRoles: new Set(["frontend-dev", "backend-dev"]),
     milestones: new Set(["M1", "M2"]),
     machineMax: 6,
+    lead: { cli: "codex" },
     ...input,
   });
 
@@ -292,7 +293,7 @@ describe("team validation", () => {
     );
     // Two claude agents plus a claude lead: three for an account that allows two.
     expect(
-      team({}, { accountMax: { claude: 2 }, leadCli: "claude" }).problems.map((p) => p.code),
+      team({}, { accountMax: { claude: 2 }, lead: { cli: "claude" } }).problems.map((p) => p.code),
     ).toEqual(["too-many-for-account"]);
     expect(team({}, { accountMax: { claude: 2 } }).problems).toEqual([]);
     expect(team({}, { accountMax: { claude: 1 } }).problems.map((p) => p.code)).toEqual([

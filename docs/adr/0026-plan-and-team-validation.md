@@ -38,6 +38,8 @@ path patterns "overlap", or what "progress" weighs.
 ## Consequences
 
 - The lead's skills quote these sentences; a test keeps them in step (P2-02).
+- A need on a reverted task is accepted: a reverted task goes back to `todo` (§2.1) and will be done again;
+  only cancelled tasks never finish.
 - Budget is not a hard gate at proposal time (prices are per model and the estimate is coarse); budgets
   stop work at 80/100 % while running (P2-15).
 

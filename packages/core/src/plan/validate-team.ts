@@ -33,9 +33,11 @@ export interface TeamInput {
   machineMax: number;
   /** Per CLI, how many agents its connected accounts allow; absent: no known limit. */
   accountMax?: Partial<Record<"claude" | "codex", number>>;
-  /** Plus the lead, who is always on the team (counted against its CLI's accounts too). */
-  includeLead?: boolean;
-  leadCli?: "claude" | "codex";
+  /**
+   * The lead, always on the team: counted against the machine and against its own CLI's accounts.
+   * Required, so a caller can never leave the lead uncounted by omission; `null` only when there is none.
+   */
+  lead: { cli: "claude" | "codex" } | null;
   dailyBudgetUsd?: number;
 }
 
@@ -68,7 +70,7 @@ export const validateTeam = (input: TeamInput): TeamCheck => {
   }
 
   const total =
-    proposal.agents.reduce((sum, a) => sum + a.count, 0) + (input.includeLead === false ? 0 : 1);
+    proposal.agents.reduce((sum, a) => sum + a.count, 0) + (input.lead === null ? 0 : 1);
   if (total > input.machineMax) {
     problems.push({
       code: "too-many-agents",
@@ -78,7 +80,7 @@ export const validateTeam = (input: TeamInput): TeamCheck => {
   for (const cli of ["claude", "codex"] as const) {
     const max = input.accountMax?.[cli];
     if (max === undefined) continue;
-    const lead = input.includeLead !== false && input.leadCli === cli ? 1 : 0;
+    const lead = input.lead?.cli === cli ? 1 : 0;
     const wanted =
       proposal.agents.filter((a) => a.cli === cli).reduce((s, a) => s + a.count, 0) + lead;
     if (wanted > max) {

@@ -4,8 +4,8 @@ Spec: full-project.md §1.9, §1.10.1, §2.4; ADR 0025, ADR 0026.
 Goal: pure `core` functions that refuse a bad plan or team with reasons the lead can act on, and compute
 progress — used by the planner tools (P2-07) and the team proposal (P2-08).
 Branch: `feat/p2-plan-core`
-Status: In progress (autonomous mode)
-Stopped at / next step: PR, independent review, CI; then P2-05.
+Status: Done (merged in PR #41)
+Stopped at / next step: merged; next P2-05 (scheduler).
 
 ## Design (ADR 0026)
 
