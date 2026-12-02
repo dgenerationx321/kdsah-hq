@@ -7,8 +7,8 @@ Goal: HQ can launch a real Codex agent with HQ's hooks, its own Team MCP identit
 its usage, sign-in errors and rate limits — without writing any file git may track or touching the
 user's `~/.codex`.
 Branch: `feat/p1-codex`
-Status: In progress (autonomous mode)
-Stopped at / next step: PR, independent review, CI; then P1-10.
+Status: Done (merged #27)
+Stopped at / next step: merged; next P1-10.
 
 ## Design (ADR 0016)
 
