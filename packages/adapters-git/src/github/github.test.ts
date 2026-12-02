@@ -87,32 +87,92 @@ describe("GitHub client", () => {
       [`GET ${R}/pulls?page=2`]: { body: [3, 4] },
     });
     const c = client(gh.fetchFn);
-    expect(await c.pages<number>(`${R}/pulls?page=1`)).toEqual([1, 2, 3, 4]);
-    expect(await c.pages<number>(`${R}/pulls?page=1`, { until: (n) => n === 2 })).toEqual([1]);
+    expect(await c.pages(`${R}/pulls?page=1`)).toEqual([1, 2, 3, 4]);
+    expect(await c.pages(`${R}/pulls?page=1`, { until: (n) => n === 2 })).toEqual([1]);
+  });
+
+  it("never follows a next link to another host (the token goes to GitHub only)", async () => {
+    const gh = fakeGithub({
+      [`GET ${R}/pulls?page=1`]: {
+        body: [1],
+        headers: { link: '<https://evil.example/steal>; rel="next"' },
+      },
+    });
+    expect(await client(gh.fetchFn).pages(`${R}/pulls?page=1`)).toEqual([1]);
+    expect(gh.seen).toHaveLength(1);
   });
 
   it("backs off on a secondary rate limit and keeps a reserve for the user's actions", async () => {
     const gh = fakeGithub({
       [`GET ${R}`]: {
         status: 403,
-        body: { message: "secondary rate limit" },
+        body: { message: "You have exceeded a secondary rate limit" },
         headers: { "retry-after": "30" },
       },
     });
-    const budget = createRateBudget(100);
-    const c = client(gh.fetchFn, budget);
+    const c = client(gh.fetchFn);
     await expect(c.rest("GET", R)).rejects.toMatchObject({ code: "PROVIDER_RATE_LIMITED" });
     await expect(c.rest("GET", R)).rejects.toMatchObject({ code: "PROVIDER_RATE_LIMITED" });
     expect(gh.seen).toHaveLength(1); // the second call never reached GitHub
 
     const low = createRateBudget(100);
-    low.update(new Headers({ "x-ratelimit-remaining": "50", "x-ratelimit-reset": "9999999" }));
+    low.update(
+      new Headers({
+        "x-ratelimit-remaining": "50",
+        "x-ratelimit-reset": "9999999",
+        "x-ratelimit-resource": "core",
+      }),
+    );
     expect(() => {
-      low.check("background", 1_000_000);
+      low.check("background", "core", 1_000_000);
     }).toThrow(HqError);
     expect(() => {
-      low.check("action", 1_000_000);
+      low.check("action", "core", 1_000_000);
     }).not.toThrow();
+    // GraphQL has its own pool.
+    expect(() => {
+      low.check("background", "graphql", 1_000_000);
+    }).not.toThrow();
+  });
+
+  it("treats a primary limit (403, remaining 0) as a limit until the reset, not as a permission problem", async () => {
+    const gh = fakeGithub({
+      [`GET ${R}`]: {
+        status: 403,
+        body: { message: "API rate limit exceeded" },
+        headers: { "x-ratelimit-remaining": "0", "x-ratelimit-reset": "2000" },
+      },
+    });
+    const c = client(gh.fetchFn);
+    await expect(c.rest("GET", R)).rejects.toMatchObject({ code: "PROVIDER_RATE_LIMITED" });
+    await expect(c.rest("GET", R)).rejects.toMatchObject({ code: "PROVIDER_RATE_LIMITED" });
+    expect(gh.seen).toHaveLength(1);
+  });
+
+  it("retries a GET once on a 502, and turns a non-JSON answer into a plain error", async () => {
+    const gh = fakeGithub({
+      [`GET ${R}`]: [{ status: 502, body: "bad gateway" }, { body: { default_branch: "main" } }],
+    });
+    expect(await client(gh.fetchFn).rest("GET", R)).toEqual({ default_branch: "main" });
+    const broken: FetchLike = () =>
+      Promise.resolve(new Response("<html>proxy</html>", { status: 200 }));
+    await expect(client(broken).rest("GET", R)).rejects.toMatchObject({ code: "INTERNAL" });
+  });
+
+  it("sends GraphQL to /api/graphql on GitHub Enterprise Server", async () => {
+    const urls: string[] = [];
+    const ghes: FetchLike = (url) => {
+      urls.push(url);
+      return Promise.resolve(new Response(JSON.stringify({ data: { ok: true } }), { status: 200 }));
+    };
+    const c = createGithubClient({
+      token: () => Promise.resolve("t"),
+      budget: createRateBudget(),
+      baseUrl: "https://ghe.example.com/api/v3",
+      fetch: ghes,
+    });
+    await c.graphql("{ viewer { login } }", {});
+    expect(urls).toEqual(["https://ghe.example.com/api/graphql"]);
   });
 
   it("explains errors in plain words with a fix", async () => {
@@ -150,12 +210,52 @@ describe("GitHub provider", () => {
     });
   });
 
-  it("protects the default branch against force pushes and deletion", async () => {
-    const { p, gh } = provider({ [`PUT ${R}/branches/main/protection`]: { body: {} } });
+  it("protects the default branch: PRs required, no force push or deletion, admins included", async () => {
+    const { p, gh } = provider({
+      [`GET ${R}/branches/main/protection`]: {
+        status: 404,
+        body: { message: "Branch not protected" },
+      },
+      [`PUT ${R}/branches/main/protection`]: { body: {} },
+    });
     await p.protectDefaultBranch();
-    expect(gh.seen.at(-1)?.body).toMatchObject({
+    expect(gh.seen.at(-1)?.body).toEqual({
+      required_status_checks: null,
+      enforce_admins: true,
+      required_pull_request_reviews: {
+        dismiss_stale_reviews: false,
+        require_code_owner_reviews: false,
+        required_approving_review_count: 0,
+      },
+      restrictions: null,
       allow_force_pushes: false,
       allow_deletions: false,
+    });
+  });
+
+  it("keeps the protection a repository already has, and only tightens it", async () => {
+    const { p, gh } = provider({
+      [`GET ${R}/branches/main/protection`]: {
+        body: {
+          required_status_checks: { strict: true, contexts: ["ci"] },
+          required_pull_request_reviews: {
+            required_approving_review_count: 2,
+            require_code_owner_reviews: true,
+          },
+          restrictions: { users: [{ login: "kumar" }], teams: [], apps: [] },
+        },
+      },
+      [`PUT ${R}/branches/main/protection`]: { body: {} },
+    });
+    await p.protectDefaultBranch();
+    expect(gh.seen.at(-1)?.body).toMatchObject({
+      required_status_checks: { strict: true, contexts: ["ci"] },
+      required_pull_request_reviews: {
+        required_approving_review_count: 2,
+        require_code_owner_reviews: true,
+      },
+      restrictions: { users: ["kumar"], teams: [], apps: [] },
+      enforce_admins: true,
     });
   });
 
@@ -183,7 +283,7 @@ describe("GitHub provider", () => {
       base: "main",
       body: "B",
     });
-    const recent = await p.listPullRequests("2026-12-01T00:00:00Z");
+    const recent = await p.listPullRequests("2026-12-01T00:00:00.000Z");
     expect(recent.map((r) => [r.number, r.state, r.mergeSha])).toEqual([
       [8, "merged", "m".repeat(40)],
       [7, "open", undefined],
@@ -213,14 +313,52 @@ describe("GitHub provider", () => {
     expect(await p.getChecks(7)).toEqual({ state: "pending" });
   });
 
-  it("merges with a merge commit, naming the head it expects; refuses a closed PR", async () => {
+  it("reads every page of check runs, so a failure on page 2 is never missed", async () => {
+    const sha = pull(7).head.sha;
+    const { p } = provider({
+      [`GET ${R}/pulls/7`]: { body: pull(7) },
+      [`GET ${R}/commits/${sha}/check-runs?per_page=100`]: {
+        body: { check_runs: [{ status: "completed", conclusion: "success" }] },
+        headers: {
+          link: `<https://api.github.com${R}/commits/${sha}/check-runs?per_page=100&page=2>; rel="next"`,
+        },
+      },
+      [`GET ${R}/commits/${sha}/check-runs?per_page=100&page=2`]: {
+        body: { check_runs: [{ status: "completed", conclusion: "failure" }] },
+      },
+      [`GET ${R}/commits/${sha}/status`]: { body: { statuses: [] } },
+    });
+    expect(await p.getChecks(7)).toEqual({ state: "failure" });
+  });
+
+  it("merges with a merge commit, naming the head HQ checked; refuses a closed PR", async () => {
     const { p, gh } = provider({
       [`GET ${R}/pulls/7`]: [{ body: pull(7) }, { body: pull(7, { state: "closed" }) }],
       [`PUT ${R}/pulls/7/merge`]: { body: { merged: true } },
     });
-    await p.merge(7);
-    expect(gh.seen.at(-1)?.body).toEqual({ merge_method: "merge", sha: pull(7).head.sha });
+    await p.merge(7, "c".repeat(40));
+    expect(gh.seen.at(-1)?.body).toEqual({ merge_method: "merge", sha: "c".repeat(40) });
     await expect(p.merge(7)).rejects.toMatchObject({ code: "PR_NOT_OPEN" });
+  });
+
+  it("lets the user's merge through when background work has reached the reserve", async () => {
+    const low = {
+      "x-ratelimit-remaining": "50",
+      "x-ratelimit-reset": "9999999",
+      "x-ratelimit-resource": "core",
+    };
+    const gh = fakeGithub({
+      [`GET ${R}`]: { body: { default_branch: "main" }, headers: low },
+      [`GET ${R}/pulls/7`]: { body: pull(7), headers: low },
+      [`PUT ${R}/pulls/7/merge`]: { body: { merged: true }, headers: low },
+    });
+    const p = createGithubProvider({ owner: "acme", repo: "shop", client: client(gh.fetchFn) });
+    await p.checkAccess().catch(() => undefined); // learns remaining = 50
+    await expect(p.merge(7)).rejects.toMatchObject({ code: "PROVIDER_RATE_LIMITED" });
+    const forUser = p.forUserAction?.();
+    if (forUser === undefined) throw new Error("no user-action view");
+    await forUser.merge(7);
+    expect(gh.seen.at(-1)?.method).toBe("PUT");
   });
 
   it("reverts a merged PR through GraphQL and returns the revert PR", async () => {
@@ -242,5 +380,10 @@ describe("GitHub provider", () => {
     expect(gh.seen.find((s) => s.path === "/graphql")?.body).toMatchObject({
       variables: { id: "PR_8" },
     });
+  });
+
+  it("explains an unexpected answer instead of crashing", async () => {
+    const { p } = provider({ [`GET ${R}/pulls/7`]: { body: { number: "seven" } } });
+    await expect(p.merge(7)).rejects.toMatchObject({ code: "INTERNAL" });
   });
 });

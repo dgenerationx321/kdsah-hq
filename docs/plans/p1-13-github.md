@@ -25,3 +25,13 @@ Stopped at / next step: PR, independent review, CI; then P1-14.
 
 Contract tests with GitHub-shaped responses replayed by an injected fetch: conditional GET + 304,
 pagination and `until`, secondary limit back-off, reserve, plain errors, every provider method.
+
+## Review fixes (independent review of PR #30)
+
+- Blocking: the reserve now protects the user: `forUserAction()` counts every call of the merge flow as
+  theirs (supervisor uses it). Test: merge succeeds at 50 remaining.
+- Blocking: protection requires PRs (direct pushes blocked), applies to admins, and keeps existing
+  protection (checks, reviewer counts, restrictions).
+- `merge(n, expectedHead)` with the head HQ checked; primary/secondary limits recognised and paused;
+  budget per resource; 30 s timeout, one GET retry on 5xx; zod-validated answers; bounded ETag cache;
+  GHES GraphQL URL; check runs paginated; next links on GitHub only; dates compared as times.

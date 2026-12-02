@@ -543,12 +543,13 @@ interface GitProvider {
   listPullRequests(since?: string): Promise<PR[]>;
   getReviews(n: number): Promise<Review[]>;
   getChecks(n: number): Promise<CheckStatus>;
-  merge(n: number): Promise<void>; // user action or explicit setting only
+  merge(n: number, expectedHead?: string): Promise<void>; // refused if the head moved (ADR 0020)
+  forUserAction?(): GitProvider; // same provider, calls count against the user's rate reserve // user action or explicit setting only
   revert(n: number): Promise<PR>;
 }
 ```
 
-GitHub uses `gh` / REST + GraphQL; GitLab uses `glab` / REST with a configurable base URL for self-hosted instances. The UI says "PR" or "MR" per provider. Locally HQ polls with conditional requests and a shared rate budget; webhooks arrive with VPS mode.
+GitHub uses REST + GraphQL over HQ's own client (ETag polling, a rate budget per token with a reserve for the user's actions, merge commits naming the checked head; ADR 0020); GitLab uses `glab` / REST with a configurable base URL for self-hosted instances. The UI says "PR" or "MR" per provider. Locally HQ polls with conditional requests and a shared rate budget; webhooks arrive with VPS mode.
 
 **Credentials (least privilege)**
 

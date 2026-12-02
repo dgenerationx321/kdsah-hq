@@ -1,3 +1,4 @@
+import { z } from "zod";
 import {
   HqError,
   type CheckStatus,
@@ -7,23 +8,69 @@ import {
 } from "@kdsah-hq/shared";
 import type { GithubClient } from "./client.js";
 
-interface GhPull {
-  number: number;
-  node_id: string;
-  title: string;
-  body: string | null;
-  state: "open" | "closed";
-  merged_at: string | null;
-  merge_commit_sha: string | null;
-  html_url: string;
-  updated_at: string;
-  head: { ref: string; sha: string };
-}
+/** Only the fields HQ uses, validated (CLAUDE.md: every boundary); anything else is ignored. */
+const PullSchema = z.looseObject({
+  number: z.number().int().positive(),
+  node_id: z.string(),
+  title: z.string(),
+  body: z.string().nullable(),
+  state: z.enum(["open", "closed"]),
+  merged_at: z.string().nullable(),
+  merge_commit_sha: z.string().nullable(),
+  html_url: z.string(),
+  updated_at: z.string(),
+  head: z.looseObject({ ref: z.string(), sha: z.string() }),
+});
+type GhPull = z.infer<typeof PullSchema>;
 
-interface GhRepo {
-  default_branch: string;
-  permissions?: { push?: boolean; admin?: boolean; maintain?: boolean };
-}
+const RepoSchema = z.looseObject({
+  default_branch: z.string(),
+  permissions: z.looseObject({ push: z.boolean().optional() }).optional(),
+});
+const BranchSchema = z.looseObject({ protected: z.boolean().optional() });
+const ReviewSchema = z.looseObject({
+  user: z.looseObject({ login: z.string() }).nullable(),
+  state: z.string(),
+  body: z.string().nullable(),
+});
+const CheckRunsSchema = z.looseObject({
+  check_runs: z.array(z.looseObject({ status: z.string(), conclusion: z.string().nullable() })),
+});
+const StatusSchema = z.looseObject({ statuses: z.array(z.looseObject({ state: z.string() })) });
+const ProtectionSchema = z.looseObject({
+  required_status_checks: z
+    .looseObject({ strict: z.boolean().optional(), contexts: z.array(z.string()).optional() })
+    .nullish(),
+  required_pull_request_reviews: z
+    .looseObject({
+      dismiss_stale_reviews: z.boolean().optional(),
+      require_code_owner_reviews: z.boolean().optional(),
+      required_approving_review_count: z.number().int().optional(),
+    })
+    .nullish(),
+  restrictions: z
+    .looseObject({
+      users: z.array(z.looseObject({ login: z.string() })).optional(),
+      teams: z.array(z.looseObject({ slug: z.string() })).optional(),
+      apps: z.array(z.looseObject({ slug: z.string() })).optional(),
+    })
+    .nullish(),
+});
+const RevertSchema = z.looseObject({
+  revertPullRequest: z.looseObject({
+    revertPullRequest: z.looseObject({ number: z.number().int().positive() }).nullable(),
+  }),
+});
+
+const parse = <T>(schema: z.ZodType<T>, value: unknown, what: string): T => {
+  const result = schema.safeParse(value);
+  if (!result.success) {
+    throw new HqError("INTERNAL", `GitHub sent an unexpected answer for ${what}`, {
+      cause: result.error,
+    });
+  }
+  return result.data;
+};
 
 const toPr = (p: GhPull): PR => ({
   number: p.number,
@@ -46,10 +93,11 @@ const REVIEW_STATES: Readonly<Record<string, Review["state"] | undefined>> = {
 const FAILED = new Set(["failure", "cancelled", "timed_out", "action_required", "startup_failure"]);
 
 /**
- * The GitHub provider (§1.11, P1-13) for one repository: REST for everything that has an endpoint,
- * GraphQL for reverting a pull request (REST has none). Merges are merge commits, so every agent commit
- * keeps its `HQ-Task` trailer; a merge names the head it expects, so a newer push is never merged by
- * surprise.
+ * The GitHub provider (§1.11, P1-13, ADR 0020) for one repository: REST for everything that has an
+ * endpoint, GraphQL for reverting a pull request (REST has none). Merges are merge commits naming the
+ * head HQ checked, so every agent commit keeps its `HQ-Task` trailer and a newer push is never merged
+ * by surprise. `forUserAction()` is the same provider with every call counted as the user's own, so
+ * the rate reserve kept for them is really theirs.
  */
 export const createGithubProvider = (input: {
   owner: string;
@@ -60,21 +108,33 @@ export const createGithubProvider = (input: {
   const repoPath = `/repos/${encodeURIComponent(input.owner)}/${encodeURIComponent(input.repo)}`;
   let defaultBranch: string | undefined;
 
-  const repo = (): Promise<GhRepo> => client.rest<GhRepo>("GET", repoPath);
+  const repo = async () => parse(RepoSchema, await client.rest("GET", repoPath), "the repository");
   const branch = async (): Promise<string> => (defaultBranch ??= (await repo()).default_branch);
-  const pull = (n: number): Promise<GhPull> =>
-    client.rest<GhPull>("GET", `${repoPath}/pulls/${String(n)}`);
+  const pull = async (n: number): Promise<GhPull> =>
+    parse(
+      PullSchema,
+      await client.rest("GET", `${repoPath}/pulls/${String(n)}`),
+      `PR #${String(n)}`,
+    );
+  const branchPath = async (): Promise<string> =>
+    `${repoPath}/branches/${encodeURIComponent(await branch())}`;
 
   return {
     kind: "github",
 
+    forUserAction: () =>
+      createGithubProvider({ owner: input.owner, repo: input.repo, client: client.forAction() }),
+
     async checkAccess() {
       const info = await repo();
       defaultBranch = info.default_branch;
-      const status = await client.rest<{ protected?: boolean }>(
-        "GET",
-        `${repoPath}/branches/${encodeURIComponent(info.default_branch)}`,
+      const status = parse(
+        BranchSchema,
+        await client.rest("GET", await branchPath()),
+        "the branch",
       );
+      // For a fine-grained token this is the user's role on the repository; a token without
+      // Contents write still shows push here and fails at the first push (stated in ADR 0020).
       const canPush = info.permissions?.push === true;
       return {
         canPush,
@@ -84,16 +144,46 @@ export const createGithubProvider = (input: {
       };
     },
 
+    /**
+     * Protects the default branch (§1.11 "provider protection"): pull requests required (no direct
+     * push), no force pushes, no deletion, for admins too. Protection already there is kept and only
+     * tightened — required checks, reviewer counts and push restrictions stay as the user set them.
+     */
     async protectDefaultBranch() {
-      const name = await branch();
-      // No force pushes, no deletion; reviews and checks stay HQ's (gates and the user's merge).
-      await client.rest("PUT", `${repoPath}/branches/${encodeURIComponent(name)}/protection`, {
+      const path = `${await branchPath()}/protection`;
+      const current = await client
+        .rest("GET", path, { kind: "action" })
+        .then((value) => parse(ProtectionSchema, value, "the branch protection"))
+        .catch((error: unknown) => {
+          if (error instanceof HqError && error.code === "NOT_FOUND") return undefined; // none yet
+          throw error;
+        });
+      const reviews = current?.required_pull_request_reviews;
+      const restrictions = current?.restrictions;
+      await client.rest("PUT", path, {
         kind: "action",
         body: {
-          required_status_checks: null,
-          enforce_admins: false,
-          required_pull_request_reviews: null,
-          restrictions: null,
+          required_status_checks:
+            current?.required_status_checks === undefined || current.required_status_checks === null
+              ? null
+              : {
+                  strict: current.required_status_checks.strict ?? false,
+                  contexts: current.required_status_checks.contexts ?? [],
+                },
+          enforce_admins: true,
+          required_pull_request_reviews: {
+            dismiss_stale_reviews: reviews?.dismiss_stale_reviews ?? false,
+            require_code_owner_reviews: reviews?.require_code_owner_reviews ?? false,
+            required_approving_review_count: reviews?.required_approving_review_count ?? 0,
+          },
+          restrictions:
+            restrictions === undefined || restrictions === null
+              ? null
+              : {
+                  users: (restrictions.users ?? []).map((u) => u.login),
+                  teams: (restrictions.teams ?? []).map((t) => t.slug),
+                  apps: (restrictions.apps ?? []).map((a) => a.slug),
+                },
           allow_force_pushes: false,
           allow_deletions: false,
         },
@@ -101,30 +191,35 @@ export const createGithubProvider = (input: {
     },
 
     async createPullRequest({ branch: head, title, body }) {
-      const created = await client.rest<GhPull>("POST", `${repoPath}/pulls`, {
+      const created = await client.rest("POST", `${repoPath}/pulls`, {
         kind: "action",
         body: { title, head, base: await branch(), body },
       });
-      return toPr(created);
+      return toPr(parse(PullSchema, created, "the new PR"));
     },
 
     async listPullRequests(since) {
-      const pulls = await client.pages<GhPull>(
+      const sinceMs = since === undefined ? undefined : Date.parse(since);
+      const pulls = await client.pages(
         `${repoPath}/pulls?state=all&sort=updated&direction=desc&per_page=100`,
-        since === undefined ? {} : { until: (p) => p.updated_at < since },
+        sinceMs === undefined
+          ? {}
+          : {
+              until: (p) => {
+                const updated = (p as { updated_at?: unknown }).updated_at;
+                return typeof updated === "string" && Date.parse(updated) < sinceMs;
+              },
+            },
       );
-      return pulls.map(toPr);
+      return pulls.map((p) => toPr(parse(PullSchema, p, "a PR in the list")));
     },
 
     async getReviews(n) {
-      const reviews = await client.pages<{
-        user: { login: string } | null;
-        state: string;
-        body: string | null;
-      }>(`${repoPath}/pulls/${String(n)}/reviews?per_page=100`);
-      return reviews.flatMap((r) => {
+      const reviews = await client.pages(`${repoPath}/pulls/${String(n)}/reviews?per_page=100`);
+      return reviews.flatMap((raw) => {
+        const r = parse(ReviewSchema, raw, "a review");
         const state = REVIEW_STATES[r.state];
-        if (state === undefined) return [];
+        if (state === undefined) return []; // DISMISSED, PENDING
         return [
           {
             author: r.user?.login ?? "unknown",
@@ -137,21 +232,24 @@ export const createGithubProvider = (input: {
 
     async getChecks(n): Promise<CheckStatus> {
       const sha = (await pull(n)).head.sha;
-      const runs = await client.rest<{
-        check_runs: { status: string; conclusion: string | null }[];
-      }>("GET", `${repoPath}/commits/${sha}/check-runs?per_page=100`);
-      const combined = await client.rest<{ statuses: { state: string }[] }>(
-        "GET",
-        `${repoPath}/commits/${sha}/status`,
+      // Every run (a matrix build can have more than 100): a failing one must never hide on page 2.
+      const runs = await client.pages(`${repoPath}/commits/${sha}/check-runs?per_page=100`, {
+        items: (page) => parse(CheckRunsSchema, page, "check runs").check_runs,
+      });
+      const combined = parse(
+        StatusSchema,
+        await client.rest("GET", `${repoPath}/commits/${sha}/status`),
+        "commit statuses",
       );
       const results = [
-        ...runs.check_runs.map((r) =>
-          r.status !== "completed"
+        ...runs.map((raw) => {
+          const r = raw as { status: string; conclusion: string | null };
+          return r.status !== "completed"
             ? "pending"
             : FAILED.has(r.conclusion ?? "")
               ? "failure"
-              : "success",
-        ),
+              : "success";
+        }),
         ...combined.statuses.map((s) =>
           s.state === "pending" ? "pending" : s.state === "success" ? "success" : "failure",
         ),
@@ -162,15 +260,16 @@ export const createGithubProvider = (input: {
       return { state: "success" };
     },
 
-    async merge(n) {
+    async merge(n, expectedHead) {
       const current = await pull(n);
       if (current.state !== "open" || current.merged_at !== null) {
         throw new HqError("PR_NOT_OPEN", `Pull request #${String(n)} is not open`);
       }
+      // GitHub refuses if the head is not this one: HQ merges exactly what it checked.
+      const sha = expectedHead ?? current.head.sha;
       await client.rest("PUT", `${repoPath}/pulls/${String(n)}/merge`, {
         kind: "action",
-        // `sha`: GitHub refuses if the head moved since HQ read it.
-        body: { merge_method: "merge", sha: current.head.sha },
+        body: { merge_method: "merge", sha },
       });
     },
 
@@ -182,15 +281,18 @@ export const createGithubProvider = (input: {
           `Pull request #${String(n)} was never merged, so there is nothing to revert`,
         );
       }
-      const data = await client.graphql<{
-        revertPullRequest: { revertPullRequest: { number: number } | null };
-      }>(
-        "mutation($id: ID!) { revertPullRequest(input: { pullRequestId: $id }) { revertPullRequest { number } } }",
-        { id: original.node_id },
+      const data = parse(
+        RevertSchema,
+        await client.graphql(
+          "mutation($id: ID!) { revertPullRequest(input: { pullRequestId: $id }) { revertPullRequest { number } } }",
+          { id: original.node_id },
+        ),
+        "the revert",
       );
       const created = data.revertPullRequest.revertPullRequest;
-      if (created === null)
+      if (created === null) {
         throw new HqError("INTERNAL", "GitHub did not open the revert pull request");
+      }
       return toPr(await pull(created.number));
     },
   };
