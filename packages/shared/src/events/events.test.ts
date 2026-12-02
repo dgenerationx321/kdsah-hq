@@ -49,6 +49,8 @@ const ADR_0007_EVENT_TYPES = [
   "access.requested",
   "access.granted",
   "access.revoked",
+  "network.blocked",
+  "credential.issued",
   "account.signin",
 ];
 

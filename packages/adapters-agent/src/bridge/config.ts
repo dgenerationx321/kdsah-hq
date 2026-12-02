@@ -71,3 +71,15 @@ export const mcpProxyBin = (): string => {
     });
   }
 };
+
+/** The built git credential helper (`dist/bridge/git-credential.js`, ADR 0018). */
+export const gitCredentialBin = (): string => {
+  try {
+    return createRequire(import.meta.url).resolve("@kdsah-hq/adapters-agent/git-credential");
+  } catch (cause) {
+    throw new HqError("INTERNAL", "The git credential helper has not been built yet", {
+      cause,
+      fix: "Run: pnpm build",
+    });
+  }
+};

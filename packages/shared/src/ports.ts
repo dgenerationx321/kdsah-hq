@@ -86,6 +86,8 @@ export interface SandboxHandle {
   agentId: AgentId;
   mode: SandboxMode;
   workspace: string;
+  /** Extra environment the sandbox gives the agent's session (Lite: its proxy; never secrets, ADR 0018). */
+  env?: Record<string, string>;
 }
 
 /** Pointer to a secret in the OS keychain or sbx secret store; never the secret itself. */
@@ -231,6 +233,11 @@ export interface SandboxAdapter {
   ): Promise<void>;
   stop(agent: Agent): Promise<void>;
   destroy(agent: Agent): Promise<void>;
+  /**
+   * For a session that outlived the daemon (tmux): re-attach the sandbox to it as it was (Lite: reopen
+   * the recorded proxy port). false: it cannot, and the session must restart (ADR 0018).
+   */
+  reattach?(agent: Agent, workspace: string): Promise<boolean>;
 }
 
 export type SessionHostKind = "tmux" | "pty" | "process";

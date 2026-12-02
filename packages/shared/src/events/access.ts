@@ -116,7 +116,35 @@ export const AccountSignin = defineEvent("account.signin", {
   detail: z.string().min(1).max(500).optional(),
 });
 
-export const accessEvents = [AccessRequested, AccessGranted, AccessRevoked, AccountSignin] as const;
+/**
+ * A request the Lite proxy refused (§1.7 visibility: the log of blocked requests, with one-click
+ * "request on the agent's behalf"); at most once per agent and host per minute (ADR 0018).
+ */
+export const NetworkBlocked = defineEvent("network.blocked", {
+  agentId: AgentIdSchema,
+  /** The host as the client asked for it (a domain or an IP address). */
+  host: z.string().min(1).max(253),
+  port: z.number().int().min(1).max(65535).optional(),
+  via: z.enum(["proxy"]),
+});
+
+/**
+ * HQ handed an agent's git the project's repository token through the credential helper (§1.11,
+ * ADR 0018): the audit trail of every issuance (the token itself is never in an event).
+ */
+export const CredentialIssued = defineEvent("credential.issued", {
+  agentId: AgentIdSchema,
+  host: z.string().min(1).max(253),
+});
+
+export const accessEvents = [
+  AccessRequested,
+  AccessGranted,
+  AccessRevoked,
+  AccountSignin,
+  NetworkBlocked,
+  CredentialIssued,
+] as const;
 
 /** Why `value` does not fit `kind` (a plain sentence for the agent), or undefined if it fits. */
 export const accessValueProblem = (kind: AccessKind, value: string): string | undefined => {

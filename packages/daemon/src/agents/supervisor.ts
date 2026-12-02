@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { join } from "node:path";
 import { eventsForChecks, eventsForGates, planRecovery, reconcilePrs } from "@kdsah-hq/core";
 import {
   HqError,
@@ -11,6 +12,7 @@ import {
   type GateRunner,
   type GitProvider,
   type HqEvent,
+  type SandboxAdapter,
   type IdGen,
   type Logger,
   type SessionHost,
@@ -35,6 +37,8 @@ export interface AgentRuntime {
   requiredGates?: readonly GateKind[];
   /** Extra environment for agent sessions (never secrets; agents get an allowlisted env otherwise). */
   sessionEnv?: Record<string, string>;
+  /** Where the agent runs (Lite proxy and credential helper, or sbx); absent: a plain process. */
+  sandbox?: SandboxAdapter;
 }
 
 export interface AgentWiring {
@@ -249,13 +253,18 @@ export const createAgentSupervisor = (deps: {
           fix: "Open HQ in your browser and add a passkey (Windows Hello, Touch ID or a security key).",
         });
       }
+      const handle = await runtime.sandbox?.create(agent, workspace);
       await runtime.sessionHost.start(agent, runtime.adapter.launchCommand(agent), workspace, {
         ...runtime.sessionEnv,
         ...(prompt === undefined ? {} : { HQ_RESUME_PROMPT: prompt }),
+        // Last: a runtime's variables must never replace the sandbox's proxy settings.
+        ...handle?.env,
       });
       deps.mirrors?.attach(projectId, agentId, runtime.sessionHost);
     } catch (error: unknown) {
-      // No session: the token minted for it must not stay valid (it may already be on disk).
+      // No session: its sandbox (a Lite proxy) goes too, and the token minted for it must not stay
+      // valid (it may already be on disk).
+      await runtime.sandbox?.stop(agent).catch(() => undefined);
       revoke(project, projectId, agentId);
       throw error;
     }
@@ -310,8 +319,19 @@ export const createAgentSupervisor = (deps: {
     await reconcileNow(projectId);
     const agents = project.engine.state("agents");
     const alive = new Map<string, boolean>();
-    for (const agent of Object.values(agents))
-      alive.set(agent.id, await runtime.sessionHost.isAlive(agent.id));
+    for (const agent of Object.values(agents)) {
+      let isAlive = await runtime.sessionHost.isAlive(agent.id);
+      // A session that outlived the daemon needs its sandbox back as it was (a Lite agent still points
+      // at its old proxy port); if that cannot be, it restarts with a new one (ADR 0018).
+      if (isAlive && runtime.sandbox?.reattach !== undefined) {
+        const workspace = join(home.agentsDir(projectId), agent.id);
+        if (!(await runtime.sandbox.reattach(agent, workspace))) {
+          await runtime.sessionHost.kill(agent.id);
+          isAlive = false;
+        }
+      }
+      alive.set(agent.id, isAlive);
+    }
     const handoffs = new Map<string, string>();
     for (const event of project.store.since(0, { types: ["handoff.written"] })) {
       if (event.type === "handoff.written") handoffs.set(event.taskId, event.summary);
@@ -420,6 +440,7 @@ export const createAgentSupervisor = (deps: {
     for (const agent of Object.values(project.engine.state("agents"))) {
       // Revoked first, so the agent cannot act while its session is being ended.
       if (agent.status !== "stopped") revoke(project, projectId, agent.id);
+      await runtime.sandbox?.stop(agent).catch(() => undefined);
       await runtime.sessionHost.kill(agent.id).catch((error: unknown) => {
         failed.push(agent.id);
         logger.warn({ err: error, projectId, agentId: agent.id }, "could not stop agent");
