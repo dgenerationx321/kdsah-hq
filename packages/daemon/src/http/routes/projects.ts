@@ -1,5 +1,7 @@
 import type { FastifyInstance } from "fastify";
+import { overBudget } from "@kdsah-hq/core";
 import {
+  HqError,
   hqErrorFromZod,
   RegisterProjectBodySchema,
   type AgentRow,
@@ -8,6 +10,7 @@ import {
   type RegisterProjectConflict,
   type RegisterProjectResult,
 } from "@kdsah-hq/shared";
+import { budgetStatus } from "../../cost/status.js";
 import type { ProjectRegistry } from "../../projects/registry.js";
 
 /** The token hash stays inside the daemon (§1.13); clients get everything else. */
@@ -61,9 +64,20 @@ export const registerProjectRoutes = (
     reply.send(registry.pause(request.params.id)),
   );
 
-  app.post<{ Params: IdParams }>("/api/projects/:id/resume", (request, reply) =>
-    reply.send(registry.resume(request.params.id)),
-  );
+  app.post<{ Params: IdParams }>("/api/projects/:id/resume", (request, reply) => {
+    // A spent budget keeps the project paused until its limit is raised (ADR 0032 §5).
+    const { id } = registry.get(request.params.id);
+    const status = budgetStatus(registry.runtime(id), registry.config(id));
+    const spent = overBudget(status);
+    if (spent !== undefined) {
+      throw new HqError(
+        "CONFLICT",
+        spent === "daily" ? "Today's budget is spent (UTC day)" : "The project budget is spent",
+        { fix: "Raise the limit in .kdsah-hq/project.json, then resume the project." },
+      );
+    }
+    return reply.send(registry.resume(id));
+  });
 
   app.get<{ Params: IdParams }>("/api/projects/:id/snapshot", (request, reply) => {
     const project = registry.get(request.params.id);

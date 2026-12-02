@@ -29,7 +29,12 @@ export interface GuardEnv {
   /** Each agent's effective allowlist (§1.7); absent: the base layer only (tests of the guard). */
   network?: NetworkService;
   /** Records usage from a Stop hook's transcript (§1.14); absent when no agents run here. */
-  recordUsage?: (projectId: string, agentId: string, transcriptPath: string) => void;
+  recordUsage?: (
+    projectId: string,
+    agentId: string,
+    transcriptPath: string,
+    sessionId?: string,
+  ) => void;
 }
 
 const defaultBranches = new WeakMap<ProjectRuntime, string>();

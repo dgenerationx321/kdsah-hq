@@ -24,3 +24,15 @@ Stopped at / next step: PR, independent review, CI.
 - Costs projection: per agent, task, milestone, day, project.
 - Daemon: a Stop with a transcript records usage once (offset kept across calls), refuses paths outside
   the CLI's folder, and a budget overrun pauses the project and stops the agent.
+
+## Review fixes (independent review of PR #48)
+
+- The pause is decided from the spend on every check (refs carry the limit); a spent budget refuses
+  resume until raised — a raise, a resume or an earlier pause can never switch the budget off.
+- Only the agent's own session transcript is read (named after the session, not claimed by another
+  agent); offsets per path; native, case-folded paths on Windows; a size cap and a bounded scan of
+  oversized lines; usage flushed before agents are stopped.
+- Model ids may carry repeated suffixes; Claude Haiku 5.5 left unpriced (tiered rate); UTC day named
+  in the Inbox text.
+- Tests: switching sessions never re-counts; other agents' and unnamed files refused; refuse resume
+  over budget; raise, resume and a second pause.

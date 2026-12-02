@@ -1,4 +1,7 @@
 import { realpathSync, statSync } from "node:fs";
+
+/** A transcript bigger than this is not read (a crafted file must not stall the daemon). */
+const MAX_TRANSCRIPT_BYTES = 1024 * 1024 * 1024;
 import { homedir } from "node:os";
 import { isAbsolute, join, relative } from "node:path";
 
@@ -35,15 +38,19 @@ export const allowedTranscript = (
   if (!isAbsolute(path) || !path.toLowerCase().endsWith(".jsonl")) return undefined;
   let real: string;
   try {
-    real = realpathSync(path);
-    if (!statSync(real).isFile()) return undefined;
+    real = realpathSync.native(path);
+    const stat = statSync(real);
+    if (!stat.isFile() || stat.size > MAX_TRANSCRIPT_BYTES) return undefined;
   } catch {
     return undefined;
   }
+  // One spelling per file: on Windows the same file reads the same whatever case the hook used.
+  if (process.platform === "win32") real = real.toLowerCase();
   for (const root of roots) {
     let realRoot: string;
     try {
-      realRoot = realpathSync(root);
+      realRoot = realpathSync.native(root);
+      if (process.platform === "win32") realRoot = realRoot.toLowerCase();
     } catch {
       continue;
     }

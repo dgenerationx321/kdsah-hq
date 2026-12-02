@@ -117,7 +117,7 @@ export const registerHookRoutes = (
       // §1.14: each Stop brings the turn's usage, read from the CLI's transcript (ADR 0032).
       const transcript = parsed.data.transcript_path;
       if (hook === "Stop" && typeof transcript === "string" && transcript !== "") {
-        guard.recordUsage?.(caller.projectId, caller.agent.id, transcript);
+        guard.recordUsage?.(caller.projectId, caller.agent.id, transcript, parsed.data.session_id);
       }
       // §1.6: a busy agent receives its queued messages through its Stop hook. Instead of going idle
       // it is told to continue with them (P1-04 renders this decision in each CLI's own format).

@@ -266,7 +266,7 @@ export interface CostRow {
 }
 export type CostsState = Readonly<Record<string, CostRow>>;
 
-/** Where each agent's transcript was last read up to (ADR 0032). */
+/** Where each transcript was last read up to, and by which agent (ADR 0032); keyed by its path. */
 export interface UsageOffsetRow {
   agentId: AgentId;
   transcriptPath: string;

@@ -80,8 +80,8 @@ export const buildServer = async (deps: ServerDeps): Promise<FastifyInstance> =>
     home: deps.home,
     port: deps.port,
     ...(deps.network === undefined ? {} : { network: deps.network }),
-    recordUsage: (projectId, agentId, transcriptPath) => {
-      deps.supervisor?.recordUsage(projectId, agentId, transcriptPath);
+    recordUsage: (projectId, agentId, transcriptPath, sessionId) => {
+      deps.supervisor?.recordUsage(projectId, agentId, transcriptPath, sessionId);
     },
   });
   const supervisor = deps.supervisor;

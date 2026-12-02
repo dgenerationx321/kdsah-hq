@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ActionsState, Prices, StoredEvent } from "@kdsah-hq/shared";
 import { costsProjection, usageOffsetsProjection } from "../projections/costs.js";
-import { budgetDecisions } from "./budget.js";
+import { budgetDecisions, overBudget } from "./budget.js";
 import { ratesFor, sumByModel, usdOf } from "./price.js";
 
 /** P2-15: pricing, budgets and the cost projections (§1.14, ADR 0032), pure. */
@@ -29,6 +29,7 @@ describe("pricing", () => {
     expect(ratesFor(prices, "claude-opus-5-5")?.input).toBe(4);
     expect(ratesFor(prices, "claude-opus-5-5-20260401")?.input).toBe(4);
     expect(ratesFor(prices, "claude-opus-5-5[1m]")?.input).toBe(4);
+    expect(ratesFor(prices, "claude-opus-5-5-20260401[1m]")?.input).toBe(4);
     expect(ratesFor(prices, "claude-opus-5-6")).toBeUndefined();
     expect(ratesFor(prices, "gpt-5-codex")).toBeUndefined();
   });
@@ -73,8 +74,14 @@ describe("budgets (§1.14)", () => {
         limits: { dailyBudgetUsd: 10, projectBudgetUsd: 100 },
       }),
     ).toEqual([
-      { scope: "daily", level: 80, spentUsd: 8, limitUsd: 10, ref: "budget:daily:80:2026-12-03" },
-      { scope: "project", level: 80, spentUsd: 95, limitUsd: 100, ref: "budget:project:80" },
+      {
+        scope: "daily",
+        level: 80,
+        spentUsd: 8,
+        limitUsd: 10,
+        ref: "budget:daily:80:2026-12-03:10",
+      },
+      { scope: "project", level: 80, spentUsd: 95, limitUsd: 100, ref: "budget:project:80:100" },
     ]);
     expect(
       budgetDecisions({
@@ -93,7 +100,7 @@ describe("budgets (§1.14)", () => {
 
   it("raises each scope and level once (a day for the daily budget)", () => {
     const actions = {
-      a1: { kind: "budget", ref: "budget:daily:80:2026-12-03" },
+      a1: { kind: "budget", ref: "budget:daily:80:2026-12-03:10" },
     } as unknown as ActionsState;
     expect(
       budgetDecisions({
@@ -114,6 +121,35 @@ describe("budgets (§1.14)", () => {
         limits: { dailyBudgetUsd: 10 },
       }),
     ).toHaveLength(1);
+  });
+});
+
+describe("over budget (ADR 0032 §5)", () => {
+  it("is decided from the spend every time, whatever was raised before", () => {
+    expect(
+      overBudget({ spentTodayUsd: 10, spentTotalUsd: 10, limits: { dailyBudgetUsd: 10 } }),
+    ).toBe("daily");
+    expect(
+      overBudget({ spentTodayUsd: 5, spentTotalUsd: 100, limits: { projectBudgetUsd: 100 } }),
+    ).toBe("project");
+    expect(
+      overBudget({ spentTodayUsd: 10, spentTotalUsd: 10, limits: { dailyBudgetUsd: 20 } }),
+    ).toBeUndefined();
+    expect(overBudget({ spentTodayUsd: 99, spentTotalUsd: 99, limits: {} })).toBeUndefined();
+  });
+
+  it("warns again after the limit is raised", () => {
+    const actions = {
+      a1: { kind: "budget", ref: "budget:project:100:100" },
+    } as unknown as ActionsState;
+    const again = budgetDecisions({
+      day: "2026-12-03",
+      actions,
+      spentTodayUsd: 0,
+      spentTotalUsd: 200,
+      limits: { projectBudgetUsd: 200 },
+    });
+    expect(again.map((d) => d.ref)).toEqual(["budget:project:100:200"]);
   });
 });
 
@@ -151,6 +187,6 @@ describe("cost projections", () => {
       {},
       recorded({ transcriptPath: "/t.jsonl", nextOffset: 512 }),
     );
-    expect(state.ravi).toEqual({ agentId: "ravi", transcriptPath: "/t.jsonl", offset: 512 });
+    expect(state["/t.jsonl"]).toEqual({ agentId: "ravi", transcriptPath: "/t.jsonl", offset: 512 });
   });
 });

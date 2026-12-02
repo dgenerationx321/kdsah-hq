@@ -10,7 +10,7 @@ export type ModelRates = Prices["models"][string];
 export const ratesFor = (prices: Prices, model: string): ModelRates | undefined => {
   const exact = prices.models[model];
   if (exact !== undefined) return exact;
-  const base = /^(.+?)(?:-\d{8}|\[[^\]]*\]|@.*)$/u.exec(model)?.[1];
+  const base = /^(.+?)(?:-\d{8}|\[[^\]]*\]|@[^@]*)+$/u.exec(model)?.[1];
   return base === undefined ? undefined : prices.models[base];
 };
 

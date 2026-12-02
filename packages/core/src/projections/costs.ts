@@ -56,7 +56,10 @@ export const costsProjection: Projection<CostsState> = {
   },
 };
 
-/** Each agent's transcript and the offset read up to, so usage is never counted twice (ADR 0032 §2). */
+/**
+ * Each transcript (by canonical path) with the agent that claimed it and the offset read up to, so usage is
+ * never counted twice and no other agent can claim it (ADR 0032 §2).
+ */
 export const usageOffsetsProjection: Projection<UsageOffsetsState> = {
   name: "usageOffsets",
   snapshotEvery: 500,
@@ -70,7 +73,11 @@ export const usageOffsetsProjection: Projection<UsageOffsetsState> = {
     }
     return {
       ...state,
-      [e.agentId]: { agentId: e.agentId, transcriptPath: e.transcriptPath, offset: e.nextOffset },
+      [e.transcriptPath]: {
+        agentId: e.agentId,
+        transcriptPath: e.transcriptPath,
+        offset: e.nextOffset,
+      },
     };
   },
 };

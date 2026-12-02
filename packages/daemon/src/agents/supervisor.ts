@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { join } from "node:path";
+import { basename, extname, join } from "node:path";
 import {
   eventsForChecks,
   eventsForGates,
@@ -9,6 +9,7 @@ import {
   requiredGates,
   ACTIVE_TASK_STATES,
   budgetDecisions,
+  overBudget,
   ratesFor,
   resumePrompt,
   scanWatchdog,
@@ -24,6 +25,7 @@ import {
   WAKE_NUDGE,
   type ActionRow,
   type Agent,
+  type AgentRow,
   type AgentId,
   type AgentStateReason,
   type AgentAdapter,
@@ -45,6 +47,7 @@ import type { ProjectRegistry } from "../projects/registry.js";
 import type { SkillContext } from "../skills/context.js";
 import { createPriceTable } from "../cost/prices.js";
 import { allowedTranscript } from "../cost/transcripts.js";
+import { budgetStatus } from "../cost/status.js";
 import type { ProjectRuntime } from "../projects/runtime.js";
 import type { TerminalMirrors } from "../terminals/mirrors.js";
 import { provisionWorkspace } from "../workspace/plain.js";
@@ -137,7 +140,7 @@ export interface AgentSupervisor {
    */
   emergencyStop(projectId?: string): Promise<{ stopped: string[]; failed: string[] }>;
   /** Records an agent's new usage from the transcript its Stop hook names (§1.14, ADR 0032). */
-  recordUsage(projectId: string, agentId: string, transcriptPath: string): void;
+  recordUsage(projectId: string, agentId: string, transcriptPath: string, sessionId?: string): void;
   /**
    * Whether any agent session is alive, asked of the session hosts themselves. A project whose
    * host cannot answer counts as alive: the answer guards passkey registration, so it fails safe.
@@ -766,6 +769,7 @@ export const createAgentSupervisor = (deps: {
   };
 
   const stopProjectNow = async (projectId: string): Promise<void> => {
+    flushUsage(projectId);
     const project = registry.runtime(projectId);
     const runtime = runtimeFor(projectId);
     const runs = [...checksRuns].filter(([taskKey]) => taskKey.startsWith(`${projectId}:`));
@@ -919,43 +923,54 @@ export const createAgentSupervisor = (deps: {
     append(project, events);
   };
 
-  /** The offset each agent's transcript was last read up to without new usage (not yet recorded). */
-  const unrecordedOffsets = new Map<string, { path: string; offset: number }>();
+  /** Transcript offsets read without new usage yet (not recorded), by canonical path. */
+  const unrecordedOffsets = new Map<string, number>();
 
   /**
-   * Usage from an agent's transcript after a Stop (§1.14, ADR 0032 §2–5): read after its offset with its
-   * adapter, priced, recorded per model, then the project's budgets checked.
+   * Usage from an agent's transcript after a Stop (§1.14, ADR 0032 §2–5). The path must be the agent's own
+   * session transcript: inside the CLI's folder, named after the session, and not claimed by another
+   * agent; each path keeps its own offset, so naming another file never re-counts anything.
    */
   const recordUsageNow = async (
     projectId: string,
     agentId: string,
     transcriptPath: string,
+    sessionId: string | undefined,
   ): Promise<void> => {
     const project = registry.runtime(projectId);
-    const runtime = runtimeFor(projectId);
     const agent = project.engine.state("agents")[agentId];
     if (agent === undefined || agent.sandboxMode === "sbx") return; // an sbx transcript is in its VM
     const path = allowedTranscript(transcriptPath, wiring.transcriptRoots);
-    if (path === undefined) {
-      logger.warn({ projectId, agentId }, "ignored a transcript outside the CLI's own folder");
+    const session = sessionId ?? agent.sessionId;
+    const name = path === undefined ? "" : basename(path, extname(path)).toLowerCase();
+    const own =
+      session !== undefined &&
+      (agent.cli === "codex"
+        ? name.includes(session.toLowerCase())
+        : name === session.toLowerCase());
+    const claimedBy =
+      path === undefined ? undefined : project.engine.state("usageOffsets")[path]?.agentId;
+    if (path === undefined || !own || (claimedBy !== undefined && claimedBy !== agent.id)) {
+      logger.warn({ projectId, agentId }, "ignored a transcript that is not this agent's session");
       return;
     }
-    const key = `${projectId}/${agentId}`;
-    const recorded = project.engine.state("usageOffsets")[agentId];
-    const pending = unrecordedOffsets.get(key);
+    readUsage(projectId, agent, path);
+    if (runtimeFor(projectId).billingOf?.(agent) === "api") await enforceBudgets(projectId);
+  };
+
+  /** Reads one transcript after its offset and records the usage per model (no budget check). */
+  const readUsage = (projectId: string, agent: AgentRow, path: string): void => {
+    const project = registry.runtime(projectId);
+    const runtime = runtimeFor(projectId);
     const offset =
-      pending?.path === path
-        ? pending.offset
-        : recorded?.transcriptPath === path
-          ? recorded.offset
-          : 0;
+      unrecordedOffsets.get(path) ?? project.engine.state("usageOffsets")[path]?.offset ?? 0;
     const { usage, nextOffset } = runtime.adapterFor(agent).parseUsage(path, offset);
     const sums = sumByModel(usage);
     if (sums.length === 0) {
-      unrecordedOffsets.set(key, { path, offset: nextOffset });
+      unrecordedOffsets.set(path, nextOffset);
       return;
     }
-    unrecordedOffsets.delete(key);
+    unrecordedOffsets.delete(path);
     const prices = priceTable();
     const mode = runtime.billingOf?.(agent) ?? "subscription";
     const task = Object.values(project.engine.state("tasks")).find(
@@ -976,25 +991,40 @@ export const createAgentSupervisor = (deps: {
         };
       }),
     );
-    if (mode === "api") await enforceBudgets(projectId);
   };
 
-  /** §1.14 budgets: 80 % warns, 100 % pauses the project and stops its agents (ADR 0032 §5). */
+  /**
+   * Before a project's agents are stopped (pause, emergency, budget, passkey reset), whatever their
+   * transcripts hold since the last Stop is recorded: a stopped session's last Stop never arrives.
+   */
+  const flushUsage = (projectId: string): void => {
+    const project = registry.runtime(projectId);
+    const agents = project.engine.state("agents");
+    for (const row of Object.values(project.engine.state("usageOffsets"))) {
+      const agent = agents[row.agentId];
+      if (agent === undefined || agent.status === "stopped") continue;
+      try {
+        readUsage(projectId, agent, row.transcriptPath);
+      } catch (error) {
+        logger.warn(
+          { err: error, projectId, agentId: row.agentId },
+          "could not read the last usage",
+        );
+      }
+    }
+  };
+
+  /**
+   * §1.14 budgets (ADR 0032 §5): warnings and Inbox items once per scope, level and limit; the pause is
+   * decided from the spend itself on every check, so a raised limit, a resume or an earlier pause never
+   * switches it off.
+   */
   const enforceBudgets = async (projectId: string): Promise<void> => {
     const project = registry.runtime(projectId);
-    const costs = project.engine.state("costs");
-    const day = new Date().toISOString().slice(0, 10);
-    const limits = registry.config(projectId)?.limits ?? {};
-    const decisions = budgetDecisions({
-      spentTodayUsd: costs[`day:${day}`]?.apiUsd ?? 0,
-      spentTotalUsd: costs.project?.apiUsd ?? 0,
-      limits,
-      day,
-      actions: project.engine.state("actions"),
-    });
-    let pause = false;
+    const status = budgetStatus(project, registry.config(projectId));
+    const decisions = budgetDecisions({ ...status, actions: project.engine.state("actions") });
     for (const d of decisions) {
-      const what = d.scope === "daily" ? "today's budget" : "the project budget";
+      const what = d.scope === "daily" ? "today's budget (UTC day)" : "the project budget";
       const spent = `$${d.spentUsd.toFixed(2)} of $${d.limitUsd.toFixed(2)}`;
       append(project, [
         {
@@ -1016,9 +1046,8 @@ export const createAgentSupervisor = (deps: {
           ref: d.ref,
         },
       ]);
-      if (d.level === 100) pause = true;
     }
-    if (!pause || registry.get(projectId).status !== "active") return;
+    if (overBudget(status) === undefined || registry.get(projectId).status !== "active") return;
     registry.pause(projectId, "budget");
     for (const agent of Object.values(project.engine.state("agents"))) {
       if (agent.status !== "stopped") revoke(project, projectId, agent.id, "project");
@@ -1107,13 +1136,13 @@ export const createAgentSupervisor = (deps: {
       clockTimer ??= setInterval(checkClock, wiring.clockMs ?? 15_000);
       clockTimer.unref();
     },
-    recordUsage(projectId, agentId, transcriptPath) {
+    recordUsage(projectId, agentId, transcriptPath, sessionId) {
       if (lookup(projectId) === undefined || stopping) return;
-      void queued(projectId, () => recordUsageNow(projectId, agentId, transcriptPath)).catch(
-        (error: unknown) => {
-          logger.warn({ err: error, projectId, agentId }, "could not record usage");
-        },
-      );
+      void queued(projectId, () =>
+        recordUsageNow(projectId, agentId, transcriptPath, sessionId),
+      ).catch((error: unknown) => {
+        logger.warn({ err: error, projectId, agentId }, "could not record usage");
+      });
     },
     async emergencyStop(projectId) {
       const targets = projectId === undefined ? wiredProjects() : [projectId];
