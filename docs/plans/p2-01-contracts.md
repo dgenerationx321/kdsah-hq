@@ -9,8 +9,10 @@ Stopped at / next step: PR, independent review, CI; then P2-02.
 
 ## Design (ADR 0025)
 
-- `shared/events/plan.ts`: `plan.milestone.drafted`, `plan.task.drafted`, `plan.task.revised`,
-  `plan.task.removed`; `task.created` gains optional `implements`.
+- `shared/events/plan.ts`: `plan.milestone.drafted`, `plan.milestone.removed`, `plan.task.drafted`,
+  `plan.task.revised`, `plan.task.removed`; `task.created` gains optional `implements` and
+  `sizeReason`, `plan.created` a milestone `goal`.
+- `shared/plan-fields.ts`: field schemas shared by the planner tools and the plan events.
 - `shared/mcp.ts`: `createMilestone`, `updateTask`; `createTask` gains `implements`, `sizeReason`.
 - `shared/config`: `skills.ts` (frontmatter, `skills-lock.json`), `stack-registry.ts`, `prices.ts`;
   `project.json` limits: `projectBudgetUsd`, `maxAgents`, `allowedOnDemandRoles`.

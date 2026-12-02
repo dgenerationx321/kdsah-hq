@@ -37,6 +37,11 @@ export const draftMilestonesProjection: Projection<DraftMilestonesState> = {
             position: e.position,
           },
         };
+      case "plan.milestone.removed":
+        if (state[e.milestoneId] === undefined) {
+          throw illegal(`Draft milestone ${e.milestoneId} does not exist`);
+        }
+        return without(state, e.milestoneId);
       case "plan.created": {
         let next: Readonly<Record<string, DraftMilestonesState[string]>> = state;
         for (const m of e.milestones) next = without(next, m.milestoneId);

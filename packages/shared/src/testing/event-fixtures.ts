@@ -80,6 +80,11 @@ export const EVENT_FIXTURES: Readonly<Record<HqEventType, Record<string, unknown
     acceptance: ["Home page renders", "Health route answers 200"],
     position: 0,
   },
+  "plan.milestone.removed": {
+    type: "plan.milestone.removed",
+    milestoneId: "M1",
+    reason: "Folded into M2",
+  },
   "plan.task.drafted": {
     type: "plan.task.drafted",
     taskId: "M1-T01",

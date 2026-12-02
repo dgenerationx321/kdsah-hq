@@ -57,6 +57,7 @@ const ADR_0007_EVENT_TYPES = [
 /** The lead's draft plan (ADR 0025). */
 const ADR_0025_EVENT_TYPES = [
   "plan.milestone.drafted",
+  "plan.milestone.removed",
   "plan.task.drafted",
   "plan.task.revised",
   "plan.task.removed",

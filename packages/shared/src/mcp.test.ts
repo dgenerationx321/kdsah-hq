@@ -155,8 +155,17 @@ describe("MCP tool inputs not spelled out in §2.4 (ADR 0007)", () => {
     expect(
       updateTask.parse({ taskId: "M1-T02", reason: "Merged into T03", remove: true }).remove,
     ).toBe(true);
-    expect(reasons(updateTask.safeParse({ taskId: "M1-T02", reason: "no" }))).toEqual([
+    expect(reasons(updateTask.safeParse({ taskId: "M1-T02", reason: "no", size: "S" }))).toEqual([
       "reason must say why in at least 5 characters",
     ]);
+    // Neither a change nor a removal, or both at once: refused with one plain reason.
+    for (const input of [
+      { taskId: "M1-T02", reason: "Nothing really" },
+      { taskId: "M1-T02", reason: "Both at once", remove: true, size: "S" },
+    ]) {
+      expect(reasons(updateTask.safeParse(input))).toEqual([
+        "value must either remove the task or change at least one field, not both",
+      ]);
+    }
   });
 });
