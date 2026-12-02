@@ -245,7 +245,8 @@ interface AgentAdapter {
   id: "claude-code" | "codex"; // + "fake" in scenario tests only (ADR 0001)
   generatedFiles: readonly string[]; // listed in .git/info/exclude; the CLI also reads .kdsah-hq-role.md (ADR 0014)
   launchCommand(agent: Agent): string[];
-  writeConfig(agent: Agent, workspace: string): Promise<void>; // MCP entry, hooks, role file, skills
+  writeConfig(agent: Agent, workspace: string): Promise<void>;
+  removeConfig?(agent: Agent, workspace: string): Promise<void>; // undo what lives outside the workspace (Claude folder trust, ADR 0022) // MCP entry, hooks, role file, skills
   parseUsage(transcriptPath: string, sinceOffset: number): { usage: Usage[]; nextOffset: number }; // ADR 0015
   isAuthError(signal: HookEvent | string): boolean;
   isRateLimited(signal: HookEvent | string): RateLimitInfo | null;
@@ -712,7 +713,7 @@ The wizard detects the OS, shows only that OS's commands, verifies each step wit
 **Wizard steps**
 
 1. Machine check: OS, RAM, CPU → suggested max agents.
-2. Prerequisites: Node 22+, git, `gh` or `glab`, tmux 3.2+ (macOS/Linux), optional Docker sbx.
+2. Prerequisites: Node 22+, git, tmux 3.2+ (macOS/Linux), a working OS keychain, optional Docker sbx; `gh` or `glab` optional (HQ uses the GitHub and GitLab APIs itself, ADR 0020/0021).
 3. Sandbox mode: sbx or Lite (with plain-language trade-off).
 4. Connect repo (local, URL, or new) and git credentials; offer default-branch protection.
 5. Connect AI accounts (Claude subscription / API key, ChatGPT / OpenAI key).

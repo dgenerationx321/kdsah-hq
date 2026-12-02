@@ -97,12 +97,13 @@ const wiringFor = (
 ): AgentWiring => ({
   pollMs: 150,
   forProject: (projectId, tokens) => ({
-    adapter: createFakeAgentAdapter({
-      hqUrl: () => `http://127.0.0.1:${String(port)}`,
-      tokenFor: (agentId) => tokens.tokenFor(agentId),
-      scriptFor: () => SCRIPT,
-      provider: { kind: "local", bare },
-    }),
+    adapterFor: () =>
+      createFakeAgentAdapter({
+        hqUrl: () => `http://127.0.0.1:${String(port)}`,
+        tokenFor: (agentId) => tokens.tokenFor(agentId),
+        scriptFor: () => SCRIPT,
+        provider: { kind: "local", bare },
+      }),
     sessionHost: wrapHost(
       createChildProcessSessionHost({
         workspaceOf: (id) => join(home.agentsDir(projectId), id),

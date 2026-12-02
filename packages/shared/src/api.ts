@@ -135,7 +135,7 @@ export interface AllowlistView {
 
 /** One prerequisite check (§1.17 wizard step 2). `fix` is the install command for this OS. */
 export interface SetupCheck {
-  id: "node" | "git" | "gh-or-glab" | "tmux" | "sbx";
+  id: "node" | "git" | "gh-or-glab" | "tmux" | "sbx" | "keychain";
   label: string;
   status: "ok" | "missing" | "outdated" | "skipped";
   required: boolean;

@@ -6,7 +6,7 @@ import { createTmuxSessionHost, tmuxSocketFor } from "./tmux.js";
 export { agentEnvironment } from "./env.js";
 export { assertWakeNudge } from "./nudge.js";
 export { createPtySessionHost } from "./pty.js";
-export { createTmuxSessionHost, tmuxSocketFor } from "./tmux.js";
+export { createTmuxSessionHost, tmuxSocketFor, tmuxVersionOk } from "./tmux.js";
 
 /**
  * The session host for this OS (§1.6): tmux on macOS and Linux (agents survive a daemon restart),

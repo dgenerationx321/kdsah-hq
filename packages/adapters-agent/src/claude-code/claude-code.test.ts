@@ -145,6 +145,33 @@ describe("Claude Code in sbx (ADR 0019)", () => {
       "http://host.docker.internal:7420/mcp",
     );
   });
+
+  it("marks a local workspace trusted (OQ-14) and unmarks it on removal; never in sbx", async () => {
+    const calls: [string, boolean][] = [];
+    const adapter = createClaudeCodeAdapter({
+      hqUrl: () => "http://127.0.0.1:7420",
+      tokenFor: () => TOKEN,
+      bridgePath: "/opt/hq/hook-bridge.js",
+      trustFolder: (dir, trusted) => calls.push([dir, trusted]),
+    });
+    const local = tempDir();
+    await adapter.writeConfig({ ...agent, sandboxMode: "lite" } as unknown as Agent, local);
+    await adapter.removeConfig?.({ ...agent, sandboxMode: "lite" } as unknown as Agent, local);
+    const vm = tempDir();
+    const bridge = join(vm, "host-bridge.js");
+    writeFileSync(bridge, "// bridge");
+    const sbxAdapter = createClaudeCodeAdapter({
+      hqUrl: () => "http://host.docker.internal:7420",
+      tokenFor: () => TOKEN,
+      bridgePath: bridge,
+      trustFolder: (dir, trusted) => calls.push([dir, trusted]),
+    });
+    await sbxAdapter.writeConfig({ ...agent, sandboxMode: "sbx" } as unknown as Agent, vm);
+    expect(calls).toEqual([
+      [local, true],
+      [local, false],
+    ]);
+  });
 });
 
 describe("Claude Code usage (§1.14)", () => {

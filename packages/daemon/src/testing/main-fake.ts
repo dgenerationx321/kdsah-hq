@@ -46,19 +46,20 @@ const main = async (): Promise<void> => {
   const wiring: AgentWiring = {
     pollMs: config.pollMs,
     forProject: (projectId, tokens) => ({
-      adapter: createFakeAgentAdapter({
-        hqUrl: () => url,
-        tokenFor: (agentId) => tokens.tokenFor(agentId),
-        scriptFor: (agent) => {
-          const script = config.scripts[agent.id];
-          if (script === undefined) {
-            throw new HqError("VALIDATION_FAILED", `No fake script for agent ${agent.id}`);
-          }
-          return script;
-        },
-        provider: { kind: "local", bare: config.bare },
-        defaultBranch: config.defaultBranch,
-      }),
+      adapterFor: () =>
+        createFakeAgentAdapter({
+          hqUrl: () => url,
+          tokenFor: (agentId) => tokens.tokenFor(agentId),
+          scriptFor: (agent) => {
+            const script = config.scripts[agent.id];
+            if (script === undefined) {
+              throw new HqError("VALIDATION_FAILED", `No fake script for agent ${agent.id}`);
+            }
+            return script;
+          },
+          provider: { kind: "local", bare: config.bare },
+          defaultBranch: config.defaultBranch,
+        }),
       sessionHost: createChildProcessSessionHost({
         workspaceOf: (agentId) => join(home.agentsDir(projectId), agentId),
       }),

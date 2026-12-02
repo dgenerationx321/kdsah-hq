@@ -27,7 +27,8 @@ import { mintAgentToken } from "./tokens.js";
 
 /** What a project's agents run on: injected (fakes in tests, real CLIs and providers in Phase 1). */
 export interface AgentRuntime {
-  adapter: AgentAdapter;
+  /** The adapter for an agent's CLI (`agent.cli`): each agent of a project may use another one. */
+  adapterFor(agent: Agent): AgentAdapter;
   sessionHost: SessionHost;
   provider: GitProvider;
   /** URL or path agents clone from. */
@@ -37,8 +38,11 @@ export interface AgentRuntime {
   requiredGates?: readonly GateKind[];
   /** Extra environment for agent sessions (never secrets; agents get an allowlisted env otherwise). */
   sessionEnv?: Record<string, string>;
-  /** Where the agent runs (Lite proxy and credential helper, or sbx); absent: a plain process. */
-  sandbox?: SandboxAdapter;
+  /**
+   * Where an agent runs (`agent.sandboxMode`: the Lite proxy and credential helper, or sbx);
+   * absent or undefined: a plain process (tests).
+   */
+  sandboxFor?(agent: Agent): SandboxAdapter | undefined;
 }
 
 export interface AgentWiring {
@@ -49,6 +53,8 @@ export interface AgentWiring {
   ): AgentRuntime | undefined;
   /** How often PRs are reconciled with the provider (default 2 s). */
   pollMs?: number;
+  /** Stops the wiring's own background work (timers); called when the supervisor stops. */
+  close?(): void | Promise<void>;
 }
 
 export interface AgentSupervisor {
@@ -114,7 +120,7 @@ export const createAgentSupervisor = (deps: {
 }): AgentSupervisor => {
   const { home, registry, wiring, logger } = deps;
   const tokens = new Map<string, string>();
-  const runtimes = new Map<string, AgentRuntime | undefined>();
+  const runtimes = new Map<string, AgentRuntime>();
   const queues = new Map<string, Promise<unknown>>();
   let poller: NodeJS.Timeout | undefined;
   let stopping = false;
@@ -142,21 +148,22 @@ export const createAgentSupervisor = (deps: {
 
   const key = (projectId: string, agentId: string): string => `${projectId}/${agentId}`;
 
+  /**
+   * The project's runtime, built once it can be. An unwired project is asked again each time, so a
+   * remote or account fixed later is picked up without a restart.
+   */
   const lookup = (projectId: string): AgentRuntime | undefined => {
-    if (!runtimes.has(projectId)) {
-      runtimes.set(
-        projectId,
-        wiring.forProject(projectId, {
-          tokenFor: (agentId) => {
-            const token = tokens.get(key(projectId, agentId));
-            if (token === undefined)
-              throw new HqError("INTERNAL", `Agent ${agentId} has no token yet`);
-            return token;
-          },
-        }),
-      );
-    }
-    return runtimes.get(projectId);
+    const known = runtimes.get(projectId);
+    if (known !== undefined) return known;
+    const runtime = wiring.forProject(projectId, {
+      tokenFor: (agentId) => {
+        const token = tokens.get(key(projectId, agentId));
+        if (token === undefined) throw new HqError("INTERNAL", `Agent ${agentId} has no token yet`);
+        return token;
+      },
+    });
+    if (runtime !== undefined) runtimes.set(projectId, runtime);
+    return runtime;
   };
 
   const runtimeFor = (projectId: string): AgentRuntime => {
@@ -242,7 +249,7 @@ export const createAgentSupervisor = (deps: {
         projectId,
         agent,
         remote: runtime.remote,
-        adapter: runtime.adapter,
+        adapter: runtime.adapterFor(agent),
         repoRoot: summary.repoRoot,
         projectName: summary.name,
       });
@@ -253,14 +260,15 @@ export const createAgentSupervisor = (deps: {
           fix: "Open HQ in your browser and add a passkey (Windows Hello, Touch ID or a security key).",
         });
       }
-      const handle = await runtime.sandbox?.create(agent, workspace);
+      const sandbox = runtime.sandboxFor?.(agent);
+      const handle = await sandbox?.create(agent, workspace);
       const env = {
         ...runtime.sessionEnv,
         ...(prompt === undefined ? {} : { HQ_RESUME_PROMPT: prompt }),
         // Last: a runtime's variables must never replace the sandbox's proxy settings.
         ...handle?.env,
       };
-      const launch = runtime.adapter.launchCommand(agent);
+      const launch = runtime.adapterFor(agent).launchCommand(agent);
       if (handle?.wrap === undefined) {
         await runtime.sessionHost.start(agent, launch, workspace, env);
       } else {
@@ -277,7 +285,10 @@ export const createAgentSupervisor = (deps: {
     } catch (error: unknown) {
       // No session: its sandbox (a Lite proxy) goes too, and the token minted for it must not stay
       // valid (it may already be on disk).
-      await runtime.sandbox?.stop(agent).catch(() => undefined);
+      await runtime
+        .sandboxFor?.(agent)
+        ?.stop(agent)
+        .catch(() => undefined);
       revoke(project, projectId, agentId);
       throw error;
     }
@@ -336,9 +347,10 @@ export const createAgentSupervisor = (deps: {
       let isAlive = await runtime.sessionHost.isAlive(agent.id);
       // A session that outlived the daemon needs its sandbox back as it was (a Lite agent still points
       // at its old proxy port); if that cannot be, it restarts with a new one (ADR 0018).
-      if (isAlive && runtime.sandbox?.reattach !== undefined) {
+      const sandbox = runtime.sandboxFor?.(agent);
+      if (isAlive && sandbox?.reattach !== undefined) {
         const workspace = join(home.agentsDir(projectId), agent.id);
-        if (!(await runtime.sandbox.reattach(agent, workspace))) {
+        if (!(await sandbox.reattach(agent, workspace))) {
           await runtime.sessionHost.kill(agent.id);
           isAlive = false;
         }
@@ -453,7 +465,10 @@ export const createAgentSupervisor = (deps: {
     for (const agent of Object.values(project.engine.state("agents"))) {
       // Revoked first, so the agent cannot act while its session is being ended.
       if (agent.status !== "stopped") revoke(project, projectId, agent.id);
-      await runtime.sandbox?.stop(agent).catch(() => undefined);
+      await runtime
+        .sandboxFor?.(agent)
+        ?.stop(agent)
+        .catch(() => undefined);
       await runtime.sessionHost.kill(agent.id).catch((error: unknown) => {
         failed.push(agent.id);
         logger.warn({ err: error, projectId, agentId: agent.id }, "could not stop agent");
@@ -552,6 +567,9 @@ export const createAgentSupervisor = (deps: {
       if (poller !== undefined) clearInterval(poller);
       poller = undefined;
       await Promise.allSettled([...queues.values()]);
+      await Promise.resolve(wiring.close?.()).catch((error: unknown) => {
+        logger.warn({ err: error }, "agent wiring did not close cleanly");
+      });
       // Hosts whose sessions live in this process (node-pty) end them now, and say so (§1.6).
       await Promise.allSettled(
         wiredProjects().map(async (projectId) => {

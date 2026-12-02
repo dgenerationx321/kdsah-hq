@@ -35,6 +35,12 @@ export interface ClaudeCodeAdapterOptions {
   binary?: string;
   nodePath?: string;
   bridgePath?: string;
+  /**
+   * Marks (or unmarks) a local agent workspace as trusted in Claude Code's own config, so its first-run
+   * trust question never blocks an unattended start (OQ-14, `setClaudeFolderTrust`). Absent: nothing
+   * is touched (tests). Not used in sbx, where Claude Code runs in the VM with its own config.
+   */
+  trustFolder?: (dir: string, trusted: boolean) => void;
 }
 
 /**
@@ -106,6 +112,12 @@ export const createClaudeCodeAdapter = (options: ClaudeCodeAdapterOptions): Agen
       join(workspace, CLAUDE_MCP),
       `${JSON.stringify(claudeMcpConfig(hqUrl, token), null, 2)}\n`,
     );
+    if (!sbx) options.trustFolder?.(workspace, true);
+    return Promise.resolve();
+  },
+
+  removeConfig: (agent, workspace) => {
+    if (agent.sandboxMode !== "sbx") options.trustFolder?.(workspace, false);
     return Promise.resolve();
   },
 

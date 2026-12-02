@@ -27,7 +27,18 @@ const run = (home: string, cwd: string, args: string[]): Promise<Run> =>
     execFile(
       process.execPath,
       [CLI, ...args],
-      { cwd, env: { ...process.env, KDSAH_HQ_HOME: home }, timeout: 60_000, windowsHide: true },
+      {
+        cwd,
+        env: {
+          ...process.env,
+          KDSAH_HQ_HOME: home,
+          KDSAH_HQ_KEYCHAIN_CHECK: "skip",
+          // Never the developer's real Claude Code config (OQ-14 writes folder trust there).
+          CLAUDE_CONFIG_DIR: join(home, "claude-config"),
+        },
+        timeout: 60_000,
+        windowsHide: true,
+      },
       (error, stdout, stderr) => {
         const code = error === null ? 0 : typeof error.code === "number" ? error.code : 1;
         done({ code, out: stdout, err: stderr });
