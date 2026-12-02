@@ -40,6 +40,11 @@ export const UsageRecorded = defineEvent("usage.recorded", {
   agentId: AgentIdSchema,
   taskId: TaskIdSchema.optional(),
   usage: UsageSchema,
+  /** API mode counts against budgets; subscription mode is shown as an API-equivalent (ADR 0032). */
+  mode: z.enum(["api", "subscription"]).optional(),
+  /** The transcript read and the byte offset after it, so a restart resumes there (ADR 0032). */
+  transcriptPath: z.string().min(1).max(4096).optional(),
+  nextOffset: z.number().int().nonnegative().optional(),
 });
 
 export const BudgetWarning = defineEvent("budget.warning", {

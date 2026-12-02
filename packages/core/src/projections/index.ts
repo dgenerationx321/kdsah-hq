@@ -13,6 +13,12 @@ import { prioritiesProjection, type PrioritiesState } from "./priorities.js";
 import { gateRunsProjection, type GateRunsState } from "./gate-runs.js";
 import { watchdogProjection, type WatchdogState } from "./watchdog.js";
 import {
+  costsProjection,
+  usageOffsetsProjection,
+  type CostsState,
+  type UsageOffsetsState,
+} from "./costs.js";
+import {
   draftMilestonesProjection,
   draftTasksProjection,
   type DraftMilestonesState,
@@ -32,6 +38,7 @@ export * from "./milestones.js";
 export * from "./priorities.js";
 export * from "./gate-runs.js";
 export * from "./watchdog.js";
+export * from "./costs.js";
 export * from "./plan-draft.js";
 export * from "./signins.js";
 export * from "./pull-requests.js";
@@ -56,6 +63,8 @@ export const HQ_PROJECTIONS: {
   priorities: ProjectionRegistration<PrioritiesState>;
   gateRuns: ProjectionRegistration<GateRunsState>;
   watchdog: ProjectionRegistration<WatchdogState>;
+  costs: ProjectionRegistration<CostsState>;
+  usageOffsets: ProjectionRegistration<UsageOffsetsState>;
 } = {
   tasks: { projection: tasksProjection, initial: {}, version: 1 },
   agents: { projection: agentsProjection, initial: {}, version: 1 },
@@ -86,6 +95,9 @@ export const HQ_PROJECTIONS: {
   gateRuns: { projection: gateRunsProjection, initial: {}, version: 1 },
   // Each agent's last own activity and watchdog strike (ADR 0031).
   watchdog: { projection: watchdogProjection, initial: {}, version: 1 },
+  // Tokens and spend, and where each transcript was read up to (ADR 0032).
+  costs: { projection: costsProjection, initial: {}, version: 1 },
+  usageOffsets: { projection: usageOffsetsProjection, initial: {}, version: 1 },
 };
 
 export type HqProjections = typeof HQ_PROJECTIONS;

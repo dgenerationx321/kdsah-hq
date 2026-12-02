@@ -11,6 +11,9 @@ export interface JsonLine {
   end: number;
 }
 
+/** Windows scanned for the end of an oversized line per call before giving up on it (bounded work). */
+const MAX_SCAN_WINDOWS = 4;
+
 const readAt = (fd: number, position: number, length: number): Buffer => {
   const buffer = Buffer.alloc(length);
   const read = readSync(fd, buffer, 0, length, position);
@@ -18,8 +21,10 @@ const readAt = (fd: number, position: number, length: number): Buffer => {
 };
 
 /** The offset just after the next newline at or after `from`, or undefined if none is written yet. */
+
 const nextLineEnd = (fd: number, from: number, size: number, chunk: number): number | undefined => {
-  for (let position = from; position < size; position += chunk) {
+  const limit = Math.min(size, from + chunk * MAX_SCAN_WINDOWS);
+  for (let position = from; position < limit; position += chunk) {
     const bytes = readAt(fd, position, Math.min(chunk, size - position));
     const newline = bytes.indexOf(0x0a);
     if (newline !== -1) return position + newline + 1;
@@ -51,7 +56,11 @@ export const readJsonLines = (
       // No newline in the whole window: either a partial line still being written, or one huge line.
       if (size - start <= maxRead) return { lines: [], nextOffset: start };
       const end = nextLineEnd(fd, start + buffer.length, size, maxRead);
-      return { lines: [], nextOffset: end ?? start };
+      if (end !== undefined) return { lines: [], nextOffset: end };
+      // Still no newline after the scan window: skip what was scanned (the rest of that line is not
+      // JSON and is skipped next time), so one crafted line never stalls the cursor or the daemon.
+      const scanned = Math.min(size, start + buffer.length + maxRead * MAX_SCAN_WINDOWS);
+      return { lines: [], nextOffset: scanned >= size ? start : scanned };
     }
     const lines: JsonLine[] = [];
     let lineStart = 0;

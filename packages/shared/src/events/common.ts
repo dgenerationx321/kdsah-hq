@@ -17,7 +17,7 @@ export const JsonValueSchema: z.ZodType<JsonValue> = z.lazy(() =>
 
 /** Token usage for one model response (§1.14). */
 export const UsageSchema = z.strictObject({
-  model: z.string().min(1),
+  model: z.string().min(1).max(200),
   inputTokens: z.number().int().nonnegative(),
   outputTokens: z.number().int().nonnegative(),
   cacheRead: z.number().int().nonnegative(),

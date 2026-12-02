@@ -240,6 +240,11 @@ export const createRealWiring = (
       return {
         adapterFor: (agent) => (agent.cli === "codex" ? codex : claude),
         sandboxFor: (agent) => (agent.sandboxMode === "sbx" ? sbx : lite),
+        // ADR 0032: API-key accounts are billed per token and count against budgets.
+        billingOf: (agent) =>
+          agent.accountId !== undefined && ctx.accounts.kinds()[agent.accountId] === "api_key"
+            ? "api"
+            : "subscription",
         sessionHost: createDefaultSessionHost({
           hqRoot: ctx.home.root,
           projectId,

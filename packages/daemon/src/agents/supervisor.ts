@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { join } from "node:path";
+import { basename, dirname, extname, join } from "node:path";
 import {
   eventsForChecks,
   eventsForGates,
@@ -7,8 +7,15 @@ import {
   planRecovery,
   reconcilePrs,
   requiredGates,
+  ACTIVE_TASK_STATES,
+  budgetDecisions,
+  MAX_MODEL_ID,
+  overBudget,
+  ratesFor,
   resumePrompt,
   scanWatchdog,
+  sumByModel,
+  usdOf,
   sleptBetween,
   type GateDispatch,
   type ReviewGate,
@@ -19,6 +26,7 @@ import {
   WAKE_NUDGE,
   type ActionRow,
   type Agent,
+  type AgentRow,
   type AgentId,
   type AgentStateReason,
   type AgentAdapter,
@@ -38,6 +46,9 @@ import { loadRole, V1_ROLES } from "@kdsah-hq/skills";
 import type { HqHome } from "../home.js";
 import type { ProjectRegistry } from "../projects/registry.js";
 import type { SkillContext } from "../skills/context.js";
+import { createPriceTable } from "../cost/prices.js";
+import { allowedTranscript } from "../cost/transcripts.js";
+import { budgetStatus } from "../cost/status.js";
 import type { ProjectRuntime } from "../projects/runtime.js";
 import type { TerminalMirrors } from "../terminals/mirrors.js";
 import { provisionWorkspace } from "../workspace/plain.js";
@@ -63,6 +74,8 @@ export interface AgentRuntime {
    * absent or undefined: a plain process (tests).
    */
   sandboxFor?(agent: Agent): SandboxAdapter | undefined;
+  /** An agent's billing (ADR 0032 §3): `api` on an API-key account; absent: subscription. */
+  billingOf?(agent: Agent): "api" | "subscription";
 }
 
 export interface AgentWiring {
@@ -85,6 +98,8 @@ export interface AgentWiring {
   clockMs?: number;
   /** Each role's idle window in minutes (default: the role file's `watchdog.idle_minutes`; tests). */
   watchdogMinutes?: (role: string) => number;
+  /** Where agent CLIs write transcripts (default: theirs for this user, ADR 0032; tests). */
+  transcriptRoots?: readonly string[];
 }
 
 export interface AgentSupervisor {
@@ -125,6 +140,8 @@ export interface AgentSupervisor {
    * project when `projectId` is absent) and stops all its agents at once.
    */
   emergencyStop(projectId?: string): Promise<{ stopped: string[]; failed: string[] }>;
+  /** Records an agent's new usage from the transcript its Stop hook names (§1.14, ADR 0032). */
+  recordUsage(projectId: string, agentId: string, transcriptPath: string, sessionId?: string): void;
   /**
    * Whether any agent session is alive, asked of the session hosts themselves. A project whose
    * host cannot answer counts as alive: the answer guards passkey registration, so it fails safe.
@@ -156,6 +173,7 @@ export const createAgentSupervisor = (deps: {
   skills?: SkillContext;
 }): AgentSupervisor => {
   const { home, registry, wiring, logger } = deps;
+  const priceTable = createPriceTable(home.root, logger);
   const tokens = new Map<string, string>();
   const runtimes = new Map<string, AgentRuntime>();
   const queues = new Map<string, Promise<unknown>>();
@@ -752,6 +770,7 @@ export const createAgentSupervisor = (deps: {
   };
 
   const stopProjectNow = async (projectId: string): Promise<void> => {
+    flushUsage(projectId);
     const project = registry.runtime(projectId);
     const runtime = runtimeFor(projectId);
     const runs = [...checksRuns].filter(([taskKey]) => taskKey.startsWith(`${projectId}:`));
@@ -905,6 +924,152 @@ export const createAgentSupervisor = (deps: {
     append(project, events);
   };
 
+  /** Transcript offsets read without new usage yet (not recorded), by canonical path. */
+  const unrecordedOffsets = new Map<string, number>();
+
+  /**
+   * Usage from an agent's transcript after a Stop (§1.14, ADR 0032 §2–5). The path must be the agent's own
+   * session transcript: inside the CLI's folder, named after the session, and not claimed by another
+   * agent; each path keeps its own offset, so naming another file never re-counts anything.
+   */
+  const recordUsageNow = async (
+    projectId: string,
+    agentId: string,
+    transcriptPath: string,
+    sessionId: string | undefined,
+  ): Promise<void> => {
+    const project = registry.runtime(projectId);
+    const agent = project.engine.state("agents")[agentId];
+    if (agent === undefined || agent.sandboxMode === "sbx") return; // an sbx transcript is in its VM
+    const path = allowedTranscript(transcriptPath, wiring.transcriptRoots);
+    // The Stop's session must be the one the agent started (SessionStart), when HQ knows it.
+    const sameSession =
+      sessionId === undefined || agent.sessionId === undefined || sessionId === agent.sessionId;
+    const session = (sessionId ?? agent.sessionId)?.toLowerCase();
+    const name = path === undefined ? "" : basename(path, extname(path)).toLowerCase();
+    const workspace = join(home.agentsDir(projectId), agent.id);
+    const own =
+      sameSession &&
+      session !== undefined &&
+      session !== "" &&
+      path !== undefined &&
+      (agent.cli === "codex"
+        ? name.endsWith(`-${session}`)
+        : // Claude Code keeps a session as <projects>/<cwd with every non-alphanumeric as ->/<session>.jsonl.
+          name === session &&
+          basename(dirname(path)).toLowerCase() ===
+            workspace.replaceAll(/[^a-zA-Z0-9]/gu, "-").toLowerCase());
+    const claimedBy =
+      path === undefined ? undefined : project.engine.state("usageOffsets")[path]?.agentId;
+    if (path === undefined || !own || (claimedBy !== undefined && claimedBy !== agent.id)) {
+      logger.warn({ projectId, agentId }, "ignored a transcript that is not this agent's session");
+      return;
+    }
+    readUsage(projectId, agent, path);
+    if (runtimeFor(projectId).billingOf?.(agent) === "api") await enforceBudgets(projectId);
+  };
+
+  /** Reads one transcript after its offset and records the usage per model (no budget check). */
+  const readUsage = (projectId: string, agent: AgentRow, path: string): void => {
+    const project = registry.runtime(projectId);
+    const runtime = runtimeFor(projectId);
+    const offset =
+      unrecordedOffsets.get(path) ?? project.engine.state("usageOffsets")[path]?.offset ?? 0;
+    const { usage, nextOffset } = runtime.adapterFor(agent).parseUsage(path, offset);
+    // A model id longer than any real one is not recorded (it would not fit the event either).
+    const sums = sumByModel(usage.filter((u) => u.model.length <= MAX_MODEL_ID));
+    if (sums.length === 0) {
+      unrecordedOffsets.set(path, nextOffset);
+      return;
+    }
+    unrecordedOffsets.delete(path);
+    const prices = priceTable();
+    const mode = runtime.billingOf?.(agent) ?? "subscription";
+    const task = Object.values(project.engine.state("tasks")).find(
+      (t) => t.assignee === agent.id && ACTIVE_TASK_STATES.includes(t.status),
+    );
+    append(
+      project,
+      sums.map((sum, i): HqEvent => {
+        const usd = usdOf(sum, ratesFor(prices, sum.model));
+        return {
+          type: "usage.recorded",
+          agentId: agent.id,
+          ...(task === undefined ? {} : { taskId: task.id }),
+          usage: { ...sum, ...(usd === undefined ? {} : { usdEstimate: usd }) },
+          mode,
+          // The offset goes with the last one: a crash between them only re-reads, never skips.
+          ...(i === sums.length - 1 ? { transcriptPath: path, nextOffset } : {}),
+        };
+      }),
+    );
+  };
+
+  /**
+   * Before a project's agents are stopped (pause, emergency, budget, passkey reset), whatever their
+   * transcripts hold since the last Stop is recorded: a stopped session's last Stop never arrives.
+   */
+  const flushUsage = (projectId: string): void => {
+    const project = registry.runtime(projectId);
+    const agents = project.engine.state("agents");
+    for (const row of Object.values(project.engine.state("usageOffsets"))) {
+      const agent = agents[row.agentId];
+      if (agent === undefined || agent.status === "stopped") continue;
+      // Checked again: the file may have been swapped since it was claimed.
+      const path = allowedTranscript(row.transcriptPath, wiring.transcriptRoots);
+      if (path !== row.transcriptPath) continue;
+      try {
+        readUsage(projectId, agent, path);
+      } catch (error) {
+        logger.warn(
+          { err: error, projectId, agentId: row.agentId },
+          "could not read the last usage",
+        );
+      }
+    }
+  };
+
+  /**
+   * §1.14 budgets (ADR 0032 §5): warnings and Inbox items once per scope, level and limit; the pause is
+   * decided from the spend itself on every check, so a raised limit, a resume or an earlier pause never
+   * switches it off.
+   */
+  const enforceBudgets = async (projectId: string): Promise<void> => {
+    const project = registry.runtime(projectId);
+    const status = budgetStatus(project, registry.config(projectId));
+    const decisions = budgetDecisions({ ...status, actions: project.engine.state("actions") });
+    for (const d of decisions) {
+      const what = d.scope === "daily" ? "today's budget (UTC day)" : "the project budget";
+      const spent = `$${d.spentUsd.toFixed(2)} of $${d.limitUsd.toFixed(2)}`;
+      append(project, [
+        {
+          type: "budget.warning",
+          scope: d.scope,
+          level: d.level,
+          spentUsd: d.spentUsd,
+          limitUsd: d.limitUsd,
+        },
+        {
+          type: "action.created",
+          actionId: opaqueIds.next(),
+          kind: "budget",
+          title: d.level === 100 ? `${what} is spent: agents paused` : `80 % of ${what} is spent`,
+          body:
+            d.level === 100
+              ? `${spent} spent. The project is paused and its agents stopped. Raise the limit in .kdsah-hq/project.json, then resume the project.`
+              : `${spent} spent. Agents pause at 100 %.`,
+          ref: d.ref,
+        },
+      ]);
+    }
+    if (overBudget(status) === undefined || registry.get(projectId).status !== "active") return;
+    registry.pause(projectId, "budget");
+    for (const agent of Object.values(project.engine.state("agents"))) {
+      if (agent.status !== "stopped") revoke(project, projectId, agent.id, "project");
+    }
+    await stopProjectNow(projectId);
+  };
+
   const wiredProjects = (): string[] =>
     registry.list().flatMap((project) => (lookup(project.id) === undefined ? [] : [project.id]));
 
@@ -985,6 +1150,14 @@ export const createAgentSupervisor = (deps: {
       lastClock = Date.now();
       clockTimer ??= setInterval(checkClock, wiring.clockMs ?? 15_000);
       clockTimer.unref();
+    },
+    recordUsage(projectId, agentId, transcriptPath, sessionId) {
+      if (lookup(projectId) === undefined || stopping) return;
+      void queued(projectId, () =>
+        recordUsageNow(projectId, agentId, transcriptPath, sessionId),
+      ).catch((error: unknown) => {
+        logger.warn({ err: error, projectId, agentId }, "could not record usage");
+      });
     },
     async emergencyStop(projectId) {
       const targets = projectId === undefined ? wiredProjects() : [projectId];
