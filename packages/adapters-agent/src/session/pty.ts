@@ -5,6 +5,7 @@ import { endProcessTree } from "../process/pid.js";
 import { agentEnvironment } from "./env.js";
 import { readTail } from "./log-file.js";
 import { assertWakeNudge } from "./nudge.js";
+import { resolveWindowsExecutable } from "./win-exe.js";
 
 /** The part of `@lydell/node-pty` this host uses (so tests and types do not depend on its internals). */
 interface Pty {
@@ -49,6 +50,8 @@ export const createPtySessionHost = (options: {
   /** Where an agent's session log lives. */
   logFileOf: (agentId: string) => string;
   onError?: (error: unknown, agentId: string) => void;
+  /** The OS (tests); Windows programs are found through PATH with .exe/.com. */
+  platform?: NodeJS.Platform;
 }): SessionHost => {
   const sessions = new Map<string, Session>();
   /** Per agent, not per session: a listener keeps receiving output after the agent restarts. */
@@ -77,17 +80,24 @@ export const createPtySessionHost = (options: {
       mkdirSync(dirname(logPath), { recursive: true });
       // Opened (and emptied) now: recentOutput must never read the last run.
       const logFd = openSync(logPath, "w", 0o600);
+      const childEnv = agentEnvironment(env);
       let child: Pty;
       try {
-        child = pty.spawn(file, args, {
+        // ConPTY looks a bare name up without .exe; find the program the way a shell would.
+        const program =
+          (options.platform ?? process.platform) === "win32"
+            ? resolveWindowsExecutable(file, childEnv)
+            : file;
+        child = pty.spawn(program, args, {
           name: "xterm-256color",
           cols: 200,
           rows: 50,
           cwd,
-          env: agentEnvironment(env),
+          env: childEnv,
         });
       } catch (error) {
         closeSync(logFd);
+        if (error instanceof HqError) throw error; // already plain (e.g. the CLI is not installed)
         throw new HqError("INTERNAL", `Could not start agent ${agent.id}`, { cause: error });
       }
       const session: Session = { pty: child, exited: false, logFd };
