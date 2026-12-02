@@ -1,0 +1,100 @@
+import { join } from "node:path";
+import { HOOK_NAMES, type Agent, type AgentAdapter, type ModelTier } from "@kdsah-hq/shared";
+import { bridgeCommand, hookBridgeBin, writeBridgeConfig, writePrivate } from "../bridge/config.js";
+import { isClaudeAuthError, isClaudeRateLimited } from "./signals.js";
+import { parseClaudeUsage } from "./usage.js";
+
+/** Where the adapter's files live, relative to the workspace (the session's working folder). */
+export const CLAUDE_SETTINGS = ".git/kdsah-hq/claude/settings.json";
+export const CLAUDE_MCP = ".git/kdsah-hq/claude/mcp.json";
+/** The Team MCP server's name in Claude Code (its tools appear as `mcp__kdsah-hq__<tool>`). */
+export const MCP_SERVER = "kdsah-hq";
+
+const MODELS: Record<ModelTier, string> = { small: "haiku", medium: "sonnet", large: "opus" };
+
+/** The first prompt: the session starts working instead of waiting for input. */
+export const FIRST_PROMPT =
+  "You are an agent of the KDSah-HQ team. Follow the role in your session context: call get_my_task (Team MCP) and work on your task.";
+
+/** Hooks that take a tool matcher in Claude Code's settings. */
+const TOOL_HOOKS = new Set<string>(["PreToolUse", "PostToolUse"]);
+
+export interface ClaudeCodeAdapterOptions {
+  /** The daemon's URL as agents reach it, e.g. `http://127.0.0.1:7420`. */
+  hqUrl: () => string;
+  /** The agent's current token (minted by the supervisor on every start). */
+  tokenFor: (agentId: string) => string;
+  /** The Claude Code binary (default `claude` on PATH). */
+  binary?: string;
+  nodePath?: string;
+  bridgePath?: string;
+}
+
+/** Claude Code's settings: every HQ hook runs the bridge (§1.8). */
+export const claudeSettings = (hookCommand: (hook: string) => string): Record<string, unknown> => ({
+  hooks: Object.fromEntries(
+    HOOK_NAMES.map((hook) => [
+      hook,
+      [
+        {
+          ...(TOOL_HOOKS.has(hook) ? { matcher: "*" } : {}),
+          hooks: [{ type: "command", command: hookCommand(hook), timeout: 60 }],
+        },
+      ],
+    ]),
+  ),
+});
+
+/** The Team MCP entry: Streamable HTTP with the agent's own token (identity comes from it, §1.6). */
+export const claudeMcpConfig = (hqUrl: string, token: string): Record<string, unknown> => ({
+  mcpServers: {
+    [MCP_SERVER]: {
+      type: "http",
+      url: `${hqUrl}/mcp`,
+      headers: { Authorization: `Bearer ${token}` },
+    },
+  },
+});
+
+/**
+ * The Claude Code adapter (§1.6, §2.2, ADR 0015). Its files live in `.git/kdsah-hq/` — never in the
+ * worktree, where a repo may track `.mcp.json` or `.claude/settings*.json` — and are passed on the
+ * command line; `--strict-mcp-config` loads only HQ's Team MCP server.
+ */
+export const createClaudeCodeAdapter = (options: ClaudeCodeAdapterOptions): AgentAdapter => ({
+  id: "claude-code",
+  generatedFiles: [],
+
+  launchCommand: (agent: Agent) => [
+    options.binary ?? "claude",
+    "--settings",
+    CLAUDE_SETTINGS,
+    "--mcp-config",
+    CLAUDE_MCP,
+    "--strict-mcp-config",
+    "--model",
+    MODELS[agent.modelTier ?? "medium"],
+    FIRST_PROMPT,
+  ],
+
+  writeConfig: (agent, workspace) => {
+    const token = options.tokenFor(agent.id);
+    const hqUrl = options.hqUrl();
+    const configPath = writeBridgeConfig(workspace, { hqUrl, agentId: agent.id, token });
+    const nodePath = options.nodePath ?? process.execPath;
+    const bridgePath = options.bridgePath ?? hookBridgeBin();
+    const settings = claudeSettings((hook) =>
+      bridgeCommand({ nodePath, bridgePath, configPath, hook }),
+    );
+    writePrivate(join(workspace, CLAUDE_SETTINGS), `${JSON.stringify(settings, null, 2)}\n`);
+    writePrivate(
+      join(workspace, CLAUDE_MCP),
+      `${JSON.stringify(claudeMcpConfig(hqUrl, token), null, 2)}\n`,
+    );
+    return Promise.resolve();
+  },
+
+  parseUsage: parseClaudeUsage,
+  isAuthError: isClaudeAuthError,
+  isRateLimited: (signal) => isClaudeRateLimited(signal),
+});

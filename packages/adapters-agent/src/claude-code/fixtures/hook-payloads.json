@@ -1,0 +1,55 @@
+{
+  "SessionStart": {
+    "session_id": "sess-1",
+    "transcript_path": "/home/u/.claude/projects/p/sess-1.jsonl",
+    "cwd": "/w/meera",
+    "hook_event_name": "SessionStart",
+    "source": "startup"
+  },
+  "UserPromptSubmit": {
+    "session_id": "sess-1",
+    "transcript_path": "/home/u/.claude/projects/p/sess-1.jsonl",
+    "cwd": "/w/meera",
+    "hook_event_name": "UserPromptSubmit",
+    "prompt": "Read your task with get_my_task"
+  },
+  "PreToolUse": {
+    "session_id": "sess-1",
+    "transcript_path": "/home/u/.claude/projects/p/sess-1.jsonl",
+    "cwd": "/w/meera",
+    "permission_mode": "default",
+    "hook_event_name": "PreToolUse",
+    "tool_name": "Bash",
+    "tool_input": { "command": "git push origin HEAD:main", "description": "Push" }
+  },
+  "PostToolUse": {
+    "session_id": "sess-1",
+    "transcript_path": "/home/u/.claude/projects/p/sess-1.jsonl",
+    "cwd": "/w/meera",
+    "hook_event_name": "PostToolUse",
+    "tool_name": "Write",
+    "tool_input": { "file_path": "/w/meera/src/login.ts", "content": "x" },
+    "tool_response": { "success": true }
+  },
+  "Notification": {
+    "session_id": "sess-1",
+    "transcript_path": "/home/u/.claude/projects/p/sess-1.jsonl",
+    "cwd": "/w/meera",
+    "hook_event_name": "Notification",
+    "message": "Claude needs your permission to use Bash"
+  },
+  "Stop": {
+    "session_id": "sess-1",
+    "transcript_path": "/home/u/.claude/projects/p/sess-1.jsonl",
+    "cwd": "/w/meera",
+    "hook_event_name": "Stop",
+    "stop_hook_active": false
+  },
+  "SessionEnd": {
+    "session_id": "sess-1",
+    "transcript_path": "/home/u/.claude/projects/p/sess-1.jsonl",
+    "cwd": "/w/meera",
+    "hook_event_name": "SessionEnd",
+    "reason": "exit"
+  }
+}

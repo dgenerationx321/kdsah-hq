@@ -246,7 +246,7 @@ interface AgentAdapter {
   generatedFiles: readonly string[]; // listed in .git/info/exclude; the CLI also reads .kdsah-hq-role.md (ADR 0014)
   launchCommand(agent: Agent): string[];
   writeConfig(agent: Agent, workspace: string): Promise<void>; // MCP entry, hooks, role file, skills
-  parseUsage(transcriptPath: string, sinceOffset: number): Usage[];
+  parseUsage(transcriptPath: string, sinceOffset: number): { usage: Usage[]; nextOffset: number }; // ADR 0015
   isAuthError(signal: HookEvent | string): boolean;
   isRateLimited(signal: HookEvent | string): RateLimitInfo | null;
 }
@@ -1300,9 +1300,9 @@ Committed config lives in `<repo>/.kdsah-hq/`; machine and secret state lives in
 <agent>/
 ├── (the repo)
 ├── .kdsah-hq-role.md               # generated role file: mission, rules, task protocol, knowledge summary (ADR 0014)
-├── .claude/settings.local.json     # hooks → http://<host>:7420/hooks/<agentId>/<event>   (Claude Code)
+├── .git/kdsah-hq/claude/settings.json  # hooks → bridge → /hooks/<agentId>/<event>, passed with --settings (Claude Code, ADR 0015)
 ├── .claude/skills/<name>/SKILL.md  # resolved skills (Claude Code)
-├── .mcp.json                       # Team MCP entry with this agent's own token  (Claude Code)
+├── .git/kdsah-hq/claude/mcp.json   # Team MCP entry with this agent's own token, --mcp-config --strict-mcp-config (Claude Code)
 ├── .codex/config.toml              # MCP + hooks, mode 600                        (Codex)
 ├── .agents/skills/<name>/SKILL.md  # resolved skills (Codex)
 └── .git/

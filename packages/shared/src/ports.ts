@@ -214,7 +214,8 @@ export interface AgentAdapter {
   readonly generatedFiles: readonly string[];
   launchCommand(agent: Agent): string[];
   writeConfig(agent: Agent, workspace: string): Promise<void>;
-  parseUsage(transcriptPath: string, sinceOffset: number): Usage[];
+  /** New usage after `sinceOffset`, and the offset to resume from (§1.14, ADR 0015). */
+  parseUsage(transcriptPath: string, sinceOffset: number): { usage: Usage[]; nextOffset: number };
   isAuthError(signal: HookEvent | string): boolean;
   isRateLimited(signal: HookEvent | string): RateLimitInfo | null;
 }

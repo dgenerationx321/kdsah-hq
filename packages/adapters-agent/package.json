@@ -17,6 +17,9 @@
     },
     "./fake-bin": {
       "default": "./dist/fake/bin.js"
+    },
+    "./hook-bridge": {
+      "default": "./dist/bridge/hook-bridge.js"
     }
   },
   "files": [
