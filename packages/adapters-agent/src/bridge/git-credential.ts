@@ -6,7 +6,8 @@ import { readFileSync, writeSync } from "node:fs";
  * `node git-credential.js <hqUrl> <token file> get|store|erase`. On `get` it asks HQ — with the agent's
  * own token — for the credential of the URL git names; HQ answers only for the project's own remote,
  * from its keychain. The repo token is never written to the clone, an environment variable or a file;
- * `store` and `erase` do nothing (git must not keep it either).
+ * `store` and `erase` do nothing (git must not keep it either). On any refusal it tells git `quit`, so
+ * git fails at once instead of asking another helper or waiting at a prompt.
  */
 
 const [hqUrl = "", tokenFile = "", operation = ""] = process.argv.slice(2);
@@ -33,14 +34,21 @@ const parseInput = (text: string): Record<string, string> => {
   return fields;
 };
 
+/** Tells git to stop asking anyone else — no other helper, no prompt (git 2.12+ `quit`). */
+const giveUp = (reason: string): void => {
+  writeSync(2, `KDSah-HQ: ${reason}\n`);
+  writeSync(1, "quit=1\n");
+};
+
 const run = async (): Promise<void> => {
+  // Read git's input first, whatever happens next: git writes it before reading the answer.
+  const input = parseInput(readFileSync(0, "utf8"));
   if (operation !== "get") return; // store / erase: never keep the credential
   const token = readToken();
   if (token === undefined || !/^https?:\/\//u.test(hqUrl)) {
-    writeSync(2, "KDSah-HQ: the agent's token file is missing; restart the agent.\n");
+    giveUp("the agent's token file is missing; restart the agent.");
     return;
   }
-  const input = parseInput(readFileSync(0, "utf8"));
   try {
     const response = await fetch(`${hqUrl.replace(/\/+$/u, "")}/agent/git-credential`, {
       method: "POST",
@@ -55,16 +63,21 @@ const run = async (): Promise<void> => {
     const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
     if (!response.ok) {
       const message = typeof body.message === "string" ? body.message : String(response.status);
-      writeSync(2, `KDSah-HQ: no credential for ${input.host ?? "this host"}: ${message}\n`);
+      giveUp(`no credential for ${input.host ?? "this host"}: ${message}`);
       return;
     }
-    if (typeof body.username === "string" && typeof body.password === "string") {
+    if (
+      typeof body.username !== "string" ||
+      typeof body.password !== "string" ||
       // Values come from HQ; a newline would let them inject extra fields.
-      if (/[\r\n]/u.test(body.username + body.password)) return;
-      writeSync(1, `username=${body.username}\npassword=${body.password}\n`);
+      /[\r\n]/u.test(body.username + body.password)
+    ) {
+      giveUp("HQ sent an unusable credential.");
+      return;
     }
+    writeSync(1, `username=${body.username}\npassword=${body.password}\n`);
   } catch {
-    writeSync(2, "KDSah-HQ cannot be reached, so git has no credential.\n");
+    giveUp("HQ cannot be reached, so git has no credential.");
   }
 };
 

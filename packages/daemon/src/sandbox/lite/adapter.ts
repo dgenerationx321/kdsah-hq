@@ -1,9 +1,18 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { allowedDomains, type Allowlist } from "@kdsah-hq/core";
-import { gitCredentialBin, shQuote, tokenFilePath } from "@kdsah-hq/adapters-agent";
+import {
+  gitCredentialBin,
+  hqGitDir,
+  shQuote,
+  tokenFilePath,
+  writePrivate,
+} from "@kdsah-hq/adapters-agent";
 import { runGit } from "@kdsah-hq/adapters-git";
 import {
   HqError,
   type Agent,
+  type AgentId,
   type HqEvent,
   type Logger,
   type SandboxAdapter,
@@ -13,6 +22,9 @@ import { hostAllowed, startAgentProxy, type AgentProxy } from "./proxy.js";
 
 /** A refused host is logged at most once per agent per minute. */
 const BLOCK_LOG_EVERY_MS = 60_000;
+const MAX_LOGS_PER_MINUTE = 20;
+/** Where the agent's proxy port is recorded, to reopen it for a session that outlived the daemon. */
+const PORT_FILE = "proxy-port";
 
 export interface LiteSandboxOptions {
   projectId: string;
@@ -45,18 +57,36 @@ export const createLiteSandbox = (
   create(agent: Agent, workspace: string): Promise<LiteHandle>;
 } => {
   const proxies = new Map<string, AgentProxy>();
-  const lastLogged = new Map<string, number>();
+  /** Per agent: when each host was last logged, and how many entries this minute (a cap). */
+  const logs = new Map<
+    string,
+    { hosts: Map<string, number>; windowStart: number; count: number }
+  >();
   const now = options.now ?? Date.now;
 
-  const blocked = (agentId: string, host: string, port: number | undefined): void => {
-    const key = `${agentId}\u0000${host}`;
-    const last = lastLogged.get(key);
-    if (last !== undefined && now() - last < BLOCK_LOG_EVERY_MS) return;
-    lastLogged.set(key, now());
+  const blocked = (agentId: AgentId, host: string, port: number | undefined): void => {
+    const at = now();
+    const log = logs.get(agentId) ?? {
+      hosts: new Map<string, number>(),
+      windowStart: at,
+      count: 0,
+    };
+    logs.set(agentId, log);
+    if (at - log.windowStart >= BLOCK_LOG_EVERY_MS) {
+      log.windowStart = at;
+      log.count = 0;
+      for (const [h, t] of log.hosts) if (at - t >= BLOCK_LOG_EVERY_MS) log.hosts.delete(h);
+    }
+    const last = log.hosts.get(host);
+    if (last !== undefined && at - last < BLOCK_LOG_EVERY_MS) return;
+    // At most MAX_LOGS_PER_MINUTE entries per agent: an agent cycling random hosts cannot flood the log.
+    if (log.count >= MAX_LOGS_PER_MINUTE) return;
+    log.count += 1;
+    log.hosts.set(host, at);
     try {
       options.record({
         type: "network.blocked",
-        agentId: agentId as never,
+        agentId,
         host: host.slice(0, 253),
         ...(port === undefined ? {} : { port }),
         via: "proxy",
@@ -64,6 +94,23 @@ export const createLiteSandbox = (
     } catch (error) {
       options.logger?.warn({ err: error, agentId, host }, "could not record a blocked request");
     }
+  };
+
+  const openProxy = (agent: Agent, port?: number): Promise<AgentProxy> =>
+    startAgentProxy(
+      {
+        allows: (host) => hostAllowed(host, allowedDomains(options.allowlistFor(agent.id))),
+        onBlocked: (host, blockedPort) => {
+          blocked(agent.id, host, blockedPort);
+        },
+      },
+      port,
+    );
+
+  const closeProxy = async (agentId: string): Promise<void> => {
+    await proxies.get(agentId)?.close();
+    proxies.delete(agentId);
+    logs.delete(agentId);
   };
 
   /** Points git at HQ's credential helper only (an empty value resets the user's own helpers). */
@@ -93,13 +140,9 @@ export const createLiteSandbox = (
 
     async create(agent, workspace) {
       await proxies.get(agent.id)?.close();
-      const proxy = await startAgentProxy({
-        allows: (host) => hostAllowed(host, allowedDomains(options.allowlistFor(agent.id))),
-        onBlocked: (host, port) => {
-          blocked(agent.id, host, port);
-        },
-      });
+      const proxy = await openProxy(agent);
       proxies.set(agent.id, proxy);
+      writePrivate(join(hqGitDir(workspace), PORT_FILE), String(proxy.port));
       await installCredentialHelper(workspace);
       const url = `http://127.0.0.1:${String(proxy.port)}`;
       return {
@@ -114,8 +157,28 @@ export const createLiteSandbox = (
           // HQ itself (hooks, Team MCP) is reached directly.
           NO_PROXY: "127.0.0.1,localhost,::1",
           no_proxy: "127.0.0.1,localhost,::1",
+          // A refused credential must fail git at once, never leave it waiting at a prompt.
+          GIT_TERMINAL_PROMPT: "0",
         },
       };
+    },
+
+    /** A session that outlived the daemon still points at its old port: reopen exactly that one. */
+    async reattach(agent, workspace) {
+      let port: number;
+      try {
+        port = Number(readFileSync(join(hqGitDir(workspace), PORT_FILE), "utf8").trim());
+      } catch {
+        return false;
+      }
+      if (!Number.isInteger(port) || port < 1024 || port > 65535) return false;
+      await proxies.get(agent.id)?.close();
+      try {
+        proxies.set(agent.id, await openProxy(agent, port));
+        return true;
+      } catch {
+        return false; // the port was taken meanwhile: the session must restart with a new one
+      }
     },
 
     // The proxy reads the live allowlist on every request, so a grant or an expiry applies at once.
@@ -128,14 +191,8 @@ export const createLiteSandbox = (
         }),
       ),
 
-    async stop(agent) {
-      await proxies.get(agent.id)?.close();
-      proxies.delete(agent.id);
-    },
+    stop: (agent) => closeProxy(agent.id),
 
-    async destroy(agent) {
-      await proxies.get(agent.id)?.close();
-      proxies.delete(agent.id);
-    },
+    destroy: (agent) => closeProxy(agent.id),
   };
 };

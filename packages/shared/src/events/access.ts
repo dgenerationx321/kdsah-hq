@@ -128,12 +128,22 @@ export const NetworkBlocked = defineEvent("network.blocked", {
   via: z.enum(["proxy"]),
 });
 
+/**
+ * HQ handed an agent's git the project's repository token through the credential helper (§1.11,
+ * ADR 0018): the audit trail of every issuance (the token itself is never in an event).
+ */
+export const CredentialIssued = defineEvent("credential.issued", {
+  agentId: AgentIdSchema,
+  host: z.string().min(1).max(253),
+});
+
 export const accessEvents = [
   AccessRequested,
   AccessGranted,
   AccessRevoked,
   AccountSignin,
   NetworkBlocked,
+  CredentialIssued,
 ] as const;
 
 /** Why `value` does not fit `kind` (a plain sentence for the agent), or undefined if it fits. */

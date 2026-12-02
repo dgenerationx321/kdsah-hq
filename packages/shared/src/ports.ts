@@ -233,6 +233,11 @@ export interface SandboxAdapter {
   ): Promise<void>;
   stop(agent: Agent): Promise<void>;
   destroy(agent: Agent): Promise<void>;
+  /**
+   * For a session that outlived the daemon (tmux): re-attach the sandbox to it as it was (Lite: reopen
+   * the recorded proxy port). false: it cannot, and the session must restart (ADR 0018).
+   */
+  reattach?(agent: Agent, workspace: string): Promise<boolean>;
 }
 
 export type SessionHostKind = "tmux" | "pty" | "process";

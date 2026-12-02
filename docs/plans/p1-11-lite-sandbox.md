@@ -30,3 +30,15 @@ Stopped at / next step: PR, independent review, CI; then P1-12.
   401; the helper through git's credential protocol.
 - Lite sandbox: session env, git helper reset + HQ's helper, blocked log once a minute, `setSecret`
   refused.
+
+## Review fixes (independent review of PR #29)
+
+- Blocking: the repo token through git's credential protocol — the guard refuses `git credential` and
+  `credential.*` config; `credential.issued` audit events; 30 per agent per 10 minutes; HTTPS only;
+  residual risk stated in ADR 0018 and §1.13.
+- Blocking: sessions that outlive the daemon keep their proxy port — `reattach` reopens it on recovery,
+  else the session restarts.
+- Proxy: honest `Host`, CONNECT 443 only, hop-by-hop stripped, limits and timeouts, per-agent log cap;
+  sandbox env wins; a failed start stops the proxy; helper `quit=1` and `GIT_TERMINAL_PROMPT=0`.
+- Tests: real `git credential fill` through the installed helper (also on Windows), reattach, Host
+  mismatch, CONNECT 80, port reuse, protocol, audit and limit, guard regressions.
