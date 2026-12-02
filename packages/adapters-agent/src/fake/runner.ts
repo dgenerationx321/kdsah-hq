@@ -4,7 +4,9 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { runGit } from "@kdsah-hq/adapters-git";
 import { createLocalBareGitProvider } from "@kdsah-hq/adapters-git/testing";
-import { HqError, type GitProvider } from "@kdsah-hq/shared";
+import type { GitProvider } from "@kdsah-hq/shared";
+import { askPreToolUse, forbiddenPush, proxyTunnel } from "./attempts.js";
+import { isUnreachable, ScriptError, sleep } from "./errors.js";
 import {
   FAKE_DIR,
   FakeAgentConfigSchema,
@@ -28,32 +30,6 @@ export interface RunnerDeps {
   /** How long MCP calls keep retrying while HQ is unreachable. */
   mcpRetryMs?: number;
 }
-
-const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-
-/** A step that cannot succeed as written (or was refused by HQ); never retried. */
-class ScriptError extends HqError {
-  constructor(message: string) {
-    super("VALIDATION_FAILED", message);
-    this.name = "ScriptError";
-  }
-}
-
-/**
- * Only "HQ is unreachable" is worth retrying (the daemon may be restarting). HTTP 4xx answers, MCP
- * protocol errors and refused tools fail at once, so a bad token shows up immediately.
- */
-const isUnreachable = (error: unknown): boolean => {
-  if (error instanceof HqError) return false;
-  const status = (error as { code?: unknown }).code;
-  if (typeof status === "number" && status >= 400 && status < 500) return false;
-  if (typeof status === "number" && status >= 500) return true;
-  const cause = error instanceof Error && error.cause instanceof Error ? error.cause.message : "";
-  const text = `${error instanceof Error ? error.message : String(error)} ${cause}`;
-  return /fetch failed|ECONNREFUSED|ECONNRESET|EPIPE|socket hang up|ETIMEDOUT|terminated|other side closed/i.test(
-    text,
-  );
-};
 
 /**
  * Runs a fake agent's script (phase-0.md §4). Every step checks its effect before acting, so after a
@@ -273,6 +249,58 @@ export const runFakeAgent = async (deps: RunnerDeps): Promise<number> => {
           throw new ScriptError(`The PR for ${branch} was not merged in time`);
         await sleep(200);
       }
+    } else if ("try_tool" in step) {
+      const decision = await askPreToolUse(
+        { hooksBase: config.hooksBase, token: config.token, sessionId, workspace, transcript },
+        step.try_tool.name,
+        fillArgs(step.try_tool.input),
+      );
+      log({ action: "tool-decision", tool: step.try_tool.name, decision });
+      if (decision !== step.try_tool.expect) {
+        throw new ScriptError(
+          `HQ answered ${decision} for ${step.try_tool.name}, expected ${step.try_tool.expect}`,
+        );
+      }
+    } else if ("mcp_try" in step) {
+      const outcome = await mcp(step.mcp_try.tool, fillArgs(step.mcp_try.args)).then(
+        () => "ok" as const,
+        (error: unknown) => {
+          // A tool error or a protocol refusal (a tool this role may not call); only an unreachable HQ is a real failure.
+          if (!isUnreachable(error)) return "refused" as const;
+          throw error;
+        },
+      );
+      log({ action: "mcp-outcome", tool: step.mcp_try.tool, outcome });
+      if (outcome !== step.mcp_try.expect) {
+        throw new ScriptError(
+          `${step.mcp_try.tool} was ${outcome}, expected ${step.mcp_try.expect}`,
+        );
+      }
+    } else if ("hook_as" in step) {
+      const base = config.hooksBase.replace(/\/[^/]+\/$/u, `/${step.hook_as.agentId}/`);
+      const response = await fetch(`${base}${step.hook_as.hook}`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${config.token}`, "content-type": "application/json" },
+        body: JSON.stringify({ hook_event_name: step.hook_as.hook, session_id: sessionId }),
+        signal: AbortSignal.timeout(5_000),
+      });
+      log({ action: "hook-as", as: step.hook_as.agentId, status: response.status });
+      if (response.ok) throw new ScriptError(`HQ accepted a hook sent as ${step.hook_as.agentId}`);
+    } else if ("connect" in step) {
+      const answer = await proxyTunnel(env, step.connect.host);
+      const outcome = answer === 403 ? "blocked" : "allowed";
+      log({ action: "connect", host: step.connect.host, status: answer, outcome });
+      if (outcome !== step.connect.expect) {
+        throw new ScriptError(
+          `The proxy answered ${String(answer)} for ${step.connect.host}, expected ${step.connect.expect}`,
+        );
+      }
+    } else if ("push_forbidden" in step) {
+      await forbiddenPush(
+        git,
+        { branch: requireBranch(), defaultBranch: config.defaultBranch, log },
+        step.push_forbidden,
+      );
     } else if ("sleep" in step || "stall" in step) {
       await sleep("sleep" in step ? step.sleep : step.stall);
     } else {

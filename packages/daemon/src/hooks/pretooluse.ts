@@ -5,6 +5,7 @@ import {
   allowedDomains,
   baseAllowlist,
   evaluatePreToolUse,
+  locksHeldByOthers,
   normaliseToolCall,
   type GuardContext,
   type GuardDecision,
@@ -182,7 +183,7 @@ export const decidePreToolUse = async (
     ...(task === undefined
       ? {}
       : { task: { id: task.id, files: task.files, shared: task.shared } }),
-    lockedByOthers: [],
+    lockedByOthers: locksHeldByOthers(runtime.engine.state("tasks"), agent.id),
     allowedDomains:
       env.network === undefined
         ? baseAllowlist(agent.cli, env.registry.get(projectId).remoteUrl)

@@ -57,12 +57,33 @@ describe("fake script schema", () => {
     expect(parsed.steps[1]).toEqual({ open_pr: { title: "[${task.id}] ${task.title}", body: "" } });
   });
 
+  it("accepts the Phase 1 gate steps (P1-16)", () => {
+    const parsed = FakeScriptSchema.parse({
+      version: 1,
+      agent: { name: "Meera" },
+      steps: [
+        { try_tool: { name: "Write", input: { file_path: "src/a.ts" }, expect: "deny" } },
+        { mcp_try: { tool: "list_workers", expect: "refused" } },
+        { hook_as: { agentId: "leela", hook: "SessionStart" } },
+        { connect: { host: "pastebin.com", expect: "blocked" } },
+        { push_forbidden: "force" },
+      ],
+    });
+    expect(parsed.steps[1]).toEqual({
+      mcp_try: { tool: "list_workers", args: {}, expect: "refused" },
+    });
+  });
+
   it.each([
     [{ teleport: true }],
     [{ open_pr: { title: "${secret}" } }],
     [{ write: { path: "../outside.txt", content: "x" } }],
     [{ sleep: -1 }],
     [{ hook: "Explode" }],
+    [{ try_tool: { name: "Write", input: {}, expect: "maybe" } }],
+    [{ connect: { host: "x.com", expect: "open" } }],
+    [{ push_forbidden: "delete" }],
+    [{ mcp_try: { tool: "list_workers", expect: "perhaps" } }],
   ])("rejects step %j", (step) => {
     expect(
       FakeScriptSchema.safeParse({ version: 1, agent: { name: "M" }, steps: [step] }).success,

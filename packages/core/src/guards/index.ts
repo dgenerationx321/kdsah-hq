@@ -8,3 +8,4 @@ export {
 } from "./rules.js";
 export { parseShell, ShellParseError, type Redirect, type SimpleCommand } from "./shell.js";
 export { normaliseToolCall, patchPaths, type ToolCall } from "./tool-call.js";
+export { locksHeldByOthers } from "./locks.js";
