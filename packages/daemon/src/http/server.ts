@@ -8,6 +8,10 @@ import { registerHookRoutes } from "../hooks/route.js";
 import { registerMcpRoutes } from "../mcp/route.js";
 import type { ProjectRegistry } from "../projects/registry.js";
 import { registerWsHub, type TerminalStreams, type WsHubOptions } from "../ws/hub.js";
+import type { NetworkService } from "../network/network.js";
+import type { Clock } from "@kdsah-hq/shared";
+
+const systemClock: Clock = { now: () => new Date() };
 import type { CheckEnv } from "../setup/checks.js";
 import { registerAuth, type DaemonTokens } from "./auth.js";
 import { registerErrorHandling } from "./errors.js";
@@ -36,6 +40,9 @@ export interface ServerDeps {
   checkEnv?: () => CheckEnv;
   /** Runs agents and the PR flow for wired projects (absent: no agents run). */
   supervisor?: AgentSupervisor;
+  /** Each agent's effective allowlist for the guard (§1.7). */
+  network?: NetworkService;
+  clock?: Clock;
   /** Agents' terminal streams for the WebSocket (ADR 0012). */
   terminals?: TerminalStreams;
 }
@@ -53,18 +60,33 @@ export const buildServer = async (deps: ServerDeps): Promise<FastifyInstance> =>
   });
   registerErrorHandling(app);
   registerAuth(app, deps.tokens, deps.port);
-  registerProjectRoutes(app, deps.registry, (projectId) => {
-    const host = deps.supervisor?.sessionHostFor(projectId);
-    return host === undefined ? null : { kind: host.kind, survivesRestart: host.survivesRestart };
-  });
+  registerProjectRoutes(
+    app,
+    deps.registry,
+    (projectId) => {
+      const host = deps.supervisor?.sessionHostFor(projectId);
+      return host === undefined ? null : { kind: host.kind, survivesRestart: host.survivesRestart };
+    },
+    (projectId) => deps.network?.allowlistsOf(projectId) ?? {},
+  );
   registerDaemonRoutes(app, deps.onShutdown);
   registerSetupRoutes(app, deps.checkEnv);
-  registerHookRoutes(app, deps.registry, { home: deps.home, port: deps.port });
+  registerHookRoutes(app, deps.registry, {
+    home: deps.home,
+    port: deps.port,
+    ...(deps.network === undefined ? {} : { network: deps.network }),
+  });
   const supervisor = deps.supervisor;
   registerMcpRoutes(app, deps.registry, (projectId, agentId) => {
     supervisor?.wake(projectId, agentId);
   });
-  registerActionRoutes(app, deps.registry, deps.supervisor, deps.approvals);
+  registerActionRoutes(
+    app,
+    deps.registry,
+    deps.supervisor,
+    deps.approvals,
+    deps.clock ?? systemClock,
+  );
   registerApprovalRoutes(app, {
     approvals: deps.approvals,
     registry: deps.registry,

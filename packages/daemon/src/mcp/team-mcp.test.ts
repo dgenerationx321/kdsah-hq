@@ -258,8 +258,10 @@ describe("request_access", () => {
     expect(
       resultText(await meera("request_access", { ...args, kind: "secret", value: "sk_live_123" })),
     ).toMatch(/The secret must be a secret name like STRIPE_KEY/);
+    // The user decides (P1-10): an approval must say how long it lasts.
     const resolve = await w.resolve(request?.actionId ?? "", { decision: "approve" });
-    expect(resolve.status).toBe(409);
+    expect(resolve.status).toBe(400);
+    expect(await resolve.text()).toMatch(/how long to allow it/);
   });
 });
 

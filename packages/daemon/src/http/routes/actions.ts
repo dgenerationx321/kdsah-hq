@@ -5,16 +5,22 @@ import {
   hqErrorFromZod,
   ResolveActionBodySchema,
   type ActionRow,
+  type Clock,
   type ResolveDecision,
 } from "@kdsah-hq/shared";
+import { parseAccessApproval, resolveAccess } from "../../actions/access.js";
 import { answerQuestion } from "../../actions/question.js";
 import type { AgentSupervisor } from "../../agents/supervisor.js";
 import type { ApprovalService } from "../../approvals/approval-service.js";
 import { actionBinding, openAction } from "../../approvals/binding.js";
 import type { ProjectRegistry } from "../../projects/registry.js";
 
+type AccessApproval = ReturnType<typeof parseAccessApproval>;
+
 type Prepared =
-  { kind: "merge"; decision: "approve" | "deny" } | { kind: "question"; text: string };
+  | { kind: "merge"; decision: "approve" | "deny" }
+  | { kind: "question"; text: string }
+  | { kind: "access"; decision: "approve" | "deny"; approval?: AccessApproval };
 
 /** The decision checked against the item's kind, before any passkey confirmation is spent. */
 const prepare = (action: ActionRow, decision: ResolveDecision, payload: unknown): Prepared => {
@@ -35,6 +41,13 @@ const prepare = (action: ActionRow, decision: ResolveDecision, payload: unknown)
         throw hqErrorFromZod("VALIDATION_FAILED", "The answer is not valid", answer.error);
       }
       return { kind: "question", text: answer.data.text };
+    }
+    case "access": {
+      if (decision === "deny") return { kind: "access", decision };
+      if (decision !== "approve") {
+        throw new HqError("VALIDATION_FAILED", "An access request can only be approved or denied");
+      }
+      return { kind: "access", decision, approval: parseAccessApproval(payload) };
     }
     default:
       throw new HqError(
@@ -57,6 +70,7 @@ export const registerActionRoutes = (
   registry: ProjectRegistry,
   supervisor: AgentSupervisor | undefined,
   approvals: ApprovalService,
+  clock: Clock,
 ): void => {
   app.post<{ Params: { id: string; actionId: string } }>(
     "/api/projects/:id/actions/:actionId",
@@ -88,6 +102,11 @@ export const registerActionRoutes = (
         }
         case "question": {
           const { agentId } = answerQuestion(runtime, action, run.text);
+          supervisor?.wake(project.id, agentId);
+          return reply.send(runtime.engine.state("actions")[action.id]);
+        }
+        case "access": {
+          const { agentId } = resolveAccess(runtime, action, run.decision, run.approval, clock);
           supervisor?.wake(project.id, agentId);
           return reply.send(runtime.engine.state("actions")[action.id]);
         }

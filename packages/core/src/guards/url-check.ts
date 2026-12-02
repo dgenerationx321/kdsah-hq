@@ -57,7 +57,10 @@ export const checkUrl = (
       : ALLOW;
   }
   if (!hasScheme && !host.includes(".")) return ALLOW; // a bare word, not a host
-  if (ctx.allowedDomains.some((d) => host === d || host.endsWith(`.${d}`))) return ALLOW;
+  // "*": the project chose the open preset (§1.7, ADR 0017).
+  if (ctx.allowedDomains.some((d) => d === "*" || host === d || host.endsWith(`.${d}`))) {
+    return ALLOW;
+  }
   if (IPV4.test(host) || host.includes(":")) {
     return deny("network", `Direct IP addresses (${host}) are not on your allowlist`);
   }

@@ -2,6 +2,7 @@ import { homedir, tmpdir } from "node:os";
 import { realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import {
+  allowedDomains,
   baseAllowlist,
   evaluatePreToolUse,
   normaliseToolCall,
@@ -14,6 +15,7 @@ import type { HqEvent } from "@kdsah-hq/shared";
 import { currentTask, type AgentCaller } from "../agents/identify.js";
 import type { HqHome } from "../home.js";
 import type { ProjectRegistry } from "../projects/registry.js";
+import type { NetworkService } from "../network/network.js";
 import type { ProjectRuntime } from "../projects/runtime.js";
 import type { HookPayload } from "./schemas.js";
 import { toolTarget } from "./target.js";
@@ -23,6 +25,8 @@ export interface GuardEnv {
   home: HqHome;
   registry: ProjectRegistry;
   port: () => number;
+  /** Each agent's effective allowlist (§1.7); absent: the base layer only (tests of the guard). */
+  network?: NetworkService;
 }
 
 const defaultBranches = new WeakMap<ProjectRuntime, string>();
@@ -170,7 +174,10 @@ export const decidePreToolUse = async (
       ? {}
       : { task: { id: task.id, files: task.files, shared: task.shared } }),
     lockedByOthers: [],
-    allowedDomains: baseAllowlist(agent.cli, env.registry.get(projectId).remoteUrl),
+    allowedDomains:
+      env.network === undefined
+        ? baseAllowlist(agent.cli, env.registry.get(projectId).remoteUrl)
+        : allowedDomains(env.network.allowlistFor(projectId, agent.id)),
   };
   const decision: GuardDecision =
     call === undefined

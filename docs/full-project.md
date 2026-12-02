@@ -302,7 +302,7 @@ Every agent starts with no internet beyond what its role and stack need, and any
 
 ```yaml
 # .kdsah-hq/network.yaml
-preset: balanced # strict | balanced | open
+preset: balanced # strict: base + project + grants · balanced: + stack and role · open: everything (ADR 0017)
 project:
   - docs.mycompany.com
   - staging.shopkart.in

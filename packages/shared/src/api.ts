@@ -116,6 +116,19 @@ export interface ProjectSnapshot {
    * agents stop with the daemon, and the UI says so (§1.6). null: no agents are run for it.
    */
   sessions: { kind: SessionHostKind; survivesRestart: boolean } | null;
+  /** Each agent's effective allowlist with the layer of every entry (§1.7 Settings → Network). */
+  allowlists: Record<string, AllowlistView>;
+}
+
+/** One agent's effective allowlist (§1.7); `open`: the project uses the open preset. */
+export interface AllowlistView {
+  open: boolean;
+  entries: {
+    domain: string;
+    layer: "base" | "stack" | "role" | "project" | "grant";
+    expiresAt?: string;
+    exfilRisk: boolean;
+  }[];
 }
 
 /** One prerequisite check (§1.17 wizard step 2). `fix` is the install command for this OS. */
