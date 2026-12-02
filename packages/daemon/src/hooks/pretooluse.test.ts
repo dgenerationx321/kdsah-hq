@@ -29,7 +29,9 @@ describe("PreToolUse hook (§1.8)", () => {
       cwd: ws,
       tool_input: { file_path: join(ws, "src", "hello.txt") },
     });
-    expect(await allowed.json()).toEqual({});
+    expect(await allowed.json()).toMatchObject({
+      hookSpecificOutput: { permissionDecision: "allow" },
+    });
 
     const denied = await w.hook("meera", "PreToolUse", w.tokens.meera, {
       tool_name: "Bash",

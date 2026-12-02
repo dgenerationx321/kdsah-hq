@@ -15,4 +15,4 @@ export {
   MCP_SERVER,
   type ClaudeCodeAdapterOptions,
 } from "./claude-code/adapter.js";
-export { BridgeConfigSchema, hookBridgeBin, type BridgeConfig } from "./bridge/config.js";
+export { bridgeCommand, hookBridgeBin, tokenFilePath, writeTokenFile } from "./bridge/config.js";

@@ -89,7 +89,8 @@ export const registerHookRoutes = (
 ): void => {
   app.post<{ Params: { agentId: string; event: string } }>(
     "/hooks/:agentId/:event",
-    { config: { auth: "agent" } },
+    // A Write of a large file arrives whole in PreToolUse; the bridge already drops tool responses.
+    { config: { auth: "agent" }, bodyLimit: 16 * 1024 * 1024 },
     async (request, reply) => {
       const caller = identifyAgent(registry, bearerToken(request));
       if (caller === undefined)

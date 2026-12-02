@@ -1,19 +1,25 @@
 #!/usr/bin/env node
 import { existsSync, readFileSync, writeSync } from "node:fs";
-import { join } from "node:path";
-import { BridgeConfigSchema, type BridgeConfig } from "./config.js";
+import { dirname, join } from "node:path";
 
 /**
- * The hook bridge (§1.8, ADR 0015): `node hook-bridge.js <agent.json> <Hook>`. Reads the CLI's hook
- * JSON on stdin, sends it to HQ with the agent's own token, and prints HQ's decision for the CLI.
+ * The hook bridge (§1.8, ADR 0015): `node hook-bridge.js <hqUrl> <agentId> <token file> <Hook>`.
+ * Reads the CLI's hook JSON on stdin, sends it to HQ with the agent's own token, and prints HQ's
+ * decision for the CLI.
  *
- * - HQ unreachable: `PreToolUse` is denied (fail closed); other hooks pass silently.
- * - `SessionStart`: HQ's role file (`.kdsah-hq-role.md` in the session's folder) and a resume prompt
- *   (`HQ_RESUME_PROMPT`) are added as context, so the role survives resume, `/clear` and compaction.
+ * - HQ's address and the agent id are arguments (from the CLI's settings, read once at startup), so an
+ *   agent cannot redirect its own guard by editing a file; the token file can only cause refusals.
+ * - HQ unreachable or refusing: `PreToolUse` is denied (fail closed); other hooks pass silently. If this
+ *   process itself fails, the hook command turns that into exit 2 for PreToolUse (see bridgeCommand).
+ * - `SessionStart`: HQ's role file and a resume prompt (`HQ_RESUME_PROMPT`) are added as context, so the
+ *   role survives resume, `/clear` and compaction.
+ *
+ * Deliberately dependency-free: it runs twice per tool call.
  */
 
 const ROLE_FILE = ".kdsah-hq-role.md";
 const TIMEOUT_MS = 30_000;
+const AGENT_ID = /^[a-z][a-z0-9-]{1,31}$/u;
 
 const print = (value: unknown): void => {
   writeSync(1, `${JSON.stringify(value)}\n`);
@@ -29,9 +35,15 @@ const deny = (reason: string): void => {
   });
 };
 
-const loadConfig = (path: string | undefined): BridgeConfig | undefined => {
+const record = (value: unknown): Record<string, unknown> =>
+  typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
+
+const readToken = (path: string): string | undefined => {
   try {
-    return BridgeConfigSchema.parse(JSON.parse(readFileSync(path ?? "", "utf8")));
+    const value = record(JSON.parse(readFileSync(path, "utf8")));
+    return value.version === 1 && typeof value.token === "string" && value.token.length >= 20
+      ? value.token
+      : undefined;
   } catch {
     return undefined;
   }
@@ -45,27 +57,57 @@ const readStdin = (): string => {
   }
 };
 
-const record = (value: unknown): Record<string, unknown> =>
-  typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
+/**
+ * What HQ needs from a payload: the tool's response is dropped (HQ records only the tool and its
+ * target), so a large Read result never makes the request too big.
+ */
+const slim = (payload: Record<string, unknown>): Record<string, unknown> => {
+  const rest = { ...payload };
+  delete rest.tool_response;
+  return rest;
+};
 
-/** The role and the resume prompt, for SessionStart's additionalContext. */
-const sessionContext = (payload: Record<string, unknown>): string | undefined => {
-  const cwd = typeof payload.cwd === "string" ? payload.cwd : process.cwd();
+/** The role (next to the token file: `<workspace>/.git/kdsah-hq/agent.json`) and a resume prompt. */
+const sessionContext = (tokenFile: string): string | undefined => {
   const parts: string[] = [];
-  const role = join(cwd, ROLE_FILE);
+  const role = join(dirname(tokenFile), "..", "..", ROLE_FILE);
   if (existsSync(role)) parts.push(readFileSync(role, "utf8"));
   const resume = process.env.HQ_RESUME_PROMPT;
   if (resume !== undefined && resume !== "") parts.push(`## Where you left off\n\n${resume}`);
   return parts.length === 0 ? undefined : parts.join("\n\n");
 };
 
+const withSessionContext = (
+  decision: Record<string, unknown>,
+  context: string,
+): Record<string, unknown> => {
+  const specific = record(decision.hookSpecificOutput);
+  const earlier =
+    typeof specific.additionalContext === "string" ? `${specific.additionalContext}\n\n` : "";
+  return {
+    ...decision,
+    hookSpecificOutput: {
+      ...specific,
+      hookEventName: "SessionStart",
+      additionalContext: `${earlier}${context}`,
+    },
+  };
+};
+
 const run = async (): Promise<void> => {
-  const [configPath, hook] = process.argv.slice(2);
+  const [hqUrl = "", agentId = "", tokenFile = "", hook = ""] = process.argv.slice(2);
   const input = readStdin();
-  const config = loadConfig(configPath);
-  if (config === undefined || hook === undefined) {
-    if (hook === "PreToolUse")
+  const token = readToken(tokenFile);
+  const base = hqUrl.replace(/\/+$/u, "");
+  if (
+    token === undefined ||
+    !AGENT_ID.test(agentId) ||
+    !/^https?:\/\//u.test(base) ||
+    hook === ""
+  ) {
+    if (hook === "PreToolUse") {
       deny("KDSah-HQ's hook settings are missing or damaged; restart the agent.");
+    }
     return;
   }
   let payload: Record<string, unknown> = {};
@@ -76,18 +118,19 @@ const run = async (): Promise<void> => {
   }
   let decision: Record<string, unknown>;
   try {
-    const response = await fetch(`${config.hqUrl}/hooks/${config.agentId}/${hook}`, {
+    const response = await fetch(`${base}/hooks/${agentId}/${hook}`, {
       method: "POST",
-      headers: { authorization: `Bearer ${config.token}`, "content-type": "application/json" },
-      body: JSON.stringify(payload),
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify(slim(payload)),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
-    const body: unknown = await response.json().catch(() => ({}));
-    if (!response.ok) {
+    const body: unknown = await response.json().catch(() => undefined);
+    if (!response.ok || body === undefined) {
       if (hook === "PreToolUse") {
-        const message =
-          typeof record(body).message === "string" ? String(record(body).message) : "";
-        deny(`KDSah-HQ refused the hook (${String(response.status)}): ${message}`);
+        const message = record(body).message;
+        deny(
+          `KDSah-HQ refused the hook (${String(response.status)})${typeof message === "string" ? `: ${message}` : ""}`,
+        );
       }
       return;
     }
@@ -99,20 +142,8 @@ const run = async (): Promise<void> => {
     return;
   }
   if (hook === "SessionStart") {
-    const context = sessionContext(payload);
-    if (context !== undefined) {
-      const specific = record(decision.hookSpecificOutput);
-      const earlier =
-        typeof specific.additionalContext === "string" ? `${specific.additionalContext}\n\n` : "";
-      decision = {
-        ...decision,
-        hookSpecificOutput: {
-          ...specific,
-          hookEventName: "SessionStart",
-          additionalContext: `${earlier}${context}`,
-        },
-      };
-    }
+    const context = sessionContext(tokenFile);
+    if (context !== undefined) decision = withSessionContext(decision, context);
   }
   if (Object.keys(decision).length > 0) print(decision);
 };

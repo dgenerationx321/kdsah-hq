@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { AgentIdSchema, type Agent } from "@kdsah-hq/shared";
-import { bridgeConfigPath, hookBridgeBin, writeBridgeConfig } from "../bridge/config.js";
+import { bridgeCommand, hookBridgeBin, tokenFilePath, writeTokenFile } from "../bridge/config.js";
 import {
   CLAUDE_MCP,
   CLAUDE_SETTINGS,
@@ -64,8 +64,10 @@ describe("Claude Code configuration (ADR 0015)", () => {
     });
     await adapter.writeConfig(agent, workspace);
     const settings = JSON.parse(readFileSync(join(workspace, CLAUDE_SETTINGS), "utf8")) as {
+      disableAllHooks: boolean;
       hooks: Record<string, { matcher?: string; hooks: { type: string; command: string }[] }[]>;
     };
+    expect(settings.disableAllHooks).toBe(false); // a repo's settings cannot switch HQ's hooks off
     expect(Object.keys(settings.hooks)).toEqual([
       "SessionStart",
       "UserPromptSubmit",
@@ -78,7 +80,7 @@ describe("Claude Code configuration (ADR 0015)", () => {
     expect(settings.hooks.PreToolUse?.[0]?.matcher).toBe("*");
     expect(settings.hooks.Stop?.[0]?.matcher).toBeUndefined();
     expect(settings.hooks.PreToolUse?.[0]?.hooks[0]?.command).toBe(
-      `'/usr/bin/node' '/opt/hq/hook-bridge.js' '${bridgeConfigPath(workspace).replaceAll("\\", "/")}' PreToolUse`,
+      `'/usr/bin/node' '/opt/hq/hook-bridge.js' 'http://127.0.0.1:7420' 'meera' '${tokenFilePath(workspace).replaceAll("\\", "/")}' PreToolUse || { echo "KDSah-HQ: the hook bridge failed, so the tool was blocked" >&2; exit 2; }`,
     );
     const mcp = readFileSync(join(workspace, CLAUDE_MCP), "utf8");
     expect(JSON.parse(mcp)).toEqual({
@@ -192,8 +194,87 @@ describe("Claude Code signals", () => {
   });
 });
 
+describe("Claude Code signals — edge cases (review of PR #26)", () => {
+  it("does not take an agent's own code or commit messages for sign-in or limit problems", () => {
+    expect(isClaudeAuthError("res.status(401).json({ error: 'Not logged in' })")).toBe(false);
+    expect(isClaudeAuthError("throw new Error('Invalid API key')")).toBe(false);
+    expect(isClaudeRateLimited("Fixed bug in PR #429")).toBeNull();
+    expect(isClaudeRateLimited("HTTP 429 handling added to the client")).toBeNull();
+  });
+
+  it("reads the newer wording, zones with digits and dated weekly resets", () => {
+    const now = () => new Date("2026-12-02T06:00:00Z");
+    expect(isClaudeRateLimited("You've hit your limit · resets 7pm (Europe/London)", now)).toEqual({
+      resetAt: "2026-12-02T19:00:00.000Z",
+    });
+    expect(isClaudeRateLimited("5-hour limit reached ∙ resets 3pm (Etc/GMT+5)", now)).toEqual({
+      resetAt: "2026-12-02T20:00:00.000Z",
+    });
+    expect(
+      isClaudeRateLimited("Weekly limit reached ∙ resets Dec 6, 1pm (Asia/Kolkata)", now),
+    ).toEqual({
+      resetAt: "2026-12-06T07:30:00.000Z",
+    });
+  });
+
+  it("gets the reset right across a daylight-saving change", () => {
+    // 00:30 EST on the night clocks spring forward: 3am EDT is 07:00Z, not 08:00Z.
+    expect(nextWallClock(new Date("2026-03-08T05:30:00Z"), 3, 0, "America/New_York")).toBe(
+      "2026-03-08T07:00:00.000Z",
+    );
+  });
+});
+
+describe("Claude Code usage — edge cases (review of PR #26)", () => {
+  const assistant = (id: string, out: number, stop: string | null, model = "claude-sonnet-4-5") =>
+    `${JSON.stringify({
+      type: "assistant",
+      message: {
+        id,
+        model,
+        stop_reason: stop,
+        usage: {
+          input_tokens: 10,
+          output_tokens: out,
+          cache_read_input_tokens: 0,
+          cache_creation_input_tokens: 0,
+        },
+      },
+    })}\n`;
+
+  it("counts a message whose lines straddle two reads once", () => {
+    const file = join(tempDir(), "t.jsonl");
+    writeFileSync(file, assistant("m1", 5, null));
+    const first = parseClaudeUsage(file, 0);
+    expect(first.usage).toEqual([]); // m1 is not finished yet
+    expect(first.nextOffset).toBe(0);
+    writeFileSync(file, assistant("m1", 5, null) + assistant("m1", 50, "end_turn"));
+    const second = parseClaudeUsage(file, first.nextOffset);
+    expect(second.usage.map((u) => u.outputTokens)).toEqual([50]);
+    expect(parseClaudeUsage(file, second.nextOffset).usage).toEqual([]);
+  });
+
+  it("skips synthetic entries and a single line larger than the read window", () => {
+    const file = join(tempDir(), "t.jsonl");
+    const huge = `${JSON.stringify({ type: "user", message: { content: "x".repeat(5000) } })}\n`;
+    writeFileSync(
+      file,
+      assistant("s", 0, "stop_sequence", "<synthetic>") + huge + assistant("m2", 7, "end_turn"),
+    );
+    let offset = 0;
+    const seen: number[] = [];
+    for (let i = 0; i < 10; i += 1) {
+      const result = parseClaudeUsage(file, offset, 1024);
+      seen.push(...result.usage.map((u) => u.outputTokens));
+      if (result.nextOffset === offset) break;
+      offset = result.nextOffset;
+    }
+    expect(seen).toEqual([7]);
+  });
+});
+
 describe("hook bridge", () => {
-  const stub = async (respond: (path: string, body: string, auth: string) => [number, unknown]) => {
+  const stub = async (respond: (path: string) => [number, string]) => {
     const seen: { path: string; body: string; auth: string }[] = [];
     const server = createServer((req, res) => {
       let body = "";
@@ -201,8 +282,8 @@ describe("hook bridge", () => {
       req.on("end", () => {
         const entry = { path: req.url ?? "", body, auth: req.headers.authorization ?? "" };
         seen.push(entry);
-        const [status, reply] = respond(entry.path, body, entry.auth);
-        res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(reply));
+        const [status, reply] = respond(entry.path);
+        res.writeHead(status, { "content-type": "application/json" }).end(reply);
       });
     });
     servers.push(server);
@@ -213,15 +294,17 @@ describe("hook bridge", () => {
   };
 
   const runBridge = (
-    configPath: string,
+    args: { hqUrl: string; agentId?: string; tokenFile: string },
     hook: string,
     input: unknown,
     env: Record<string, string> = {},
   ): Promise<{ code: number; stdout: string }> =>
     new Promise((resolve) => {
-      const child = spawn(process.execPath, [hookBridgeBin(), configPath, hook], {
-        env: { ...process.env, ...env },
-      });
+      const child = spawn(
+        process.execPath,
+        [hookBridgeBin(), args.hqUrl, args.agentId ?? "meera", args.tokenFile, hook],
+        { env: { ...process.env, ...env } },
+      );
       let stdout = "";
       child.stdout.on("data", (c: Buffer) => (stdout += c.toString()));
       child.on("close", (code) => {
@@ -230,50 +313,59 @@ describe("hook bridge", () => {
       child.stdin.end(JSON.stringify(input));
     });
 
-  it("forwards the payload with the agent's token and prints HQ's decision", async () => {
-    const decision = {
-      hookSpecificOutput: {
-        hookEventName: "PreToolUse",
-        permissionDecision: "deny",
-        permissionDecisionReason: "no",
-      },
-    };
-    const hq = await stub(() => [200, decision]);
-    const workspace = tempDir();
-    const config = writeBridgeConfig(workspace, { hqUrl: hq.url, agentId: "meera", token: TOKEN });
-    const result = await runBridge(config, "PreToolUse", payloads.PreToolUse);
+  const DENY = {
+    hookSpecificOutput: {
+      hookEventName: "PreToolUse",
+      permissionDecision: "deny",
+      permissionDecisionReason: "no",
+    },
+  };
+
+  it("forwards the payload (without the tool response) with the token, and prints HQ's decision", async () => {
+    const hq = await stub(() => [200, JSON.stringify(DENY)]);
+    const tokenFile = writeTokenFile(tempDir(), TOKEN);
+    const result = await runBridge({ hqUrl: `${hq.url}/`, tokenFile }, "PreToolUse", {
+      ...payloads.PreToolUse,
+      tool_response: { huge: "x".repeat(10) },
+    });
     expect(result.code).toBe(0);
-    expect(JSON.parse(result.stdout)).toEqual(decision);
+    expect(JSON.parse(result.stdout)).toEqual(DENY);
     expect(hq.seen[0]?.path).toBe("/hooks/meera/PreToolUse");
     expect(hq.seen[0]?.auth).toBe(`Bearer ${TOKEN}`);
     expect(JSON.parse(hq.seen[0]?.body ?? "{}")).toEqual(payloads.PreToolUse);
   });
 
-  it("denies tool use when HQ cannot be reached, and lets other hooks pass", async () => {
-    const workspace = tempDir();
-    const config = writeBridgeConfig(workspace, {
-      hqUrl: "http://127.0.0.1:9",
-      agentId: "meera",
-      token: TOKEN,
-    });
-    const pre = await runBridge(config, "PreToolUse", payloads.PreToolUse);
-    expect(JSON.parse(pre.stdout)).toMatchObject({
-      hookSpecificOutput: { permissionDecision: "deny" },
-    });
-    const stop = await runBridge(config, "Stop", payloads.Stop);
-    expect(stop.code).toBe(0);
-    expect(stop.stdout).toBe("");
+  it("passes a Stop decision through unchanged", async () => {
+    const block = { decision: "block", reason: "You have 1 new message" };
+    const hq = await stub(() => [200, JSON.stringify(block)]);
+    const tokenFile = writeTokenFile(tempDir(), TOKEN);
+    const result = await runBridge({ hqUrl: hq.url, tokenFile }, "Stop", payloads.Stop);
+    expect(JSON.parse(result.stdout)).toEqual(block);
   });
 
-  it("adds the role and the resume prompt to SessionStart", async () => {
-    const hq = await stub(() => [200, {}]);
+  it("denies tool use when HQ is down, refuses, or answers nonsense — other hooks pass", async () => {
+    const tokenFile = writeTokenFile(tempDir(), TOKEN);
+    const down = await runBridge({ hqUrl: "http://127.0.0.1:9", tokenFile }, "PreToolUse", {});
+    expect(JSON.parse(down.stdout)).toMatchObject(DENY_SHAPE);
+    const refusing = await stub(() => [401, JSON.stringify({ message: "Unknown agent token" })]);
+    const refused = await runBridge({ hqUrl: refusing.url, tokenFile }, "PreToolUse", {});
+    expect(refused.stdout).toContain("Unknown agent token");
+    const nonsense = await stub(() => [200, "<html>"]);
+    const garbled = await runBridge({ hqUrl: nonsense.url, tokenFile }, "PreToolUse", {});
+    expect(JSON.parse(garbled.stdout)).toMatchObject(DENY_SHAPE);
+    const stop = await runBridge({ hqUrl: "http://127.0.0.1:9", tokenFile }, "Stop", {});
+    expect(stop).toEqual({ code: 0, stdout: "" });
+  });
+
+  it("adds the role (found next to the token file) and the resume prompt to SessionStart", async () => {
+    const hq = await stub(() => [200, "{}"]);
     const workspace = tempDir();
     writeFileSync(join(workspace, ".kdsah-hq-role.md"), "# Meera — the role\n");
-    const config = writeBridgeConfig(workspace, { hqUrl: hq.url, agentId: "meera", token: TOKEN });
+    const tokenFile = writeTokenFile(workspace, TOKEN);
     const result = await runBridge(
-      config,
+      { hqUrl: hq.url, tokenFile },
       "SessionStart",
-      { ...payloads.SessionStart, cwd: workspace },
+      { ...payloads.SessionStart, cwd: join(workspace, "src") }, // the session cd'ed elsewhere
       { HQ_RESUME_PROMPT: "Continue M1-T03" },
     );
     const output = JSON.parse(result.stdout) as {
@@ -284,10 +376,45 @@ describe("hook bridge", () => {
     expect(output.hookSpecificOutput.additionalContext).toContain("Continue M1-T03");
   });
 
-  it("refuses tool use when its settings are damaged", async () => {
+  it("refuses tool use when its token file is damaged or the agent id is not valid", async () => {
     const workspace = tempDir();
     writeFileSync(join(workspace, "bad.json"), "{");
-    const result = await runBridge(join(workspace, "bad.json"), "PreToolUse", {});
-    expect(result.stdout).toContain('"permissionDecision":"deny"');
+    const bad = await runBridge(
+      { hqUrl: "http://127.0.0.1:9", tokenFile: join(workspace, "bad.json") },
+      "PreToolUse",
+      {},
+    );
+    expect(bad.stdout).toContain('"permissionDecision":"deny"');
+    const tokenFile = writeTokenFile(workspace, TOKEN);
+    const odd = await runBridge(
+      { hqUrl: "http://127.0.0.1:9", agentId: "../x", tokenFile },
+      "PreToolUse",
+      {},
+    );
+    expect(odd.stdout).toContain('"permissionDecision":"deny"');
   });
+
+  it.skipIf(spawnSync("sh", ["-c", "exit 0"]).status !== 0)(
+    "blocks the tool (exit 2) when the bridge process itself fails",
+    () => {
+      const command = bridgeCommand({
+        nodePath: process.execPath,
+        bridgePath: join(tempDir(), "missing-bridge.js"),
+        hqUrl: "http://127.0.0.1:9",
+        agentId: "meera",
+        tokenFile: "/nowhere/agent.json",
+        hook: "PreToolUse",
+      });
+      const result = spawnSync("sh", ["-c", command], { input: "{}", encoding: "utf8" });
+      expect(result.status).toBe(2);
+      expect(result.stderr).toContain("the hook bridge failed");
+      const stop = spawnSync("sh", ["-c", command.replace(/ PreToolUse \|\|.*$/u, " Stop")], {
+        input: "{}",
+        encoding: "utf8",
+      });
+      expect(stop.status).not.toBe(2);
+    },
+  );
 });
+
+const DENY_SHAPE = { hookSpecificOutput: { permissionDecision: "deny" } };

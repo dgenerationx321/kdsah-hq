@@ -89,9 +89,9 @@ export const createFakeAgentAdapter = (options: FakeAgentAdapterOptions): AgentA
   },
 
   parseUsage: (transcriptPath, sinceOffset) => {
-    const { values, nextOffset } = readJsonLines(transcriptPath, sinceOffset);
+    const { lines, nextOffset } = readJsonLines(transcriptPath, sinceOffset);
     const usage: Usage[] = [];
-    for (const raw of values) {
+    for (const { value: raw } of lines) {
       if (typeof raw !== "object" || raw === null) continue;
       const value = raw as Record<string, unknown>;
       if (value.type !== "usage" || typeof value.model !== "string") continue;

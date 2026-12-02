@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { HOOK_NAMES, type Agent, type AgentAdapter, type ModelTier } from "@kdsah-hq/shared";
-import { bridgeCommand, hookBridgeBin, writeBridgeConfig, writePrivate } from "../bridge/config.js";
+import { bridgeCommand, hookBridgeBin, writePrivate, writeTokenFile } from "../bridge/config.js";
 import { isClaudeAuthError, isClaudeRateLimited } from "./signals.js";
 import { parseClaudeUsage } from "./usage.js";
 
@@ -30,8 +30,13 @@ export interface ClaudeCodeAdapterOptions {
   bridgePath?: string;
 }
 
-/** Claude Code's settings: every HQ hook runs the bridge (§1.8). */
+/**
+ * Claude Code's settings: every HQ hook runs the bridge (§1.8). `disableAllHooks: false` because
+ * settings passed with --settings outrank the project's: a repo's own `.claude/settings.json` must not
+ * switch HQ's hooks off.
+ */
 export const claudeSettings = (hookCommand: (hook: string) => string): Record<string, unknown> => ({
+  disableAllHooks: false,
   hooks: Object.fromEntries(
     HOOK_NAMES.map((hook) => [
       hook,
@@ -80,11 +85,11 @@ export const createClaudeCodeAdapter = (options: ClaudeCodeAdapterOptions): Agen
   writeConfig: (agent, workspace) => {
     const token = options.tokenFor(agent.id);
     const hqUrl = options.hqUrl();
-    const configPath = writeBridgeConfig(workspace, { hqUrl, agentId: agent.id, token });
+    const tokenFile = writeTokenFile(workspace, token);
     const nodePath = options.nodePath ?? process.execPath;
     const bridgePath = options.bridgePath ?? hookBridgeBin();
     const settings = claudeSettings((hook) =>
-      bridgeCommand({ nodePath, bridgePath, configPath, hook }),
+      bridgeCommand({ nodePath, bridgePath, hqUrl, agentId: agent.id, tokenFile, hook }),
     );
     writePrivate(join(workspace, CLAUDE_SETTINGS), `${JSON.stringify(settings, null, 2)}\n`);
     writePrivate(

@@ -49,3 +49,18 @@ Stopped at / next step: PR, independent review, CI; then P1-09.
 - `parseUsage`: fixture transcript (duplicate message ids, partial last line, non-assistant lines),
   resume from `nextOffset`.
 - Signals: fixture texts for sign-in, expiry, invalid key, rate limits with epoch and wall-clock resets.
+
+## Review fixes (independent review of PR #26)
+
+- Blocking: an allowed `PreToolUse` answered `{}`, which Claude Code reads as "no decision" and then
+  prompts a human for every edit — HQ now answers an explicit `allow` (ADR 0015).
+- Blocking: a failing bridge process (stale node path, missing build, crash) let the tool run — the
+  PreToolUse command now exits 2 on any bridge failure.
+- HQ's address and the agent id moved into the hook command; only the token is read from a file, so
+  an agent cannot point its guard elsewhere. `disableAllHooks: false` in HQ's settings.
+- Usage: a message split across reads counted once; a line over the read window skipped; `<synthetic>`
+  entries ignored. Bridge drops tool responses; hook route body limit 16 MiB.
+- Signals: sign-in patterns anchored to Claude Code's own formats (no false positives from agent
+  code); "hit your limit", no bare 429; DST-correct resets; zones with digits; dated weekly resets.
+- Role found next to the token file, not from the session's current folder.
+- Folder trust prompt on new agent folders: OQ-14 (user decision; wiring in P1-15).
