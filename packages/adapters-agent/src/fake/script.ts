@@ -42,6 +42,36 @@ const Step = z.union([
       timeoutMs: z.number().int().positive().max(600_000),
     }),
   }),
+  // Phase 1 gate (P1-16): what a real CLI does with HQ's enforcement — and the forbidden attempts.
+  /** Asks PreToolUse about a tool call, as a real CLI does before running it; fails on another answer. */
+  z.strictObject({
+    try_tool: z.strictObject({
+      name: z.string().min(1),
+      input: z.record(z.string(), z.unknown()),
+      expect: z.enum(["allow", "deny"]),
+    }),
+  }),
+  /** Calls any Team MCP tool; fails unless it is accepted or refused as expected. */
+  z.strictObject({
+    mcp_try: z.strictObject({
+      tool: z.string().min(1),
+      args: z.record(z.string(), z.unknown()).default({}),
+      expect: z.enum(["ok", "refused"]),
+    }),
+  }),
+  /** Posts a hook as another agent with its own token (impersonation); expects HQ to refuse it. */
+  z.strictObject({
+    hook_as: z.strictObject({ agentId: z.string().min(1), hook: z.enum(HOOK_NAMES) }),
+  }),
+  /** Opens an HTTPS tunnel through the agent's proxy (`HTTPS_PROXY`, Lite mode); fails on another answer. */
+  z.strictObject({
+    connect: z.strictObject({
+      host: z.string().min(1).max(253),
+      expect: z.enum(["blocked", "allowed"]),
+    }),
+  }),
+  /** A push HQ must refuse: to the default branch, or a rewritten (forced) task branch. */
+  z.strictObject({ push_forbidden: z.enum(["default_branch", "force"]) }),
   z.strictObject({ sleep: z.number().int().nonnegative().max(600_000) }),
   z.strictObject({ exit: z.number().int().min(0).max(255) }),
   z.strictObject({ stall: z.number().int().nonnegative().max(3_600_000) }),
