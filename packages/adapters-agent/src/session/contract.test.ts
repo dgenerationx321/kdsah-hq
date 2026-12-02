@@ -218,3 +218,25 @@ for (const c of CASES) {
     });
   }
 }
+
+describe.skipIf(process.platform !== "win32")("node-pty on Windows", () => {
+  it("starts a program given by its bare name, as agents' CLIs are (claude → claude.exe)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "kdsah-bare-"));
+    const host = createPtySessionHost({ logFileOf: (id) => join(dir, `${id}.log`) });
+    let output = "";
+    host.onOutput(agent.id, (chunk) => {
+      output += chunk;
+    });
+    try {
+      await host.start(agent, ["node", "-e", "console.log('bare name ok')"], dir, {});
+      const deadline = Date.now() + 20_000;
+      while (!output.includes("bare name ok") && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      expect(output).toContain("bare name ok");
+    } finally {
+      await host.kill(agent.id).catch(() => undefined);
+      rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+    }
+  });
+});
