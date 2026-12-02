@@ -25,15 +25,11 @@ const GATE_LABEL: Readonly<Record<ReviewGate, string>> = {
   review: "Review",
 };
 
-/** Agents that can take a gate run now or once started (never a stopped, offline or paused one). */
-const AVAILABLE: ReadonlySet<AgentRow["status"]> = new Set([
-  "idle",
-  "working",
-  "needs_input",
-  "provisioning",
-  "signing_in",
-  "stuck",
-]);
+/**
+ * Agents a gate run may go to: signed in and running or startable — never one still provisioning or
+ * signing in (a nudge would land in its sign-in), stuck, paused, offline or stopped.
+ */
+const AVAILABLE: ReadonlySet<AgentRow["status"]> = new Set(["idle", "working", "needs_input"]);
 
 const gateOf = (agent: AgentRow): ReviewGate | undefined => GATE_OF_ROLE[agent.role];
 
@@ -59,6 +55,13 @@ export interface GateDispatch {
 export interface GatePlan {
   events: HqEvent[];
   dispatch: GateDispatch[];
+  /**
+   * Runs at the current head still waiting for their agent's report: the daemon makes sure each agent
+   * has a session to read its request (after a restart, a crash, or a start that had to wait).
+   */
+  waiting: GateDispatch[];
+  /** Required gates no agent can take now (every agent of the role offline, paused or stuck). */
+  unavailable: ReviewGate[];
   /** Every required gate has passed at the current head: the task may move to `ready_to_merge`. */
   allPassed: boolean;
 }
@@ -106,12 +109,23 @@ export const planGates = (input: {
   agents: AgentsState;
   runs: GateRunsState;
   gates: readonly ReviewGate[];
-  /** The latest handoff summary for the task. */
-  handoff?: string;
+  /** The latest handoff summary for the task (read only when a request is written). */
+  handoff?: () => string | undefined;
   ids: IdGen;
 }): GatePlan => {
   const { task, pr } = input;
-  const plan: GatePlan = { events: [], dispatch: [], allPassed: false };
+  const plan: GatePlan = {
+    events: [],
+    dispatch: [],
+    waiting: [],
+    unavailable: [],
+    allPassed: false,
+  };
+  let handoff: { value: string | undefined } | undefined;
+  const handoffText = (): string | undefined => {
+    handoff ??= { value: input.handoff?.() };
+    return handoff.value;
+  };
   if (task.status !== "gates" || input.gates.length === 0) return plan;
   const current = runsAt(input.runs, pr.number, pr.headSha);
   const round = task.rounds + 1;
@@ -127,9 +141,22 @@ export const planGates = (input: {
       const who = r.agentId === undefined ? undefined : input.agents[r.agentId];
       return who !== undefined && AVAILABLE.has(who.status);
     };
-    if (mine.some((r) => r.status === "failed" || (r.status === "running" && working(r)))) continue;
+    if (mine.some((r) => r.status === "failed")) continue;
+    const open = mine.find((r) => r.status === "running" && working(r));
+    if (open?.agentId !== undefined) {
+      plan.waiting.push({
+        agentId: open.agentId,
+        gate,
+        runId: open.runId,
+        message: dispatchMessage(task, pr, gate, open.round, handoffText()),
+      });
+      continue;
+    }
     const agent = pickAgent(input.agents, gate);
-    if (agent === undefined) continue; // none available now: dispatched once one is
+    if (agent === undefined) {
+      plan.unavailable.push(gate); // dispatched once an agent of the role is available
+      continue;
+    }
     const runId = input.ids.next();
     plan.events.push({
       type: "gate.started",
@@ -140,7 +167,7 @@ export const planGates = (input: {
       agentId: agent.id,
       headSha: pr.headSha,
     });
-    const message = dispatchMessage(task, pr, gate, round, input.handoff);
+    const message = dispatchMessage(task, pr, gate, round, handoffText());
     plan.events.push({
       type: "message.sent",
       messageId: input.ids.next(),
@@ -200,13 +227,15 @@ export const evaluateReport = (input: {
   if (gate === undefined) return { refused: `Your role (${input.role}) does not review PRs` };
   const pr = input.pr;
   if (pr?.state !== "open") return { refused: `PR #${String(report.prNumber)} is not open` };
-  const open = Object.values(input.runs).find(
+  // The caller's open runs on this PR; the one at the current head answers (older ones were superseded).
+  const mine = Object.values(input.runs).filter(
     (r) =>
       r.prNumber === pr.number &&
       r.gate === gate &&
       r.agentId === input.agentId &&
       r.status === "running",
   );
+  const open = mine.find((r) => r.headSha === pr.headSha) ?? mine[0];
   if (open === undefined) {
     return {
       refused: `HQ has not asked you to review PR #${String(pr.number)}; wait until it does (get_my_task shows your reviews)`,

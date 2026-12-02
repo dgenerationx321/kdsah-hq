@@ -7,6 +7,7 @@ import {
   planRecovery,
   reconcilePrs,
   requiredGates,
+  type GateDispatch,
   type ReviewGate,
 } from "@kdsah-hq/core";
 import {
@@ -149,6 +150,10 @@ export const createAgentSupervisor = (deps: {
   const timerJobs = new Set<string>();
   /** Checks runs in flight, by project, task and PR head (ADR 0029). */
   const checking = new Set<string>();
+  /** When each gate request was last brought to its agent (ADR 0030). */
+  const gateReached = new Map<string, number>();
+  /** Gates whose lack of an available agent the lead was told about, per project, task and gate. */
+  const gateUnavailableTold = new Set<string>();
   /** The live checks run per project and task (a newer head aborts it). */
   const checksRuns = new Map<string, { controller: AbortController; done: Promise<unknown> }>();
   /** HQ-side checks failures per task head: attempts and when to try again. */
@@ -430,20 +435,19 @@ export const createAgentSupervisor = (deps: {
           ? undefined
           : project.engine.state("pullRequests")[String(task.prNumber)];
       if (pr === undefined) return;
-      const handoff = latestHandoff(project, task.id);
       const plan = planGates({
         task,
         pr,
         agents: project.engine.state("agents"),
         runs: project.engine.state("gateRuns"),
         gates,
-        ...(handoff === undefined ? {} : { handoff }),
+        handoff: () => latestHandoff(project, task.id),
         ids: opaqueIds,
       });
       append(project, plan.events);
-      for (const d of plan.dispatch) {
+      const reach = (d: GateDispatch, startOnly: boolean): void => {
         // In the project's queue, after this job: starting an agent records events of its own.
-        void queued(projectId, () => reachAgent(projectId, d.agentId, d.message)).catch(
+        void queued(projectId, () => reachAgent(projectId, d.agentId, d.message, startOnly)).catch(
           (error: unknown) => {
             logger.warn(
               { err: error, projectId, agentId: d.agentId },
@@ -451,6 +455,34 @@ export const createAgentSupervisor = (deps: {
             );
           },
         );
+      };
+      for (const d of plan.dispatch) {
+        gateReached.set(d.runId, Date.now());
+        reach(d, false);
+      }
+      // A request whose agent has no session (a restart, a crash, a start that had to wait for the
+      // passkey) is not forgotten: the agent is started with it again, at most once a minute.
+      for (const d of plan.waiting) {
+        if (Date.now() - (gateReached.get(d.runId) ?? 0) < 60_000) continue;
+        gateReached.set(d.runId, Date.now());
+        reach(d, true);
+      }
+      // A required gate no agent can take: the lead hears it once (it can re-propose the team).
+      for (const gate of plan.unavailable) {
+        const key = `${projectId}:${task.id}:${gate}`;
+        if (gateUnavailableTold.has(key)) continue;
+        gateUnavailableTold.add(key);
+        append(project, [
+          {
+            type: "message.sent",
+            messageId: opaqueIds.next(),
+            threadId: opaqueIds.next(),
+            fromId: "hq",
+            toId: "lead",
+            kind: "blocker",
+            body: `PR #${String(pr.number)} (task ${task.id}) waits for the ${gate} gate, but no agent of that role can review it now (offline, paused or stuck). Restart one, or change the team.`,
+          },
+        ]);
       }
       if (!plan.allPassed) return;
     }
@@ -463,17 +495,22 @@ export const createAgentSupervisor = (deps: {
   /** The author's latest handoff summary for a task (attached to gate requests, §1.12). */
   const latestHandoff = (project: ProjectRuntime, taskId: string): string | undefined => {
     let summary: string | undefined;
-    for (const event of project.store.since(0, { types: ["handoff.written"] })) {
+    for (const event of project.store.since(0, { types: ["handoff.written"], taskId })) {
       if (event.type === "handoff.written" && event.taskId === taskId) summary = event.summary;
     }
     return summary;
   };
 
   /** Gets an agent to read HQ's message: the wake nudge into its live session, or a start with it. */
-  const reachAgent = async (projectId: string, agentId: string, prompt: string): Promise<void> => {
+  const reachAgent = async (
+    projectId: string,
+    agentId: string,
+    prompt: string,
+    startOnly = false,
+  ): Promise<void> => {
     const runtime = runtimeFor(projectId);
     if (await runtime.sessionHost.isAlive(agentId)) {
-      runtime.sessionHost.write(agentId, WAKE_NUDGE);
+      if (!startOnly) runtime.sessionHost.write(agentId, WAKE_NUDGE);
       return;
     }
     if (deps.canStartAgents?.() === false) return; // it reads the message once agents may start

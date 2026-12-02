@@ -115,7 +115,7 @@ describe("planGates (§2.5)", () => {
       agents,
       runs: {},
       gates: ["qa", "review"],
-      handoff: "Cart page done; run pnpm test cart",
+      handoff: () => "Cart page done; run pnpm test cart",
       ids,
     });
     // The reviewer is offline: its gate waits for an available reviewer.
@@ -166,6 +166,41 @@ describe("planGates (§2.5)", () => {
     });
     expect(pushed.allPassed).toBe(false);
     expect(pushed.events[0]).toMatchObject({ round: 2, headSha: NEW_HEAD });
+  });
+
+  it("lists open requests to bring to their agents, and gates no agent can take", () => {
+    const plan = planGates({
+      task: task(),
+      pr: pr(),
+      agents: team(
+        agent("quinn", "qa", { status: "working" }),
+        agent("sid", "security-engineer", { status: "offline" }),
+      ),
+      runs: runs(run("r1", {})),
+      gates: ["qa", "security"],
+      handoff: () => "Cart done",
+      ids,
+    });
+    expect(plan.waiting.map((w) => [w.runId, w.agentId])).toEqual([["r1", "quinn"]]);
+    expect(plan.waiting[0]?.message).toContain("Handoff: Cart done");
+    expect(plan.unavailable).toEqual(["security"]);
+    expect(plan.dispatch).toEqual([]);
+  });
+
+  it("never sends a run to an agent still signing in or stuck", () => {
+    const plan = planGates({
+      task: task(),
+      pr: pr(),
+      agents: team(
+        agent("quinn", "qa", { status: "signing_in" }),
+        agent("q2", "qa", { status: "stuck" }),
+      ),
+      runs: {},
+      gates: ["qa"],
+      ids,
+    });
+    expect(plan.dispatch).toEqual([]);
+    expect(plan.unavailable).toEqual(["qa"]);
   });
 
   it("sends a gate again when the agent it went to went offline", () => {
@@ -259,6 +294,21 @@ describe("evaluateReport (ADR 0030 §4–6)", () => {
         { prNumber: 7, verdict: "fail", findings: [high] },
       ),
     ).toMatch(/may not fail a PR/u);
+  });
+
+  it("matches a report to the run at the current head even when an older run is still open", () => {
+    // QA's run at the old head was never answered (Security failed first); the author pushed again.
+    const twoRuns = runs(
+      run("old", { headSha: "c".repeat(40) }),
+      run("new", { round: 2, headSha: HEAD }),
+    );
+    const out = evaluateReport({
+      ...base,
+      runs: twoRuns,
+      report: { prNumber: 7, verdict: "pass", findings: [] },
+    });
+    if (!("events" in out)) throw new Error(out.refused);
+    expect(out.events[0]).toMatchObject({ type: "gate.passed", runId: "new", round: 2 });
   });
 
   it("sends a fail back to the author with the findings", () => {

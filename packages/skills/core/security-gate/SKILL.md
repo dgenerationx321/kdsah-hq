@@ -56,6 +56,7 @@ HQ checks the report against the review it asked for and your role file's blocki
   only on a PR `get_my_task` lists, once.
 - "PR #… has a newer push than the one you reviewed; HQ will ask you again" → wait for the new request.
 - "PR #… is not waiting for gate reports right now" → it went back to its author; nothing to report.
+- "PR #… is not open" → it was merged or closed; nothing to report.
 - "A fail needs at least one finding of severity …; report pass and list the others as notes" → for
   your role only critical or high findings block.
 - "Your report says pass but lists a … finding, which blocks: report fail" → a blocking finding means fail.

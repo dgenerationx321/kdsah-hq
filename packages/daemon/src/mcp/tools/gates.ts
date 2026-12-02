@@ -60,7 +60,15 @@ export const registerGateTools = (server: McpServer, ctx: ToolContext, guarded: 
       runtime.store.appendMany(outcome.events, { actor: agent.id });
       // The author (and the lead, when told) read the findings at once if they are idle.
       for (const event of outcome.events) {
-        if (event.type === "message.sent" && event.toId !== "lead") ctx.wake(event.toId);
+        if (event.type !== "message.sent") continue;
+        if (event.toId !== "lead") {
+          ctx.wake(event.toId);
+          continue;
+        }
+        const lead = Object.values(engine.state("agents")).find(
+          (a) => a.role === "lead" && a.status !== "stopped",
+        );
+        if (lead !== undefined) ctx.wake(lead.id);
       }
       return ok({
         recorded: report.verdict,

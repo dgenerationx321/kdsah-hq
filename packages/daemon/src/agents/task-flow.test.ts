@@ -412,7 +412,10 @@ describe("passkey binding and reset (ADR 0011)", () => {
       ?.resolveMerge(s.projectId, item.id, "approve", "0".repeat(40))
       .catch((e: unknown) => e);
     expect((error as { code?: string }).code).toBe("CONFLICT");
-    expect(task(s.daemon, s.projectId)?.status).toBe("ready_to_merge");
+    // Nothing was merged. (The PR poll may meanwhile see the provider's real head and send the task
+    // back to checks, which is right too.)
+    expect(task(s.daemon, s.projectId)?.status).not.toBe("done");
+    expect([...s.runtime.store.since(0)].some((e) => e.type === "pr.merged")).toBe(false);
   });
 
   it("a start refused at the last check (reset while provisioning) leaves no valid token", async () => {

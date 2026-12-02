@@ -29,27 +29,29 @@ const taskView = (task: TaskRow) => ({
 const openReviews = (caller: ToolContext["caller"]) => {
   const { agent, runtime } = caller;
   const state = runtime.engine;
-  const handoffs = new Map<
-    string,
-    { summary: string; howToTest: string[]; risky: string[]; leftOut: string[] }
-  >();
-  for (const event of runtime.store.since(0, { types: ["handoff.written"] })) {
-    if (event.type === "handoff.written") {
-      handoffs.set(event.taskId, {
-        summary: event.summary,
-        howToTest: event.howToTest,
-        risky: event.risky,
-        leftOut: event.leftOut,
-      });
+  /** The task's latest handoff, read only for the tasks under review (indexed by task). */
+  const handoffOf = (taskId: string) => {
+    let latest:
+      { summary: string; howToTest: string[]; risky: string[]; leftOut: string[] } | undefined;
+    for (const event of runtime.store.since(0, { types: ["handoff.written"], taskId })) {
+      if (event.type === "handoff.written") {
+        latest = {
+          summary: event.summary,
+          howToTest: event.howToTest,
+          risky: event.risky,
+          leftOut: event.leftOut,
+        };
+      }
     }
-  }
+    return latest;
+  };
   return Object.values(state.state("gateRuns"))
     .filter((run) => run.agentId === agent.id && run.status === "running")
     .flatMap((run) => {
       const pr = state.state("pullRequests")[String(run.prNumber)];
       if (pr?.state !== "open" || pr.headSha !== run.headSha) return [];
       const task = Object.values(state.state("tasks")).find((t) => t.prNumber === run.prNumber);
-      const handoff = task === undefined ? undefined : handoffs.get(task.id);
+      const handoff = task === undefined ? undefined : handoffOf(task.id);
       return [
         {
           prNumber: run.prNumber,

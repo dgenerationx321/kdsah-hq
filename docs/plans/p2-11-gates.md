@@ -24,3 +24,15 @@ Stopped at / next step: PR, independent review, CI.
 - Reports: only the run's agent at the current head; `can_block`/`block_on` rules; fail → author message
   with findings; round limit → lead, then one escalation item.
 - Flow: a PR goes checks → gates → (fake gate agent reports) → merge item; a fail sends it back.
+
+## Review fixes (independent review of PR #46)
+
+- A report answers the caller's run at the PR's current head (an unanswered older run no longer
+  blocks the gate for good).
+- Open requests whose agent has no session are brought to it again (at most once a minute): after a
+  restart, a crash, or a start that waited for the passkey.
+- A required gate no agent can take is told to the lead once; runs go only to idle, working or
+  needs-input agents (never one signing in or stuck).
+- The lead is woken for escalation messages; handoffs read per task (indexed), only when a request is
+  written.
+- Tests: two open runs at two heads; waiting and unavailable gates; no dispatch to signing-in or stuck.
