@@ -83,6 +83,9 @@ describe("path overlap", () => {
     ["src/**/*.css", "src/**/*.ts", false],
     ["**/*.test.ts", "src/api/**", true],
     ["src/api/*.ts", "src/api/v1/x.ts", false],
+    // Case-insensitive file systems (Windows, macOS): the same file.
+    ["src/App.tsx", "src/app.tsx", true],
+    ["SRC/**", "src/api/x.ts", true],
   ])("%s ~ %s → %s", (a, b, expected) => {
     expect(patternsOverlap(a, b)).toBe(expected);
     expect(patternsOverlap(b, a)).toBe(expected);
@@ -174,7 +177,7 @@ describe("plan validation", () => {
       [milestone("M2", 1)],
     );
     expect(validatePlan(input)[0]?.message).toBe(
-      "Task M2-T01's files overlap with running task M1-T05 (src/api/**); add a need on M1-T05 or move the shared part into its own task",
+      "Task M2-T01's files overlap with approved task M1-T05 (src/api/**); add a need on M1-T05 or move the shared part into its own task",
     );
     expect(
       codes({
@@ -189,6 +192,30 @@ describe("plan validation", () => {
         tasks: { "M1-T05": approved("M1-T05", { files: ["src/api/auth.ts"], status: "done" }) },
       }),
     ).toEqual([]);
+  });
+
+  it("never lets a shared pair hide another overlap, and compares files with shared paths too", () => {
+    // Review of P2-04: package.json is shared by both, but src/orders.ts is not.
+    const both = [
+      draft("M1-T01", { files: ["package.json", "src/orders.ts"], shared: ["package.json"] }),
+      draft("M1-T02", { files: ["package.json", "src/orders.ts"], shared: ["package.json"] }),
+    ];
+    expect(validatePlan(plan(both))[0]?.message).toMatch(/both change src\/orders\.ts;/u);
+    // A writes package.json through shared; B lists it in files without sharing it: a conflict.
+    const sharedVsFiles = [
+      draft("M1-T01", { files: ["src/a/**"], shared: ["package.json"] }),
+      draft("M1-T02", { files: ["package.json"] }),
+    ];
+    expect(codes(plan(sharedVsFiles))).toEqual(["overlap"]);
+  });
+
+  it("refuses a need on a cancelled task (it would never become done)", () => {
+    const input = plan([draft("M1-T02", { needs: ["M1-T01"] })], {
+      tasks: { "M1-T01": approved("M1-T01", { status: "cancelled" }) },
+    });
+    expect(validatePlan(input).map((p) => p.message)).toContain(
+      "Task M1-T02 needs M1-T01, which was cancelled; drop the need",
+    );
   });
 
   it("refuses a current milestone without tasks", () => {
@@ -257,8 +284,17 @@ describe("team validation", () => {
     expect(withLead.problems.map((p) => p.code)).toContain("lead-proposed");
   });
 
-  it("refuses more agents than the machine or the accounts allow", () => {
-    expect(team({}, { machineMax: 3 }).problems.map((p) => p.code)).toEqual(["too-many-agents"]);
+  it("refuses more agents than the machine or the accounts allow (the lead counts too)", () => {
+    const tooMany = team({}, { machineMax: 3 }).problems;
+    expect(tooMany.map((p) => p.code)).toEqual(["too-many-agents"]);
+    expect(tooMany[0]?.message).toBe(
+      "The team has 4 agents (with the lead) but this machine allows 3; propose fewer agents",
+    );
+    // Two claude agents plus a claude lead: three for an account that allows two.
+    expect(
+      team({}, { accountMax: { claude: 2 }, leadCli: "claude" }).problems.map((p) => p.code),
+    ).toEqual(["too-many-for-account"]);
+    expect(team({}, { accountMax: { claude: 2 } }).problems).toEqual([]);
     expect(team({}, { accountMax: { claude: 1 } }).problems.map((p) => p.code)).toEqual([
       "too-many-for-account",
     ]);
@@ -266,6 +302,17 @@ describe("team validation", () => {
 
   it("refuses parallelMax above the agents that take tasks, a bad joinAt and a malformed estimate", () => {
     expect(team({ parallelMax: 5 }).problems.map((p) => p.code)).toEqual(["parallel-too-high"]);
+    // A QA agent with QA tasks in the plan takes tasks too.
+    expect(
+      team({ parallelMax: 3 }, { planRoles: new Set(["frontend-dev", "backend-dev", "qa"]) })
+        .problems,
+    ).toEqual([]);
+    expect(
+      team(
+        { parallelMax: 3 },
+        { planRoles: new Set(["frontend-dev", "backend-dev", "qa"]), machineMax: 2 },
+      ).problems.map((p) => p.code),
+    ).toContain("parallel-too-high");
     const gate = team({
       agents: [
         { role: "frontend-dev", count: 1, cli: "claude", why: "Cart and checkout pages" },

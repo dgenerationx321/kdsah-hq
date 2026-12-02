@@ -14,7 +14,10 @@ const staticBase = (pattern: string): string[] => {
 const isGlob = (pattern: string): boolean => picomatch.scan(pattern).isGlob;
 
 const isPrefix = (a: readonly string[], b: readonly string[]): boolean =>
-  a.length <= b.length && a.every((segment, i) => segment === b[i]);
+  a.length <= b.length && a.every((segment, i) => segment.toLowerCase() === b[i]?.toLowerCase());
+
+/** Case is ignored, as on Windows and macOS (and as the file guard does there): erring toward "yes". */
+const MATCH = { dot: true, nocase: true } as const;
 
 /**
  * Whether two path patterns (literal paths or globs, relative to the repo) can name a common file. It
@@ -25,9 +28,9 @@ const isPrefix = (a: readonly string[], b: readonly string[]): boolean =>
 export const patternsOverlap = (a: string, b: string): boolean => {
   const aGlob = isGlob(a);
   const bGlob = isGlob(b);
-  if (!aGlob && !bGlob) return a === b;
-  if (aGlob && !bGlob) return picomatch(a, { dot: true })(b);
-  if (!aGlob && bGlob) return picomatch(b, { dot: true })(a);
+  if (!aGlob && !bGlob) return a.toLowerCase() === b.toLowerCase();
+  if (aGlob && !bGlob) return picomatch(a, MATCH)(b);
+  if (!aGlob && bGlob) return picomatch(b, MATCH)(a);
   // Two globs that end in different fixed extensions (`**/*.css`, `**/*.ts`) never share a file.
   const extA = fixedExtension(a);
   const extB = fixedExtension(b);
@@ -44,13 +47,19 @@ const fixedExtension = (pattern: string): string | undefined => {
   return /\*\.([A-Za-z0-9]+)$/u.exec(last)?.[1]?.toLowerCase();
 };
 
-/** The first pair of patterns from two lists that overlap, if any (for a plain message). */
+/**
+ * The first pair of patterns from two lists that overlap and is not exempt (for a plain message), so an
+ * exempt pair never hides another overlap.
+ */
 export const firstOverlap = (
   a: readonly string[],
   b: readonly string[],
+  exempt: (pair: { a: string; b: string }) => boolean = () => false,
 ): { a: string; b: string } | undefined => {
   for (const pa of a) {
-    for (const pb of b) if (patternsOverlap(pa, pb)) return { a: pa, b: pb };
+    for (const pb of b) {
+      if (patternsOverlap(pa, pb) && !exempt({ a: pa, b: pb })) return { a: pa, b: pb };
+    }
   }
   return undefined;
 };

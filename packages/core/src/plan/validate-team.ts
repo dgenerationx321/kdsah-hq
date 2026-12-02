@@ -33,13 +33,11 @@ export interface TeamInput {
   machineMax: number;
   /** Per CLI, how many agents its connected accounts allow; absent: no known limit. */
   accountMax?: Partial<Record<"claude" | "codex", number>>;
-  /** Plus the lead, who is always on the team. */
+  /** Plus the lead, who is always on the team (counted against its CLI's accounts too). */
   includeLead?: boolean;
+  leadCli?: "claude" | "codex";
   dailyBudgetUsd?: number;
 }
-
-/** Roles that take tasks; gate and on-demand roles do not count toward parallel work. */
-const WORKERS: ReadonlySet<string> = new Set(["frontend-dev", "backend-dev"]);
 
 /**
  * Checks a team proposal before the user sees it (§1.9 "Validation"; ADR 0026): catalog roles (others
@@ -74,13 +72,15 @@ export const validateTeam = (input: TeamInput): TeamCheck => {
   if (total > input.machineMax) {
     problems.push({
       code: "too-many-agents",
-      message: `The team has ${String(total)} agents but this machine runs ${String(input.machineMax)} at once; reduce count or parallelMax`,
+      message: `The team has ${String(total)} agents (with the lead) but this machine allows ${String(input.machineMax)}; propose fewer agents`,
     });
   }
   for (const cli of ["claude", "codex"] as const) {
     const max = input.accountMax?.[cli];
     if (max === undefined) continue;
-    const wanted = proposal.agents.filter((a) => a.cli === cli).reduce((s, a) => s + a.count, 0);
+    const lead = input.includeLead !== false && input.leadCli === cli ? 1 : 0;
+    const wanted =
+      proposal.agents.filter((a) => a.cli === cli).reduce((s, a) => s + a.count, 0) + lead;
     if (wanted > max) {
       problems.push({
         code: "too-many-for-account",
@@ -88,13 +88,19 @@ export const validateTeam = (input: TeamInput): TeamCheck => {
       });
     }
   }
+  // Agents whose role owns tasks in the plan (gates own tasks too when the plan gives them some).
   const workers = proposal.agents
-    .filter((a) => WORKERS.has(a.role))
+    .filter((a) => input.planRoles.has(a.role))
     .reduce((s, a) => s + a.count, 0);
   if (proposal.parallelMax > Math.max(workers, 1)) {
     problems.push({
       code: "parallel-too-high",
       message: `parallelMax is ${String(proposal.parallelMax)} but only ${String(workers)} agents take tasks; lower parallelMax`,
+    });
+  } else if (proposal.parallelMax > input.machineMax) {
+    problems.push({
+      code: "parallel-too-high",
+      message: `parallelMax is ${String(proposal.parallelMax)} but this machine allows ${String(input.machineMax)} agents; lower parallelMax`,
     });
   }
   for (const agent of proposal.agents) {

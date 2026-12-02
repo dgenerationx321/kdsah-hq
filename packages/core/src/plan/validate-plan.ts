@@ -13,6 +13,7 @@ export interface PlanProblem {
   code:
     | "unknown-milestone"
     | "unknown-need"
+    | "cancelled-need"
     | "need-later-milestone"
     | "cycle"
     | "size-l"
@@ -77,6 +78,14 @@ export const validatePlan = (input: PlanInput): PlanProblem[] => {
       });
     }
     for (const need of task.needs) {
+      if (input.tasks[need]?.status === "cancelled") {
+        problems.push({
+          code: "cancelled-need",
+          taskId: task.id,
+          message: `Task ${task.id} needs ${need}, which was cancelled; drop the need`,
+        });
+        continue;
+      }
       if (!known(need)) {
         problems.push({
           code: "unknown-need",
@@ -110,12 +119,16 @@ export const validatePlan = (input: PlanInput): PlanProblem[] => {
   const reach = reachability(nodes);
   const related = (a: string, b: string): boolean =>
     reach.get(a)?.has(b) === true || reach.get(b)?.has(a) === true;
-  /** An overlap that both tasks list as shared is serialised by the locks (§1.9). */
-  const conflict = (a: Node, b: Node): { a: string; b: string } | undefined => {
-    const hit = firstOverlap(a.files, b.files);
-    if (hit === undefined) return undefined;
-    return a.shared.includes(hit.a) && b.shared.includes(hit.b) ? undefined : hit;
-  };
+  /**
+   * Agents write `files ∪ shared` (the guard allows both), so both are compared. A pair both tasks list
+   * as shared is serialised by the locks (§2.5 locks `shared`); every other pair is a conflict.
+   */
+  const conflict = (a: Node, b: Node): { a: string; b: string } | undefined =>
+    firstOverlap(
+      [...a.files, ...a.shared],
+      [...b.files, ...b.shared],
+      (pair) => a.shared.includes(pair.a) && b.shared.includes(pair.b),
+    );
 
   for (const [i, a] of drafts.entries()) {
     for (const b of drafts.slice(i + 1)) {
@@ -136,7 +149,7 @@ export const validatePlan = (input: PlanInput): PlanProblem[] => {
         problems.push({
           code: "overlap-running",
           taskId: a.id,
-          message: `Task ${a.id}'s files overlap with running task ${running.id} (${hit.a}); add a need on ${running.id} or move the shared part into its own task`,
+          message: `Task ${a.id}'s files overlap with approved task ${running.id} (${hit.a}); add a need on ${running.id} or move the shared part into its own task`,
         });
       }
     }
