@@ -16,7 +16,7 @@ export interface RateBudget {
   pause(untilMs: number): void;
 }
 
-export const createRateBudget = (reserve = 100): RateBudget => {
+export const createRateBudget = (reserve = 100, service = "GitHub"): RateBudget => {
   const pools = new Map<string, { remaining: number; resetMs: number }>();
   let pausedUntil = 0;
   return {
@@ -39,7 +39,7 @@ export const createRateBudget = (reserve = 100): RateBudget => {
     },
     check(kind, resource, now) {
       if (now < pausedUntil) {
-        throw new HqError("PROVIDER_RATE_LIMITED", "GitHub asked HQ to slow down", {
+        throw new HqError("PROVIDER_RATE_LIMITED", `${service} asked HQ to slow down`, {
           fix: `HQ waits until ${new Date(pausedUntil).toISOString()} and then carries on.`,
         });
       }
@@ -47,9 +47,13 @@ export const createRateBudget = (reserve = 100): RateBudget => {
       if (pool === undefined || now >= pool.resetMs) return; // unknown yet, or the window rolled over
       const floor = kind === "background" ? reserve : 0;
       if (pool.remaining <= floor) {
-        throw new HqError("PROVIDER_RATE_LIMITED", "GitHub's API limit for this hour is used up", {
-          fix: `It resets at ${new Date(pool.resetMs).toISOString()}; HQ carries on then.`,
-        });
+        throw new HqError(
+          "PROVIDER_RATE_LIMITED",
+          `${service}'s API limit for this window is used up`,
+          {
+            fix: `It resets at ${new Date(pool.resetMs).toISOString()}; HQ carries on then.`,
+          },
+        );
       }
     },
     pause(untilMs) {
