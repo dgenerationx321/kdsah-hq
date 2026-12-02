@@ -42,7 +42,12 @@ description: Use when turning an approved spec into milestones and tasks, or re-
 
 ## Expected HQ rejections
 
-- "needs creates a cycle" → reorder
-- "files overlap with running task X" → add a need on X or move the shared part into its own task
-- "size L without reason" → split or justify
-- "unknown role" → use a catalog role or propose a custom one in propose_team
+- "… needs creates a cycle (…); reorder the needs" → reorder
+- "…'s files overlap with running task … (…); add a need on … or move the shared part into its own task"
+  → add the need, or split the shared part out
+- "… can run at the same time but both change …; add a need between them, or list the path in both
+  tasks' shared" → order them, or mark the path shared in both
+- "… has size L; split it or add a reason" → split, or set `sizeReason`
+- "… needs …, which is not in the plan; fix the id or create that task" → fix the need
+- "… needs … from a later milestone (…); reorder the tasks or the milestones" → reorder
+- "… has no tasks; add its tasks before proposing the team" → plan the current milestone first

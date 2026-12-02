@@ -37,5 +37,5 @@ If no: adds sign-up before checkout (one more task in M2) and lowers conversion.
 
 ## Expected HQ rejections
 
-- "A question has no suggested default" → add one.
-- "The question asks two things" → split it.
+HQ does not judge questions; the user answers them. Check each one yourself: one decision, a suggested
+default, and what changes if the user picks otherwise.

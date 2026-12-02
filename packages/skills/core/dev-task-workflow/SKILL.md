@@ -36,7 +36,8 @@ Status updates: "Reading the cart contract" → "Writing cart API" → "Fixing Q
 
 ## Expected HQ rejections
 
-- "… is not in task …'s files" → stay in scope or ask the lead.
-- "Checks failed: …" → the output is attached; fix and push again.
-- "Gate … failed (round 2 of 3)" → fix the findings; after the last round the lead and then the user
-  decide.
+- "… is not in task …'s files (…); ask the lead to widen the task" → stay in scope or ask the lead.
+- "… is locked by another task; wait, or ask the lead" → wait for the holder, or ask the lead.
+- When HQ's checks fail, their output comes back to you; fix and push to the same branch.
+- When a gate fails, its findings come back to you; fix them. After the gate's last round (set in its
+  role file) the lead, and then the user, decide.

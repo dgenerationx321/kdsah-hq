@@ -44,5 +44,7 @@ Next milestone: <title> — <what the user will see at its end>
 
 ## Expected HQ rejections
 
-- "An acceptance criterion is missing from the review" → list every one, with its status.
-- "The milestone still has tasks that are not done" → wait; the review opens when the last one merges.
+HQ does not judge the review's text; the user does, at approval 4. Before submitting, check it yourself:
+
+- every acceptance criterion of the milestone is listed with its status and evidence;
+- the review opens only when the milestone's last task is merged.

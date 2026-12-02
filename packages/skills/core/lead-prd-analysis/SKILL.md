@@ -36,7 +36,7 @@ would: understand what is wanted, what is already decided, and what is truly ope
 4. Design or map: with a PRD only, write the architecture and contracts; with a design, map its
    sections to the parts of the system and note which sections the plan will implement.
 5. Find the gaps and contradictions; turn each into a question with a default.
-6. Write the spec (template below) and submit it; HQ asks the user to approve it (approval 1).
+6. Write the spec (template below) and submit it to HQ, which asks the user to approve it (approval 1).
 7. Fold the user's answers into the spec; if an answer changes scope, say what changed.
 
 ## Template
@@ -66,7 +66,8 @@ Domain and stack: <e.g. e-commerce web app; Next.js, Postgres, Stripe>
 
 ## Expected HQ rejections
 
-- "The spec does not say which input it is" → add the input line at the top.
-- "A question has no suggested default" → add one; the user may accept it.
-- "The spec changes a decision from the user's design" → keep the design; move your concern to a
-  question.
+HQ does not judge the spec's content; the user does, at approval 1. Before submitting, check it yourself:
+
+- the input line (PRD only · PRD + HLD · full HLD + LLD) is at the top;
+- every question has a suggested default;
+- nothing contradicts the user's design — concerns are questions, not changes.

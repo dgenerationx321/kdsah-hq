@@ -15,8 +15,8 @@ the budget before the user sees it.
   catalog is flagged as custom for the user to review — propose one only with a clear reason.
 - Parallel devs only where the plan has independent tasks; never more devs than tasks that can run at
   once (`parallelMax`).
-- Gates: QA on every project; a Reviewer on every project; Security from the milestone that touches
-  auth, payments, personal data, secrets or public endpoints (`joinAt`).
+- Gates: QA on every project; a Reviewer when the project's size or risk warrants it; Security from the
+  milestone that touches auth, payments, personal data, secrets or public endpoints (`joinAt`).
 - Model tier follows the role (§1.10): large for lead and security, medium for devs, QA and reviewer;
   justify any change.
 - Every agent has a `why` the user can understand in one line.
@@ -68,7 +68,11 @@ the budget before the user sees it.
 
 ## Expected HQ rejections
 
-- "unknown role" → use a catalog role, or keep it and explain why (it is shown as custom)
-- "more agents than this machine or account allows" → reduce `count` or `parallelMax`
-- "estimate exceeds the budget" → smaller team, fewer parallel agents, or ask the user
-- "joinAt names no milestone" → use a milestone id from the plan
+- "The plan has … tasks but the team has no …; add one or change those tasks" → cover the role
+- "The team has … agents but this machine runs … at once; reduce count or parallelMax" → smaller team
+- "…but the connected … accounts allow …; reduce count or switch some to another CLI" → fit the accounts
+- "parallelMax is … but only … agents take tasks; lower parallelMax" → lower it
+- "… names no milestone in the plan; use a milestone id from the plan" → fix `joinAt`
+- "The lead is always on the team; do not propose it" → remove the lead
+- A role outside the catalog is not refused: it is shown to the user as a custom role (explain it in
+  `why`).

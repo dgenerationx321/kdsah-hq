@@ -42,5 +42,5 @@ Acceptance:
 
 ## Expected HQ rejections
 
-- "Requirement R… has no acceptance criteria" → add at least one observable result.
-- "The spec has no out-of-scope list" → add it, even if short.
+HQ does not judge the spec's content; the user does. Check it yourself: every requirement has acceptance
+criteria, and the out-of-scope list exists (even if short).

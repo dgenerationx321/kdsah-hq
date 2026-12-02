@@ -19,21 +19,24 @@ The handoff is attached to the task and the PR. Gates read it first; a clear one
 ## Procedure
 
 1. Re-read the task's acceptance criteria; make sure each has a how-to-test step.
-2. Write the packet (template) with `write_handoff`.
-3. Link the PR in your status.
+2. Call `write_handoff` with the input below.
+3. Mention the PR in your status.
 
 ## Template
 
-```yaml
-task: M2-T07
-summary: Cart page with quantity edit and remove
-how_to_test: ["pnpm test cart", "open /cart, add 2 items, change qty"]
-risky: ["price rounding in cartTotal()"]
-left_out: ["coupon codes — task M2-T11"]
-files: [src/app/cart/page.tsx, src/lib/cart.ts]
+`write_handoff` input (HQ shows it to the gates as the handoff packet):
+
+```json
+{
+  "taskId": "M2-T07",
+  "summary": "Cart page with quantity edit and remove",
+  "howToTest": ["pnpm test cart", "open /cart, add 2 items, change qty"],
+  "risky": ["price rounding in cartTotal()"],
+  "leftOut": ["coupon codes — task M2-T11"]
+}
 ```
 
 ## Expected HQ rejections
 
-- "howToTest must have at least one step" → add a runnable step.
+- "howToTest must list at least one step" (or another field named with what it needs) → fix that field.
 - "Task … is not the task you are working on" → use your current task's id.
