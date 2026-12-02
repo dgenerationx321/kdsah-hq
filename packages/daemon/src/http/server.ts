@@ -10,8 +10,6 @@ import type { ProjectRegistry } from "../projects/registry.js";
 import { registerWsHub, type TerminalStreams, type WsHubOptions } from "../ws/hub.js";
 import type { NetworkService } from "../network/network.js";
 import type { Clock } from "@kdsah-hq/shared";
-
-const systemClock: Clock = { now: () => new Date() };
 import type { CheckEnv } from "../setup/checks.js";
 import { registerAuth, type DaemonTokens } from "./auth.js";
 import { registerErrorHandling } from "./errors.js";
@@ -22,6 +20,8 @@ import { registerApprovalRoutes } from "./routes/approvals.js";
 import { registerDaemonRoutes } from "./routes/daemon.js";
 import { registerProjectRoutes } from "./routes/projects.js";
 import { registerSetupRoutes } from "./routes/setup.js";
+
+const systemClock: Clock = { now: () => new Date() };
 
 export interface ServerDeps {
   logger: Pino;
@@ -69,6 +69,7 @@ export const buildServer = async (deps: ServerDeps): Promise<FastifyInstance> =>
       return host === undefined ? null : { kind: host.kind, survivesRestart: host.survivesRestart };
     },
     (projectId) => deps.network?.allowlistsOf(projectId) ?? {},
+    (projectId) => deps.network?.configError(projectId) ?? null,
   );
   registerDaemonRoutes(app, deps.onShutdown);
   registerSetupRoutes(app, deps.checkEnv);

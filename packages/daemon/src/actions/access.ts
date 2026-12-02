@@ -29,6 +29,24 @@ const pendingRequest = (runtime: ProjectRuntime, action: ActionRow) => {
   return request;
 };
 
+/**
+ * Everything that can refuse a decision, checked before the passkey confirmation is spent: the request
+ * is still pending, and only domain grants exist in this phase. (`resolveAccess` checks again after
+ * the confirmation, for a race with another decision.)
+ */
+export const checkAccessDecision = (
+  runtime: ProjectRuntime,
+  action: ActionRow,
+  decision: "approve" | "deny",
+): void => {
+  const request = pendingRequest(runtime, action);
+  if (request.kind !== "domain" && decision === "approve") {
+    throw new HqError("CONFLICT", `Granting a ${request.kind} is not available yet`, {
+      fix: "Deny it for now; secret and account grants arrive with the sandboxes.",
+    });
+  }
+};
+
 /** Checks an approval's payload before the passkey confirmation is spent. */
 export const parseAccessApproval = (payload: unknown): z.infer<typeof AccessApprovalSchema> => {
   const parsed = AccessApprovalSchema.safeParse(payload);
@@ -53,12 +71,8 @@ export const resolveAccess = (
   approval: z.infer<typeof AccessApprovalSchema> | undefined,
   clock: Clock,
 ): { agentId: string } => {
+  checkAccessDecision(runtime, action, decision);
   const request = pendingRequest(runtime, action);
-  if (request.kind !== "domain" && decision === "approve") {
-    throw new HqError("CONFLICT", `Granting a ${request.kind} is not available yet`, {
-      fix: "Deny it for now; secret and account grants arrive with the sandboxes.",
-    });
-  }
   const what = `${request.kind} ${request.value}`;
   const events: HqEvent[] = [];
   let body: string;

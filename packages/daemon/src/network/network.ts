@@ -1,4 +1,4 @@
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   baseAllowlist,
@@ -11,8 +11,8 @@ import {
   NETWORK_YAML_PATH,
   NetworkYamlSchema,
   parseNetworkYaml,
-  type Clock,
   type AllowlistView,
+  type Clock,
   type Logger,
   type NetworkYaml,
 } from "@kdsah-hq/shared";
@@ -24,14 +24,22 @@ const DEFAULT_NETWORK = NetworkYamlSchema.parse({});
 const DAMAGED_NETWORK = NetworkYamlSchema.parse({ preset: "strict" });
 
 export interface NetworkService {
-  /** The project's `.kdsah-hq/network.yaml`, re-read when it changes on disk. */
+  /** The project's `.kdsah-hq/network.yaml` as HQ applies it right now. */
   networkYaml(projectId: string): NetworkYaml;
+  /** Why the project's network.yaml was refused (agents get the strict preset meanwhile). */
+  configError(projectId: string): string | undefined;
   /** One agent's effective allowlist right now (§1.7), with each entry's layer. */
   allowlistFor(projectId: string, agentId: string): Allowlist;
   /** Every agent's allowlist for the snapshot, with data-exfil warnings (§1.7). */
   allowlistsOf(projectId: string): Record<string, AllowlistView>;
   /** Revokes every grant that has ended (§1.7 "expired grants are removed automatically"). */
   sweepExpired(): number;
+}
+
+interface Loaded {
+  text: string;
+  value: NetworkYaml;
+  error?: string;
 }
 
 /**
@@ -45,55 +53,62 @@ export const createNetworkService = (deps: {
   logger?: Logger;
 }): NetworkService => {
   const { registry, clock, logger } = deps;
-  const cache = new Map<string, { mtimeMs: number; size: number; value: NetworkYaml }>();
+  /** Parsed per file content: the file is tiny, and content (not mtime) can never miss an edit. */
+  const cache = new Map<string, Loaded>();
 
-  const networkYaml = (projectId: string): NetworkYaml => {
+  const load = (projectId: string): { value: NetworkYaml; error?: string } => {
     const path = join(registry.get(projectId).repoRoot, NETWORK_YAML_PATH);
-    let stat;
+    let text: string;
     try {
-      stat = statSync(path);
+      text = readFileSync(path, "utf8");
     } catch {
       cache.delete(projectId);
-      return DEFAULT_NETWORK;
+      return { value: DEFAULT_NETWORK };
     }
     const hit = cache.get(projectId);
-    if (hit?.mtimeMs === stat.mtimeMs && hit.size === stat.size) return hit.value;
-    let value: NetworkYaml;
+    if (hit?.text === text) return hit;
+    let entry: Loaded;
     try {
-      value = parseNetworkYaml(readFileSync(path, "utf8"));
+      entry = { text, value: parseNetworkYaml(text) };
     } catch (error) {
       logger?.warn(
         { err: error, projectId },
         `${NETWORK_YAML_PATH} is not valid; agents get the strict preset until it is fixed`,
       );
-      value = DAMAGED_NETWORK;
+      entry = {
+        text,
+        value: DAMAGED_NETWORK,
+        error: error instanceof Error ? error.message : String(error),
+      };
     }
-    cache.set(projectId, { mtimeMs: stat.mtimeMs, size: stat.size, value });
-    return value;
+    cache.set(projectId, entry);
+    return entry;
+  };
+
+  const allowlistFor = (projectId: string, agentId: string): Allowlist => {
+    const runtime = registry.runtime(projectId);
+    const agent = runtime.engine.state("agents")[agentId];
+    if (agent === undefined) return { open: false, entries: [] };
+    return effectiveAllowlist({
+      agentId: agent.id,
+      role: agent.role,
+      base: baseAllowlist(agent.cli, registry.get(projectId).remoteUrl),
+      network: load(projectId).value,
+      grants: runtime.engine.state("grants"),
+      now: clock.now().toISOString(),
+    });
   };
 
   return {
-    networkYaml,
-
-    allowlistFor(projectId, agentId) {
-      const runtime = registry.runtime(projectId);
-      const agent = runtime.engine.state("agents")[agentId];
-      if (agent === undefined) return { open: false, entries: [] };
-      return effectiveAllowlist({
-        agentId: agent.id,
-        role: agent.role,
-        base: baseAllowlist(agent.cli, registry.get(projectId).remoteUrl),
-        network: networkYaml(projectId),
-        grants: runtime.engine.state("grants"),
-        now: clock.now().toISOString(),
-      });
-    },
+    networkYaml: (projectId) => load(projectId).value,
+    configError: (projectId) => load(projectId).error,
+    allowlistFor,
 
     allowlistsOf(projectId) {
       const agents = registry.runtime(projectId).engine.state("agents");
       const views: Record<string, AllowlistView> = {};
       for (const agentId of Object.keys(agents)) {
-        const list = this.allowlistFor(projectId, agentId);
+        const list = allowlistFor(projectId, agentId);
         views[agentId] = {
           open: list.open,
           entries: list.entries.map((e) => ({ ...e, exfilRisk: isExfilRisk(e.domain) })),

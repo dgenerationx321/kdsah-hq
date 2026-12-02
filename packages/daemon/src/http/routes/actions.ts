@@ -8,12 +8,13 @@ import {
   type Clock,
   type ResolveDecision,
 } from "@kdsah-hq/shared";
-import { parseAccessApproval, resolveAccess } from "../../actions/access.js";
+import { checkAccessDecision, parseAccessApproval, resolveAccess } from "../../actions/access.js";
 import { answerQuestion } from "../../actions/question.js";
 import type { AgentSupervisor } from "../../agents/supervisor.js";
 import type { ApprovalService } from "../../approvals/approval-service.js";
 import { actionBinding, openAction } from "../../approvals/binding.js";
 import type { ProjectRegistry } from "../../projects/registry.js";
+import type { ProjectRuntime } from "../../projects/runtime.js";
 
 type AccessApproval = ReturnType<typeof parseAccessApproval>;
 
@@ -23,7 +24,12 @@ type Prepared =
   | { kind: "access"; decision: "approve" | "deny"; approval?: AccessApproval };
 
 /** The decision checked against the item's kind, before any passkey confirmation is spent. */
-const prepare = (action: ActionRow, decision: ResolveDecision, payload: unknown): Prepared => {
+const prepare = (
+  runtime: ProjectRuntime,
+  action: ActionRow,
+  decision: ResolveDecision,
+  payload: unknown,
+): Prepared => {
   switch (action.kind) {
     case "merge":
       if (decision !== "approve" && decision !== "deny") {
@@ -43,10 +49,11 @@ const prepare = (action: ActionRow, decision: ResolveDecision, payload: unknown)
       return { kind: "question", text: answer.data.text };
     }
     case "access": {
-      if (decision === "deny") return { kind: "access", decision };
-      if (decision !== "approve") {
+      if (decision !== "approve" && decision !== "deny") {
         throw new HqError("VALIDATION_FAILED", "An access request can only be approved or denied");
       }
+      checkAccessDecision(runtime, action, decision);
+      if (decision === "deny") return { kind: "access", decision };
       return { kind: "access", decision, approval: parseAccessApproval(payload) };
     }
     default:
@@ -84,7 +91,7 @@ export const registerActionRoutes = (
       const action = openAction(runtime, request.params.actionId);
       const { decision, payload } = parsed.data;
       // Check the decision fits the item before the passkey confirmation is used up.
-      const run = prepare(action, decision, payload);
+      const run = prepare(runtime, action, decision, payload);
       if (run.kind === "merge" && supervisor?.isWired(project.id) !== true) {
         throw new HqError("CONFLICT", "No agents or git provider are connected for this project");
       }

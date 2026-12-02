@@ -88,7 +88,6 @@ describe("network access (§1.7)", () => {
     expect(bad.status).toBe(400);
     const denied = await s.w.resolve(actionId, { decision: "deny" });
     expect(denied.status).toBe(200);
-    expect(s.w.runtime.engine.state("accessRequests")).toMatchObject({});
     expect(Object.values(s.w.runtime.engine.state("accessRequests"))[0]?.status).toBe("denied");
     expect(await s.fetchDecision("https://docs.stripe.com/api")).toBe("deny");
   });
@@ -114,7 +113,75 @@ describe("network access (§1.7)", () => {
     // A damaged file: back to the narrowest list, never wider.
     writeFileSync(join(repo, ".kdsah-hq", "network.yaml"), "preset: [nope\n");
     expect(await s.fetchDecision("https://docs.mycompany.com/x")).toBe("deny");
+    const damaged = (await (
+      await h.api(s.w.daemon, `/api/projects/${s.w.project.id}/snapshot`)
+    ).json()) as ProjectSnapshot;
+    expect(damaged.networkConfigError).toMatch(/network\.yaml/u);
+    // A same-size edit is still picked up (the cache is by content, not by modification time).
+    writeFileSync(join(repo, ".kdsah-hq", "network.yaml"), "project: [docs.mycompany.com]\n");
+    expect(await s.fetchDecision("https://docs.mycompany.com/x")).toBe("allow");
+    writeFileSync(join(repo, ".kdsah-hq", "network.yaml"), "project: [docs.mycompany.org]\n");
+    expect(await s.fetchDecision("https://docs.mycompany.com/x")).toBe("deny");
     writeFileSync(join(repo, ".kdsah-hq", "network.yaml"), "preset: open\n");
     expect(await s.fetchDecision("https://anything.example.org/")).toBe("allow");
+    // Even open never reaches cloud metadata.
+    expect(await s.fetchDecision("http://169.254.169.254/latest/meta-data/")).toBe("deny");
+  });
+
+  it("grants for the agent or the whole project, and refuses a second decision", async () => {
+    const s = await setup();
+    const first = await s.askFor("docs.stripe.com");
+    const agentGrant = await s.w.resolve(first, {
+      decision: "approve",
+      payload: { scope: "agent" },
+    });
+    expect(agentGrant.status).toBe(200);
+    expect((await s.w.resolve(first, { decision: "deny" })).status).toBe(409);
+    const second = await s.askFor("api.github.com");
+    const projectGrant = await s.w.resolve(second, {
+      decision: "approve",
+      payload: { scope: "project" },
+    });
+    expect(projectGrant.status).toBe(200);
+    const grants = Object.values(s.w.runtime.engine.state("grants"));
+    expect(grants.find((g) => g.value === "docs.stripe.com")).toMatchObject({
+      scope: "agent",
+      agentId: "meera",
+    });
+    const projectWide = grants.find((g) => g.value === "api.github.com");
+    expect(projectWide?.scope).toBe("project");
+    expect(projectWide?.agentId).toBeUndefined();
+    s.time.advance(2 * 60 * 60 * 1000); // lasting grants do not expire
+    expect(await s.fetchDecision("https://docs.stripe.com/")).toBe("allow");
+  });
+
+  it("refuses to approve a secret request before any passkey is asked for", async () => {
+    const s = await setup();
+    const client = await s.w.mcp(s.w.tokens.meera);
+    await client.callTool({
+      name: "request_access",
+      arguments: { kind: "secret", value: "STRIPE_KEY", reason: "The task calls Stripe in tests" },
+    });
+    const item = Object.values(s.w.runtime.engine.state("actions")).find(
+      (a: ActionRow) => a.kind === "access" && a.status === "open",
+    );
+    // No passkey confirmation at all: refused for the kind (409), not for the missing passkey (403).
+    const res = await h.api(
+      s.w.daemon,
+      `/api/projects/${s.w.project.id}/actions/${item?.id ?? ""}`,
+      { body: { decision: "approve", payload: { scope: "hour" } } },
+    );
+    expect(res.status).toBe(409);
+  });
+
+  it("keeps agents out of the project's HQ config (.kdsah-hq/)", async () => {
+    const s = await setup();
+    const ws = s.w.workspaceOf("meera");
+    const res = await s.w.hook("meera", "PreToolUse", s.w.tokens.meera, {
+      tool_name: "Write",
+      cwd: ws,
+      tool_input: { file_path: join(ws, ".kdsah-hq", "network.yaml"), content: "preset: open" },
+    });
+    expect(await res.json()).toMatchObject({ hookSpecificOutput: { permissionDecision: "deny" } });
   });
 });

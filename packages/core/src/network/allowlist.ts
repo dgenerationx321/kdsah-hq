@@ -30,6 +30,10 @@ export interface AllowlistInput {
   now: string;
 }
 
+/** Whether a grant has ended by `nowMs` (times compared as times, not as strings). */
+const ended = (grant: GrantRow, nowMs: number): boolean =>
+  grant.expiresAt !== undefined && Date.parse(grant.expiresAt) <= nowMs;
+
 /**
  * Which layers each preset uses (§1.7 `preset`, ADR 0017):
  * - strict: the base layer, the project's own list (`network.yaml`) and the user's grants;
@@ -50,6 +54,7 @@ const PRESET_LAYERS: Readonly<Record<NetworkYaml["preset"], ReadonlySet<AllowLay
  */
 export const effectiveAllowlist = (input: AllowlistInput): Allowlist => {
   const layers = PRESET_LAYERS[input.network.preset];
+  const nowMs = Date.parse(input.now);
   const byDomain = new Map<string, AllowEntry>();
   const add = (domains: readonly string[] | undefined, layer: AllowLayer, expiresAt?: string) => {
     if (!layers.has(layer)) return;
@@ -71,8 +76,18 @@ export const effectiveAllowlist = (input: AllowlistInput): Allowlist => {
   );
   for (const grant of Object.values(input.grants)) {
     if (grant.kind !== "domain" || grant.status !== "active") continue;
-    if (grant.expiresAt !== undefined && grant.expiresAt <= input.now) continue;
+    if (ended(grant, nowMs)) continue;
     if (grant.agentId !== undefined && grant.agentId !== input.agentId) continue;
+    // A lasting entry for the same domain wins over an expiring one, so the list never shows an expiry
+    // for a domain that stays allowed.
+    const existing = byDomain.get(grant.value);
+    if (
+      grant.expiresAt !== undefined &&
+      existing?.layer === "grant" &&
+      existing.expiresAt === undefined
+    ) {
+      continue;
+    }
     add([grant.value], "grant", grant.expiresAt);
   }
   return {
@@ -90,9 +105,7 @@ export const expiredGrants = (
   grants: Readonly<Record<string, GrantRow>>,
   now: string,
 ): GrantRow[] =>
-  Object.values(grants).filter(
-    (g) => g.status === "active" && g.expiresAt !== undefined && g.expiresAt <= now,
-  );
+  Object.values(grants).filter((g) => g.status === "active" && ended(g, Date.parse(now)));
 
 /**
  * Domains that let data out easily (§1.7 "paste sites, file-sharing, generic webhooks"): the Inbox and

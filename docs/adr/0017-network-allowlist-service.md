@@ -32,6 +32,13 @@ lives at run time, or what happens when `network.yaml` is damaged.
 5. **Expiry sweeper**: every 30 s the daemon appends `access.revoked { reason: "expired" }` for grants
    that ended.
 
+6. **Review fixes (PR #28):** an access decision is fully checked (still pending; domains only) before the
+   passkey confirmation is spent; `network.yaml` is cached by content (an edit within the file system's
+   timestamp granularity is never missed) and a damaged file is reported as `networkConfigError` in the
+   snapshot; `.kdsah-hq/` (the user's HQ config) is protected from agent writes; cloud-metadata and
+   link-local addresses stay denied even under `open`; grant times are compared as times; a lasting
+   entry wins over an expiring one in the displayed list.
+
 ## Consequences
 
 - The stack and role layers are empty until the stack registry and role files (Phase 2) fill them.

@@ -67,8 +67,19 @@ export const firstDeny = (decisions: Iterable<GuardDecision>): GuardDecision => 
   return ALLOW;
 };
 
-/** Files HQ generates in the workspace (hooks, MCP entry, role file, git hooks): never agent-editable. */
-export const PROTECTED = [".git", ".claude", ".codex", ".agents", ".mcp.json", ".kdsah-hq-role.md"];
+/**
+ * Files HQ generates in the workspace (hooks, MCP entry, role file, git hooks) and the project's own HQ
+ * config (`.kdsah-hq/`: network.yaml, project.json — owned by the user, §1.7, §2.6): never agent-editable.
+ */
+export const PROTECTED = [
+  ".git",
+  ".claude",
+  ".codex",
+  ".agents",
+  ".mcp.json",
+  ".kdsah-hq-role.md",
+  ".kdsah-hq",
+];
 
 /** Folders tools regenerate and git ignores; clearing them is not a code change. */
 const GENERATED = new Set([
