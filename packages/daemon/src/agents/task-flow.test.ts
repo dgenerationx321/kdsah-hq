@@ -97,6 +97,7 @@ const wiringFor = (
   wrapHost: (host: Host) => Host = (host) => host,
 ): AgentWiring => ({
   pollMs: 150,
+  scheduleMs: 150,
   forProject: (projectId, tokens) => ({
     adapterFor: () =>
       createFakeAgentAdapter({
@@ -117,7 +118,9 @@ const wiringFor = (
 });
 
 /** A daemon with agent wiring, a bare remote, a registered project and task M1-T01 assigned to meera. */
-const setup = async (options: { wrapHost?: (host: Host) => Host } = {}) => {
+const setup = async (
+  options: { wrapHost?: (host: Host) => Host; scheduled?: boolean; paused?: boolean } = {},
+) => {
   const home = h.home();
   const port = await freePort();
   const base = join(home.root, "..", `flow-${String(Date.now())}`);
@@ -131,12 +134,20 @@ const setup = async (options: { wrapHost?: (host: Host) => Host } = {}) => {
   // The user adds a passkey before any agent exists (ADR 0011).
   const passkey = await addPasskey(h, daemon);
   const runtime = daemon.registry.runtime(project.id);
+  if (options.paused === true) daemon.registry.pause(project.id);
   runtime.store.appendMany(
-    [
-      ev("agent.hired", { tokenHash: mintAgentToken().tokenHash }),
-      ev("task.created"),
-      ev("task.assigned", { branch: BRANCH }),
-    ],
+    options.scheduled === true
+      ? // An idle agent and a todo task: the scheduler assigns it (P2-05).
+        [
+          ev("agent.hired", { tokenHash: mintAgentToken().tokenHash }),
+          ev("agent.state", { status: "idle", reason: undefined }),
+          ev("task.created"),
+        ]
+      : [
+          ev("agent.hired", { tokenHash: mintAgentToken().tokenHash }),
+          ev("task.created"),
+          ev("task.assigned", { branch: BRANCH }),
+        ],
     { actor: "hq" },
   );
   const sessions = createChildProcessSessionHost({
@@ -234,6 +245,51 @@ describe("task flow: agent PR → checks → merge item → user decision", () =
     expect(response.status).toBe(409);
     expect(await response.json()).toMatchObject({ code: "CONFLICT" });
     expect(openMergeItem(s.daemon, s.projectId)?.id).toBe(item.id);
+  });
+});
+
+describe("scheduler (P2-05)", () => {
+  it("assigns a todo task to an idle agent, tells it, and starts its session", async () => {
+    const s = await setup({ scheduled: true });
+    await until(
+      () => task(s.daemon, s.projectId)?.status !== "todo",
+      "the scheduler to assign the task",
+    );
+    expect(task(s.daemon, s.projectId)).toMatchObject({
+      assignee: "meera",
+      branch: "meera/M1-T01-add-greeting-file",
+    });
+    const told = Object.values(s.runtime.engine.state("messages")).find(
+      (m) => m.toId === "meera" && m.fromId === "hq",
+    );
+    expect(told?.body).toMatch(/Task M1-T01 is yours/u);
+    await until(() => s.sessions.isAlive("meera"), "the assigned agent to start");
+  });
+
+  it("assigns nothing while the project is paused", async () => {
+    const s = await setup({ scheduled: true, paused: true });
+    await new Promise((r) => setTimeout(r, 1_000));
+    expect(task(s.daemon, s.projectId)?.status).toBe("todo");
+  });
+
+  it("gives the task back when its agent cannot start", async () => {
+    const s = await setup({
+      scheduled: true,
+      wrapHost: (host) => ({
+        ...host,
+        start: () => Promise.reject(new Error("no terminal")),
+      }),
+    });
+    await until(
+      () =>
+        [...s.runtime.store.since(0)].some(
+          (e) => e.type === "task.status" && e.to === "todo" && e.from === "assigned",
+        ),
+      "the task to go back to the queue",
+    );
+    expect(task(s.daemon, s.projectId)?.status).toBe("todo");
+    // Its agent went offline (revoked), so it is not picked again in a loop.
+    expect(s.runtime.engine.state("agents").meera?.status).toBe("offline");
   });
 });
 

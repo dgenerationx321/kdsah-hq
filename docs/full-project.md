@@ -232,7 +232,7 @@ CREATE TABLE snapshots (                      -- ADR 0002: projection snapshots 
 CREATE TABLE schema_version (version INTEGER NOT NULL);   -- ADR 0002
 ```
 
-**Event types (v1):** `project.created`, `project.paused`, `project.resumed` (ADR 0002), `prd.ingested`, `spec.approved`, `plan.created`, `team.proposed`, `team.approved`, `agent.hired`, `agent.state`, `task.created`, `task.assigned`, `task.status`, `message.sent`, `message.delivered`, `tool.used`, `handoff.written`, `pr.opened`, `gate.started`, `gate.passed`, `gate.failed`, `pr.merged`, `task.reverted`, `action.created`, `action.resolved`, `usage.recorded`, `budget.warning`, `ratelimit.paused`, `ratelimit.resumed`, `watchdog.stuck`, `emergency.stop`, `milestone.completed`, and (ADR 0007) `access.requested`, `access.granted`, `access.revoked`, `account.signin`, and (ADR 0018) `network.blocked`, `credential.issued`, and (ADR 0025) the lead's draft plan: `plan.milestone.drafted`, `plan.milestone.removed`, `plan.task.drafted`, `plan.task.revised`, `plan.task.removed` — nothing in a draft is scheduled; approval turns it into `plan.created` and `task.created`. `tool.used` carries the `PreToolUse` decision and rule id.
+**Event types (v1):** `project.created`, `project.paused`, `project.resumed` (ADR 0002), `prd.ingested`, `spec.approved`, `plan.created`, `team.proposed`, `team.approved`, `agent.hired`, `agent.state`, `task.created`, `task.assigned`, `task.status`, `message.sent`, `message.delivered`, `tool.used`, `handoff.written`, `pr.opened`, `gate.started`, `gate.passed`, `gate.failed`, `pr.merged`, `task.reverted`, `action.created`, `action.resolved`, `usage.recorded`, `budget.warning`, `ratelimit.paused`, `ratelimit.resumed`, `watchdog.stuck`, `emergency.stop`, `milestone.completed`, and (ADR 0007) `access.requested`, `access.granted`, `access.revoked`, `account.signin`, and (ADR 0018) `network.blocked`, `credential.issued`, and (ADR 0025) the lead's draft plan: `plan.milestone.drafted`, `plan.milestone.removed`, `plan.task.drafted`, `plan.task.revised`, `plan.task.removed` — nothing in a draft is scheduled; approval turns it into `plan.created` and `task.created` — and (ADR 0027) `tasks.prioritized` (the lead's `set_priority` order). `tool.used` carries the `PreToolUse` decision and rule id.
 
 ## 1.6 Agent runtime
 
@@ -1233,6 +1233,8 @@ tick(now):
      emit task.assigned(task, agent); take locks on task.shared; slots -= 1
   return assignments
 ```
+
+Details (ADR 0027): a task holds its `files ∪ shared` from `assigned` until `ready_to_merge` or `blocked` ends (ADR 0023's holding states — these are the "locks"); a slot is used in `assigned`, `in_progress`, `checks` and `gates`; the machine limit counts every running agent across all projects (paused ones too), projects in their priority order (best effort); the lead's priority is `tasks.prioritized` (listed tasks first); ties go to the smaller, then the older task, then the id; an agent takes one task at a time (waiting for a merge counts) and gets branch `<agent>/<task-id>-<slug>` (§1.11). The daemon ticks every 5 s, independent of the PR poll; an agent that cannot be started gives its task back to `todo`.
 
 **Gate pipeline** (on `pr.opened` or a new push):
 

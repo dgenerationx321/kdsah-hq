@@ -211,3 +211,10 @@ export interface DraftTask {
 export type DraftMilestonesState = Readonly<Record<string, DraftMilestone>>;
 /** The tasks of the plan the lead is building: nothing in it is scheduled until the user approves it (§1.9). */
 export type DraftTasksState = Readonly<Record<string, DraftTask>>;
+
+/** The lead's order for ready tasks (ADR 0027): rank 0 is first; unlisted tasks have none. */
+export interface PriorityRow {
+  id: TaskId;
+  rank: number;
+}
+export type PrioritiesState = Readonly<Record<string, PriorityRow>>;

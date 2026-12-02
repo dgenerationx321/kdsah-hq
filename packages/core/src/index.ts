@@ -44,3 +44,4 @@ export {
   type StackManifest,
 } from "./stack/detect.js";
 export { summarizeKnowledge, type KnowledgeFiles } from "./knowledge/summary.js";
+export * from "./scheduler/index.js";
