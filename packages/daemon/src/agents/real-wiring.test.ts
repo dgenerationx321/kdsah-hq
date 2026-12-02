@@ -74,7 +74,14 @@ describe("git providers for projects", () => {
       host: "github.com",
       path: "acme/shop",
     });
-    expect(repoLocation(project({ remoteUrl: "git@github.com:acme/shop.git" }))).toBeUndefined();
+    // An SSH remote is the same repository; agents reach it over https.
+    expect(repoLocation(project({ remoteUrl: "git@github.com:acme/shop.git" }))).toEqual({
+      kind: "github",
+      host: "github.com",
+      path: "acme/shop",
+    });
+    expect(repoLocation(project({ remoteUrl: "http://github.com/acme/shop" }))).toBeUndefined();
+    expect(repoLocation(project({ remoteUrl: "/srv/git/shop.git" }))).toBeUndefined();
     expect(repoLocation(project({ provider: undefined }))).toBeUndefined();
   });
 
@@ -155,6 +162,8 @@ const context = (summary: ProjectSummary = project()) => {
   const home = resolveHome({ KDSAH_HQ_HOME: root });
   mkdirSync(home.projectLogsDir(summary.id), { recursive: true });
   const events: HqEvent[] = [];
+  /** The agents' live allowlist (a grant or expiry changes it). */
+  const domains = ["github.com"];
   const ctx: WiringContext = {
     home,
     registry: {
@@ -165,7 +174,7 @@ const context = (summary: ProjectSummary = project()) => {
     network: {
       allowlistFor: () => ({
         open: false,
-        entries: [{ domain: "github.com", layer: "base" }],
+        entries: domains.map((domain) => ({ domain, layer: "base" })),
       }),
     } as unknown as NetworkService,
     secrets: createMemorySecretStore(),
@@ -178,7 +187,7 @@ const context = (summary: ProjectSummary = project()) => {
       child: vi.fn(),
     },
   };
-  return { ctx, events };
+  return { ctx, events, domains };
 };
 
 const tokens = { tokenFor: () => "t".repeat(43) };
@@ -186,14 +195,14 @@ const tokens = { tokenFor: () => "t".repeat(43) };
 describe("real agent wiring (P1-15)", () => {
   it("does not run a project without an https GitHub or GitLab remote", () => {
     const { ctx } = context(project({ remoteUrl: "/srv/git/shop.git" }));
-    const wiring = createRealWiring(ctx, { platform: "linux" });
+    const wiring = createRealWiring(ctx, { platform: "linux", trustFolder: vi.fn() });
     expect(wiring.forProject("shop-7f3a2c", tokens)).toBeUndefined();
     void wiring.close?.();
   });
 
   it("chooses the adapter by each agent's CLI and the sandbox by its mode", () => {
     const { ctx } = context();
-    const wiring = createRealWiring(ctx, { platform: "linux" });
+    const wiring = createRealWiring(ctx, { platform: "linux", trustFolder: vi.fn() });
     const runtime = wiring.forProject("shop-7f3a2c", tokens);
     expect(runtime?.adapterFor(agent({ cli: "codex" })).id).toBe("codex");
     expect(runtime?.adapterFor(agent({ cli: "claude-code" })).id).toBe("claude-code");
@@ -207,7 +216,7 @@ describe("real agent wiring (P1-15)", () => {
 
   it("uses node-pty sessions on Windows", () => {
     const { ctx } = context();
-    const wiring = createRealWiring(ctx, { platform: "win32" });
+    const wiring = createRealWiring(ctx, { platform: "win32", trustFolder: vi.fn() });
     expect(wiring.forProject("shop-7f3a2c", tokens)?.sessionHost.kind).toBe("pty");
     void wiring.close?.();
   });
@@ -221,8 +230,15 @@ describe("real agent wiring (P1-15)", () => {
       const stdout = key === "ls --json" || key === "policy ls" || key === "policy log" ? "[]" : "";
       return Promise.resolve({ code: 0, stdout, stderr: "" });
     };
-    const { ctx } = context();
-    const wiring = createRealWiring(ctx, { platform: "linux", sbxRunner, sbxSyncMs: 1_000 });
+    const { ctx, events, domains } = context();
+    let port = 7420;
+    ctx.port = () => port;
+    const wiring = createRealWiring(ctx, {
+      platform: "linux",
+      sbxRunner,
+      sbxSyncMs: 1_000,
+      trustFolder: vi.fn(),
+    });
     const runtime = wiring.forProject("shop-7f3a2c", tokens);
     const sbxAgent = agent({ sandboxMode: "sbx" });
     const sandbox = runtime?.sandboxFor?.(sbxAgent);
@@ -230,21 +246,43 @@ describe("real agent wiring (P1-15)", () => {
     dirs.push(workspace);
     mkdirSync(join(workspace, ".git"), { recursive: true });
     await sandbox?.create(sbxAgent, workspace);
-    calls.length = 0;
-    await vi.advanceTimersByTimeAsync(1_000);
-    expect(calls.map((c) => c.slice(0, 2).join(" "))).toEqual(["policy log"]); // rules unchanged
+    const step = async (): Promise<string[]> => {
+      calls.length = 0;
+      await vi.advanceTimersByTimeAsync(1_000);
+      return calls.map((c) => c.slice(1).join(" "));
+    };
+    expect(await step()).toEqual(["log hq-shop-7f3a2c-ravi --json"]); // nothing changed
+    // A grant reaches the sandbox within one interval, and so does its expiry.
+    domains.push("docs.stripe.com");
+    expect(await step()).toEqual([
+      "allow network --sandbox hq-shop-7f3a2c-ravi docs.stripe.com",
+      "log hq-shop-7f3a2c-ravi --json",
+    ]);
+    domains.pop();
+    expect(await step()).toEqual([
+      "rm network --sandbox hq-shop-7f3a2c-ravi --resource docs.stripe.com",
+      "log hq-shop-7f3a2c-ravi --json",
+    ]);
     await sandbox?.stop(sbxAgent);
-    calls.length = 0;
-    await vi.advanceTimersByTimeAsync(3_000);
-    expect(calls).toEqual([]);
-    // A session that outlived the daemon joins the sync again.
+    expect(await step()).toEqual([]);
+    // A session that outlived the daemon joins the sync again, without old blocks becoming events.
     expect(await sandbox?.reattach?.(sbxAgent, workspace)).toBe(true);
-    await vi.advanceTimersByTimeAsync(1_000);
-    expect(calls.length).toBeGreaterThan(0);
+    expect(await step()).toContain("log hq-shop-7f3a2c-ravi --json");
+    expect(events).toEqual([]);
+    // HQ listening on another port: the session's config cannot reach it, so it restarts instead.
+    port = 8420;
+    expect(await sandbox?.reattach?.(sbxAgent, workspace)).toBe(false);
     await wiring.close?.();
-    calls.length = 0;
-    await vi.advanceTimersByTimeAsync(3_000);
-    expect(calls).toEqual([]);
+    expect(await step()).toEqual([]);
+  });
+
+  it("runs a project with an SSH remote, cloning it over https", () => {
+    const { ctx } = context(project({ remoteUrl: "git@github.com:acme/shop.git" }));
+    const wiring = createRealWiring(ctx, { platform: "linux", trustFolder: vi.fn() });
+    expect(wiring.forProject("shop-7f3a2c", tokens)?.remote).toBe(
+      "https://github.com/acme/shop.git",
+    );
+    void wiring.close?.();
   });
 });
 

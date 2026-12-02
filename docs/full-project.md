@@ -245,7 +245,8 @@ interface AgentAdapter {
   id: "claude-code" | "codex"; // + "fake" in scenario tests only (ADR 0001)
   generatedFiles: readonly string[]; // listed in .git/info/exclude; the CLI also reads .kdsah-hq-role.md (ADR 0014)
   launchCommand(agent: Agent): string[];
-  writeConfig(agent: Agent, workspace: string): Promise<void>; // MCP entry, hooks, role file, skills
+  writeConfig(agent: Agent, workspace: string): Promise<void>;
+  removeConfig?(agent: Agent, workspace: string): Promise<void>; // undo what lives outside the workspace (Claude folder trust, ADR 0022) // MCP entry, hooks, role file, skills
   parseUsage(transcriptPath: string, sinceOffset: number): { usage: Usage[]; nextOffset: number }; // ADR 0015
   isAuthError(signal: HookEvent | string): boolean;
   isRateLimited(signal: HookEvent | string): RateLimitInfo | null;

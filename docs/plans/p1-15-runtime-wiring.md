@@ -7,7 +7,8 @@ Goal: `main.ts` runs real agents — Claude Code or Codex, in Lite or sbx — ag
 GitHub or GitLab repository; `doctor` shows every prerequisite.
 Branch: `feat/p1-runtime-wiring`
 Status: In progress (autonomous mode)
-Stopped at / next step: PR, independent review, CI; then P1-16. OQ-14 waits on the user.
+Stopped at / next step: PR #33; review fixes and OQ-14 (decided: HQ marks the folder trusted) in;
+re-review, then merge; then P1-16.
 
 ## Design (ADR 0022)
 
@@ -23,7 +24,6 @@ Stopped at / next step: PR, independent review, CI; then P1-16. OQ-14 waits on t
 
 - `Stop` → usage from `transcript_path` and `Notification` → auth / rate-limit handling: cost tracking
   and the watchdog are Phase 2 (§3 of the phase plan keeps them out); the adapters' parsers exist.
-- OQ-14 (Claude Code folder trust): asked; built once the user decides.
 - sbx `deny-all` setup check: after its output is confirmed at the gate run (ADR 0022).
 
 ## Tests

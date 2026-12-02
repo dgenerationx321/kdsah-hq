@@ -88,7 +88,9 @@ export const createProviderFactory = (deps: { accounts: AccountRepository; fetch
       if (location.kind === "github" && location.path.split("/").length !== 2) return undefined;
       let current: { accountId: string; provider: GitProvider } | undefined;
       const resolve = async (): Promise<GitProvider> => {
-        const account = accountFor(await deps.accounts.list(), projectId, location.host);
+        // Only accounts of this provider: a GitLab client never gets a GitHub token.
+        const usable = (await deps.accounts.list()).filter((x) => x.provider === location.kind);
+        const account = accountFor(usable, projectId, location.host);
         if (account === undefined) throw noAccount(location.host);
         if (current?.accountId !== account.id) {
           current = { accountId: account.id, provider: build(location, account) };

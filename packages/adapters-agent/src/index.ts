@@ -16,6 +16,7 @@ export {
   MCP_SERVER,
   type ClaudeCodeAdapterOptions,
 } from "./claude-code/adapter.js";
+export { claudeConfigPath, setClaudeFolderTrust, trustKey } from "./claude-code/trust.js";
 export { bridgeCommand, hookBridgeBin, tokenFilePath, writeTokenFile } from "./bridge/config.js";
 export {
   CODEX_FIRST_PROMPT,

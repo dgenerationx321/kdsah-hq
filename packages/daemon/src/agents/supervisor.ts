@@ -120,7 +120,7 @@ export const createAgentSupervisor = (deps: {
 }): AgentSupervisor => {
   const { home, registry, wiring, logger } = deps;
   const tokens = new Map<string, string>();
-  const runtimes = new Map<string, AgentRuntime | undefined>();
+  const runtimes = new Map<string, AgentRuntime>();
   const queues = new Map<string, Promise<unknown>>();
   let poller: NodeJS.Timeout | undefined;
   let stopping = false;
@@ -148,21 +148,22 @@ export const createAgentSupervisor = (deps: {
 
   const key = (projectId: string, agentId: string): string => `${projectId}/${agentId}`;
 
+  /**
+   * The project's runtime, built once it can be. An unwired project is asked again each time, so a
+   * remote or account fixed later is picked up without a restart.
+   */
   const lookup = (projectId: string): AgentRuntime | undefined => {
-    if (!runtimes.has(projectId)) {
-      runtimes.set(
-        projectId,
-        wiring.forProject(projectId, {
-          tokenFor: (agentId) => {
-            const token = tokens.get(key(projectId, agentId));
-            if (token === undefined)
-              throw new HqError("INTERNAL", `Agent ${agentId} has no token yet`);
-            return token;
-          },
-        }),
-      );
-    }
-    return runtimes.get(projectId);
+    const known = runtimes.get(projectId);
+    if (known !== undefined) return known;
+    const runtime = wiring.forProject(projectId, {
+      tokenFor: (agentId) => {
+        const token = tokens.get(key(projectId, agentId));
+        if (token === undefined) throw new HqError("INTERNAL", `Agent ${agentId} has no token yet`);
+        return token;
+      },
+    });
+    if (runtime !== undefined) runtimes.set(projectId, runtime);
+    return runtime;
   };
 
   const runtimeFor = (projectId: string): AgentRuntime => {

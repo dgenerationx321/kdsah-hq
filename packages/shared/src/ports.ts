@@ -221,6 +221,8 @@ export interface AgentAdapter {
   readonly generatedFiles: readonly string[];
   launchCommand(agent: Agent): string[];
   writeConfig(agent: Agent, workspace: string): Promise<void>;
+  /** Undoes what `writeConfig` set up outside the workspace (when the agent is removed). */
+  removeConfig?(agent: Agent, workspace: string): Promise<void>;
   /** New usage after `sinceOffset`, and the offset to resume from (§1.14, ADR 0015). */
   parseUsage(transcriptPath: string, sinceOffset: number): { usage: Usage[]; nextOffset: number };
   isAuthError(signal: HookEvent | string): boolean;
