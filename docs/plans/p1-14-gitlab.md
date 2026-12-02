@@ -7,8 +7,8 @@ Goal: HQ drives a GitLab project on gitlab.com or a self-hosted instance (also u
 access check, branch protection, MRs, reviews, pipelines as checks, merge, revert — through the same
 `GitProvider` contract as GitHub.
 Branch: `feat/p1-gitlab`
-Status: In progress (autonomous mode)
-Stopped at / next step: PR, independent review, CI; then P1-15.
+Status: Done (merged in PR #32)
+Stopped at / next step: merged; next P1-15 daemon wiring.
 
 ## Design (ADR 0021)
 

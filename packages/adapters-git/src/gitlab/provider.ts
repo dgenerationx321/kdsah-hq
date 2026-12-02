@@ -240,6 +240,8 @@ export const createGitlabProvider = (input: {
       // it then answers 200 with the MR still open.
       let after = parse(MrSchema, answer, `the merge of !${String(n)}`);
       if (after.state === "locked") after = await mr(n);
+      // Still locked after a second look: GitLab is finishing it. If it fails after all, the MR goes back
+      // to opened and the next poll shows that.
       if (after.state === "merged" || after.state === "locked") return;
       throw new HqError(
         "CONFLICT",
