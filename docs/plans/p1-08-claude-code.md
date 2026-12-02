@@ -6,8 +6,8 @@ real recordings at the gate run); ADR 0014, ADR 0015.
 Goal: HQ can launch a real Claude Code agent in a workspace with its hooks, its own Team MCP token and
 its role, and can read its usage, sign-in errors and rate limits.
 Branch: `feat/p1-claude-code`
-Status: In progress (autonomous mode)
-Stopped at / next step: PR, independent review, CI; then P1-09.
+Status: Done (merged #26)
+Stopped at / next step: merged; next P1-09.
 
 ## Design
 
