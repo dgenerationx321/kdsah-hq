@@ -5,8 +5,8 @@ Spec: full-project.md §1.7 (layers, request flow, enforcement, visibility), §1
 Goal: every agent's web access is the merged allowlist of its layers; the user grants extra domains
 from the Inbox for an hour, the agent or the project, and grants end on time.
 Branch: `feat/p1-network`
-Status: In progress (autonomous mode)
-Stopped at / next step: PR, independent review, CI; then P1-11.
+Status: Done (merged #28)
+Stopped at / next step: merged; next P1-11.
 
 ## Design (ADR 0017)
 
