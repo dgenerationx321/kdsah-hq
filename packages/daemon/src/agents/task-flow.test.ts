@@ -729,13 +729,12 @@ describe("rate limits and revert (P2-14)", () => {
     expect(revertItem?.ref).toMatch(/^revert:M1-T01:[0-9a-f]{40}$/u);
     await new Promise((r) => setTimeout(r, 600));
     expect(task(s.daemon, s.projectId)).toMatchObject({ status: "todo", revertPr: revertPrNumber });
+    // Paused first, so the released task is not assigned again while the test ends (no new session).
+    s.daemon.registry.pause(s.projectId);
+    await s.daemon.supervisor?.reconcile(s.projectId).catch(() => undefined);
     expect((await resolve(s, revertItem?.id ?? "", "approve")).status).toBe(200);
     expect(s.runtime.engine.state("pullRequests")[String(revertPrNumber)]?.state).toBe("merged");
     expect(task(s.daemon, s.projectId)?.revertPr).toBeUndefined();
-    // Released: the scheduler may start meera on it again; stop before the folders are removed.
-    s.daemon.registry.pause(s.projectId);
-    await s.daemon.supervisor?.reconcile(s.projectId).catch(() => undefined);
-    await new Promise((r) => setTimeout(r, 1000));
   });
   it("refuses a revert merge after a push to it, and keeps the task held when declined (OQ-23, OQ-26)", async () => {
     const s2 = await setup();
