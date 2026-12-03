@@ -95,7 +95,7 @@ const parseSnapshot = (text: string): Rows | undefined => {
  * are checked (open rows were checked when they last changed), and an unchanged state is returned as
  * is, so appends that do not touch a projection cost nothing here.
  */
-const prune = (
+export const pruneSettled = (
   registration: ProjectionRegistration<Rows>,
   previous: Rows,
   next: Rows,
@@ -167,7 +167,7 @@ export const createProjectionEngine = <R extends Registrations>(
         let sinceSnapshot = entry.sinceSnapshot + stored.length;
         // Settled rows reach the table with their final value, then leave memory (ADR 0008).
         if (state !== entry.state) entry.sink?.write(diff(entry.state, state));
-        state = prune(entry.registration, entry.state, state).state;
+        state = pruneSettled(entry.registration, entry.state, state).state;
         if (sinceSnapshot >= entry.registration.projection.snapshotEvery) {
           storage.putSnapshot({
             projection: entry.name,
@@ -234,7 +234,7 @@ export const createProjectionEngine = <R extends Registrations>(
     for (const event of readEvents(storage, from)) {
       for (const entry of entries) {
         if (event.id <= entry.lastEventId) continue;
-        const pruned = prune(
+        const pruned = pruneSettled(
           entry.registration,
           entry.state,
           applyOne(entry, entry.state, event, true),
@@ -278,7 +278,7 @@ export const replayFromZero = <R extends Registrations>(
     for (const [name, registration] of Object.entries(registrations)) {
       const current = states[name];
       if (current !== undefined)
-        states[name] = prune(
+        states[name] = pruneSettled(
           registration,
           current,
           registration.projection.apply(current, event),

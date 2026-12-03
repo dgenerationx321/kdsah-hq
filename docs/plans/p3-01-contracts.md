@@ -3,8 +3,8 @@
 Spec: full-project.md §2.3 (settings, agent stop), §2.6 (`project.json`, `network.yaml`), §2.1 (`stopped`),
 §1.16 (snapshot once, then deltas), §1.13; ADR 0005, 0008, 0011, 0017, 0037; OQ-28, OQ-30.
 Phase plan: docs/plans/phase-3.md §4.
-Status: In progress
-Stopped at / next step: part A merged (PR #64); part B (UI reads) built, in review.
+Status: Done (part A PR #64, part B PR #65)
+Stopped at / next step: done; follow-ups listed below.
 
 Two PRs, because each half is large and independent:
 

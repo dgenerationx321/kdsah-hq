@@ -1,0 +1,165 @@
+import { describe, expect, it } from "vitest";
+import type { ProjectSnapshot } from "@kdsah-hq/shared";
+import { ApiError, type Api } from "./api.js";
+import type { ProjectSocketHandlers, SocketInput } from "./socket.js";
+import { createHq } from "./store.js";
+
+/** The store's connection logic (ADR 0048) with a fake API and a fake socket opener. */
+
+const empty = {} as Record<string, never>;
+const snapshotAt = (lastEventId: number): ProjectSnapshot =>
+  ({
+    project: { id: "shop-7f3a2c", name: "Shop" },
+    lastEventId,
+    tasks: empty,
+    agents: empty,
+    pullRequests: empty,
+    actions: empty,
+    messages: empty,
+    accessRequests: empty,
+    grants: empty,
+    sessions: null,
+    allowlists: empty,
+    networkConfigError: null,
+    milestones: empty,
+    milestoneReviews: empty,
+    spec: null,
+    teamProposals: empty,
+    approvedTeam: null,
+    draftMilestones: empty,
+    draftTasks: empty,
+    planChanges: empty,
+    priorities: empty,
+    gateRuns: empty,
+    costs: empty,
+    signins: empty,
+    watchdog: empty,
+    settings: null,
+  }) as unknown as ProjectSnapshot;
+
+/** An event no UI projection changes: only the ids matter here. */
+const event = (id: number) => ({
+  id,
+  at: "2026-12-04T10:00:00.000Z",
+  actor: "hq",
+  type: "project.paused",
+  reason: "user",
+});
+
+const world = () => {
+  const sockets: { input: SocketInput; closed: boolean }[] = [];
+  let snapshotCalls = 0;
+  let nextSnapshot = 5;
+  let release: (() => void) | undefined;
+  let hold = false;
+  let limitsStatus = 200;
+  const api = {
+    projects: () => Promise.resolve([]),
+    limits: () =>
+      limitsStatus === 200
+        ? Promise.resolve({ machine: { runningAgents: 0, maxAgents: 2 }, accounts: [] })
+        : Promise.reject(new ApiError(401, "UNAUTHORIZED", "no")),
+    snapshot: async () => {
+      snapshotCalls += 1;
+      if (hold) await new Promise<void>((done) => (release = done));
+      return snapshotAt(nextSnapshot);
+    },
+  } as unknown as Api;
+  const hq = createHq({
+    token: () => "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789",
+    api: () => api,
+    openSocket: (input) => {
+      const entry = { input, closed: false };
+      sockets.push(entry);
+      return {
+        resumeFrom: () => undefined,
+        subscribeTerminal: () => undefined,
+        unsubscribeTerminal: () => undefined,
+        close: () => {
+          entry.closed = true;
+        },
+      };
+    },
+  });
+  const handlers = (i: number): ProjectSocketHandlers => {
+    const h = sockets[i]?.input.handlers;
+    if (h === undefined) throw new Error(`no socket ${String(i)}`);
+    return h;
+  };
+  return {
+    hq,
+    sockets,
+    handlers,
+    snapshots: () => snapshotCalls,
+    setSnapshot: (n: number) => (nextSnapshot = n),
+    hold: (on: boolean) => (hold = on),
+    release: () => release?.(),
+    refuseToken: () => (limitsStatus = 401),
+  };
+};
+
+const tick = () => new Promise((done) => setTimeout(done, 0));
+
+describe("store", () => {
+  it("takes one snapshot on a divergence and then follows a fresh socket", async () => {
+    const w = world();
+    await w.hq.boot();
+    await w.hq.openProject("shop-7f3a2c");
+    expect(w.sockets).toHaveLength(1);
+    w.handlers(0).onEvents(5, [event(6)] as never);
+    expect(w.hq.store.getState().connections["shop-7f3a2c"]?.lastEventId).toBe(6);
+    // A gap: one resync starts; batches arriving meanwhile are ignored, not new snapshots.
+    w.hold(true);
+    w.setSnapshot(9);
+    w.handlers(0).onEvents(8, [event(9)] as never);
+    w.handlers(0).onEvents(9, [event(10)] as never);
+    w.handlers(0).onEvents(10, [event(11)] as never);
+    await tick();
+    expect(w.snapshots()).toBe(2);
+    expect(w.sockets[0]?.closed).toBe(true);
+    w.release();
+    await tick();
+    // A fresh connection replays from the new snapshot.
+    expect(w.sockets).toHaveLength(2);
+    expect(w.sockets[1]?.input.lastEventId()).toBe(9);
+    w.handlers(1).onEvents(9, [event(10), event(11)] as never);
+    expect(w.hq.store.getState().connections["shop-7f3a2c"]?.lastEventId).toBe(11);
+  });
+
+  it("never leaves a socket behind when a project is closed while it opens (StrictMode)", async () => {
+    const w = world();
+    await w.hq.boot();
+    w.hold(true);
+    const first = w.hq.openProject("shop-7f3a2c");
+    w.hq.closeProject("shop-7f3a2c");
+    w.hold(false);
+    const second = w.hq.openProject("shop-7f3a2c");
+    w.release();
+    await Promise.all([first, second]);
+    // Only the second open got a socket.
+    expect(w.sockets).toHaveLength(1);
+    w.hq.closeProject("shop-7f3a2c");
+    expect(w.sockets[0]?.closed).toBe(true);
+    expect(w.hq.store.getState().connections).toEqual({});
+  });
+
+  it("checks the token when the socket is refused, and gives up the session on a 401", async () => {
+    const w = world();
+    await w.hq.boot();
+    await w.hq.openProject("shop-7f3a2c");
+    w.refuseToken();
+    w.handlers(0).onRefused?.();
+    await tick();
+    expect(w.hq.store.getState().auth).toBe("missing");
+    expect(w.sockets[0]?.closed).toBe(true);
+  });
+
+  it("boots once, however many times it is asked", async () => {
+    const w = world();
+    const a = w.hq.boot();
+    const b = w.hq.boot();
+    expect(a).toBe(b);
+    await a;
+    expect(w.hq.store.getState().auth).toBe("ready");
+  });
+});

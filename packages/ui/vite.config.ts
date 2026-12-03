@@ -67,6 +67,8 @@ const budget = (): Plugin => ({
 
 export default defineConfig({
   plugins: [tokens(), react(), tailwindcss(), budget()],
+  // The workspace's pure packages (shared, core's projections) are bundled from their TypeScript source.
+  resolve: { conditions: ["@kdsah-hq/source", "module", "browser", "development|production"] },
   build: {
     outDir: "dist",
     emptyOutDir: true,

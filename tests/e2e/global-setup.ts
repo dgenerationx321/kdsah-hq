@@ -18,6 +18,13 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   try {
     const daemon = await h.daemon(h.home(), { uiDist });
     process.env.HQ_E2E_URL = `http://localhost:${String(daemon.port)}`;
+    process.env.HQ_E2E_TOKEN = daemon.browserToken;
+    // One registered project, so the data layer has something to load and follow.
+    const registered = await h.api(daemon, "/api/projects", {
+      body: { path: await h.repo("e2e-shop") },
+    });
+    const { project } = (await registered.json()) as { project: { id: string } };
+    process.env.HQ_E2E_PROJECT = project.id;
   } catch (error) {
     await h.cleanup();
     throw error;

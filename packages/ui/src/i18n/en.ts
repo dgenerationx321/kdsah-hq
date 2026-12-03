@@ -4,8 +4,21 @@ export const en = {
   "app.tagline": "Your AI team's headquarters",
   "app.loading": "Opening HQ…",
   "app.screensSoon": "The screens arrive step by step; this build shows the design system.",
+  "app.unreachable": "HQ is not answering. Start it with npx kdsah-hq, then reload this page.",
   "app.noToken":
     "This tab has no access key. Run npx kdsah-hq in your project folder to open HQ with one.",
+
+  "shell.projects": "Projects",
+  "shell.noProjects": "No projects yet. Run npx kdsah-hq in a project folder to add one.",
+  "shell.parallel": "Agents at once: up to {n}",
+  "shell.agents": "Agents: {n}",
+  "conn.loading": "Loading",
+  "conn.connecting": "Connecting",
+  "conn.open": "Live",
+  "conn.reconnecting": "Reconnecting",
+  "conn.closed": "Closed",
+  "conn.unauthorized": "No access",
+  "conn.error": "Could not load",
 
   "prefs.theme": "Theme",
   "prefs.theme.system": "System",

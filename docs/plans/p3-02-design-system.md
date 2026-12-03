@@ -3,8 +3,8 @@
 Spec: full-project.md §1.15 (direction, palette, type, juice), §1.16 (first load < 1.5 s, office split
 out), §1.20 (Vite, React, Tailwind, shadcn/ui restyled), §3.4 (UI items); docs/plans/phase-3.md §2 (the
 design system) and §3; ADR 0024 (public route mode, token in the fragment); OQ-27 (fonts).
-Status: In progress
-Stopped at / next step: part A merged (PR #66); part B (Playwright, CI job `ui e2e`) built, in review.
+Status: Done (part A PR #66, part B PR #67)
+Stopped at / next step: done.
 
 Two PRs:
 
