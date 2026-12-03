@@ -73,6 +73,9 @@ const ADR_0025_EVENT_TYPES = [
   // ADR 0040
   "milestone.ready",
   "milestone.review.submitted",
+  // ADR 0041
+  "gate.reset",
+  "gate.cancelled",
 ];
 
 const meta = { at: "2026-11-30T12:00:00.000Z", actor: "hq" as const };

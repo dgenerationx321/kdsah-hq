@@ -2,7 +2,10 @@ import type { GateRunsState, Projection, StoredEvent } from "@kdsah-hq/shared";
 
 export type { GateRunRow, GateRunsState } from "@kdsah-hq/shared";
 
-/** Every gate run by its id (ADR 0030): started, then passed or failed once. */
+/**
+ * Every gate run by its id (ADR 0030): started, then passed or failed once; `gate.reset` marks a PR's
+ * failed runs of one gate as no longer counting (ADR 0041).
+ */
 export const gateRunsProjection: Projection<GateRunsState> = {
   name: "gateRuns",
   snapshotEvery: 500,
@@ -44,6 +47,22 @@ export const gateRunsProjection: Projection<GateRunsState> = {
           },
         };
       }
+      case "gate.cancelled":
+        return Object.fromEntries(
+          Object.entries(state).map(([id, run]) =>
+            run.prNumber === e.prNumber && run.status === "running"
+              ? [id, { ...run, status: "cancelled" as const, updatedAt: e.at }]
+              : [id, run],
+          ),
+        );
+      case "gate.reset":
+        return Object.fromEntries(
+          Object.entries(state).map(([id, run]) =>
+            run.prNumber === e.prNumber && run.gate === e.gate && run.status === "failed"
+              ? [id, { ...run, reset: true as const, updatedAt: e.at }]
+              : [id, run],
+          ),
+        );
       default:
         return state;
     }

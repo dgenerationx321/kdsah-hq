@@ -6,9 +6,11 @@ import {
   ResolveActionBodySchema,
   type ActionRow,
   type Clock,
+  type EscalationPayload,
   type ResolveDecision,
 } from "@kdsah-hq/shared";
 import { checkAccessDecision, parseAccessApproval, resolveAccess } from "../../actions/access.js";
+import { parseEscalationDecision, resolveEscalation } from "../../actions/escalation.js";
 import { answerQuestion } from "../../actions/question.js";
 import {
   parseMilestoneDecision,
@@ -47,7 +49,8 @@ type Prepared =
   | { kind: "access"; decision: "approve" | "deny"; approval?: AccessApproval }
   | { kind: "team"; decision: TeamDecision }
   | { kind: "spec"; decision: SpecDecision }
-  | { kind: "milestone"; decision: MilestoneDecision };
+  | { kind: "milestone"; decision: MilestoneDecision }
+  | { kind: "escalation"; decision: EscalationPayload };
 
 /** The decision checked against the item's kind, before any passkey confirmation is spent. */
 const prepare = (
@@ -82,6 +85,11 @@ const prepare = (
       if (decision === "deny") return { kind: "access", decision };
       return { kind: "access", decision, approval: parseAccessApproval(payload) };
     }
+    case "escalation":
+      return {
+        kind: "escalation",
+        decision: parseEscalationDecision(runtime, action, decision, payload),
+      };
     case "milestone":
       return {
         kind: "milestone",
@@ -105,6 +113,8 @@ const prepare = (
  * - merge (§1.9): approve merges the checked head through the provider; deny sends the task back to
  *   its author (ADR 0003). Runs in the project's work queue.
  * - question (`ask_user`, §1.8): answer with `{ text }`; the agent gets it as a message and is woken.
+ * - escalation (ADR 0041, OQ-22): answer with `{ choice: send_back, note }`, `{ choice: merge_anyway }` or
+ *   `{ choice: abandon, note? }`; the author and the lead are told and woken.
  * - milestone (approval 4, ADR 0040): approve completes it and restarts the lead with a summary; send
  *   back (`deny`, `{ comment }`) tells the lead.
  * - spec (approval 1, ADR 0039): approve with `{ answers }` or send back (`deny`, `{ comment }`); the lead
@@ -171,6 +181,12 @@ export const registerActionRoutes = (
         case "access": {
           const { agentId } = resolveAccess(runtime, action, run.decision, run.approval, clock);
           supervisor?.wake(project.id, agentId);
+          return reply.send(runtime.engine.state("actions")[action.id]);
+        }
+        case "escalation": {
+          const authors = resolveEscalation(runtime, action, run.decision);
+          for (const agentId of authors) supervisor?.wake(project.id, agentId);
+          wakeLead(runtime, (agentId) => supervisor?.wake(project.id, agentId));
           return reply.send(runtime.engine.state("actions")[action.id]);
         }
         case "milestone": {

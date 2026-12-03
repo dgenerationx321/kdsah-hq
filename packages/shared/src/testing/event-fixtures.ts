@@ -121,6 +121,8 @@ export const EVENT_FIXTURES: Readonly<Record<HqEventType, Record<string, unknown
     taskId: "M1-T01",
     reason: "Covered by M1-T02",
   },
+  "gate.reset": { type: "gate.reset", prNumber: 1, gate: "qa" },
+  "gate.cancelled": { type: "gate.cancelled", prNumber: 1 },
   "milestone.ready": { type: "milestone.ready", milestoneId: "M1" },
   "milestone.review.submitted": {
     type: "milestone.review.submitted",

@@ -911,6 +911,17 @@ export const createAgentSupervisor = (deps: {
         fix: "It changed after this item was created; a new merge item appears once it is ready again.",
       });
     }
+    // Never merge a head HQ's checks did not run on (ADR 0029 §4), whatever path led here.
+    const checked = project.engine.state("pullRequests")[String(action.prNumber)];
+    if (checked !== undefined && checked.checkedSha !== checked.headSha) {
+      throw new HqError(
+        "CONFLICT",
+        `PR #${String(action.prNumber)}'s newest push has not been checked`,
+        {
+          fix: "Wait for HQ's checks on it; the merge item is ready again after they pass.",
+        },
+      );
+    }
     const resolve = (resolution: "approved" | "denied"): void => {
       if (project.engine.state("actions")[actionId]?.status === "open") {
         project.store.append(

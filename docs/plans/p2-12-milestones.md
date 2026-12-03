@@ -4,8 +4,8 @@ Spec: full-project.md §1.8, §1.9, §1.12; ADR 0036, 0039, 0040; OQ-19 (answere
 Goal: a finished milestone is reviewed by the user (approval 4) from the lead's review; approval completes
 it, the next milestone's tasks may start, and the lead restarts with a summary built from events.
 Branch: `feat/p2-milestones`
-Status: In progress (autonomous mode)
-Stopped at / next step: PR, independent review, CI.
+Status: Done (PR #58 merged 2026-12-03)
+Stopped at / next step: done.
 
 ## Steps
 

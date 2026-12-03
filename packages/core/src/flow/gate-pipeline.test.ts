@@ -381,7 +381,47 @@ describe("evaluateReport (ADR 0030 §4–6)", () => {
     expect(types(1)).toEqual(["gate.failed", "task.status", "message:meera"]);
     expect(types(2)).toEqual(["gate.failed", "task.status", "message:meera", "message:lead"]);
     expect(types(3)).toEqual(["gate.failed", "task.status", "message:meera", "action.created"]);
-    const open = { a1: { kind: "escalation", ref: "M1-T01:qa" } } as unknown as ActionsState;
+    const open = {
+      a1: { kind: "escalation", ref: "M1-T01:qa", status: "open" },
+    } as unknown as ActionsState;
     expect(types(4, open)).toEqual(["gate.failed", "task.status", "message:meera"]);
+  });
+
+  it("starts the rounds again after a send-back: reset runs no longer count (ADR 0041)", () => {
+    const fail = { prNumber: 7, verdict: "fail" as const, findings: [high] };
+    const reset = Array.from({ length: 4 }, (_, i) =>
+      run(`old${String(i)}`, {
+        status: "failed",
+        headSha: "c".repeat(40),
+        reset: true,
+        updatedAt: "2026-12-03T12:00:00.000Z",
+      }),
+    );
+    const decided = {
+      a1: {
+        kind: "escalation",
+        ref: "M1-T01:qa",
+        status: "resolved",
+        resolvedAt: "2026-12-03T11:00:00.000Z",
+      },
+    } as unknown as ActionsState;
+    const types = (fresh: number) => {
+      const newFails = Array.from({ length: fresh }, (_, i) =>
+        run(`new${String(i)}`, { status: "failed", headSha: "d".repeat(40) }),
+      );
+      const out = evaluateReport({
+        ...base,
+        runs: runs(run("r1", {}), ...reset, ...newFails),
+        actions: decided,
+        report: fail,
+      });
+      if (!("events" in out)) throw new Error(out.refused);
+      return out.events.map((e) => (e.type === "message.sent" ? `message:${e.toId}` : e.type));
+    };
+    // Counting starts again from the reset (limit 2): the lead at the 3rd failure, the user at the 4th.
+    expect(types(0)).toEqual(["gate.failed", "task.status", "message:meera"]);
+    expect(types(1)).toEqual(["gate.failed", "task.status", "message:meera"]);
+    expect(types(2)).toEqual(["gate.failed", "task.status", "message:meera", "message:lead"]);
+    expect(types(3)).toEqual(["gate.failed", "task.status", "message:meera", "action.created"]);
   });
 });

@@ -312,7 +312,8 @@ export const evaluateReport = (input: {
   // Failures of this gate for this task's PR, this one included.
   const failures =
     Object.values(input.runs).filter(
-      (r) => r.prNumber === pr.number && r.gate === gate && r.status === "failed",
+      (r) =>
+        r.prNumber === pr.number && r.gate === gate && r.status === "failed" && r.reset !== true,
     ).length + 1;
   if (failures === rules.maxRounds + 1) {
     events.push({
@@ -329,8 +330,10 @@ export const evaluateReport = (input: {
     });
   }
   const ref = `${task.id}:${gate}`;
+  // One open item per task and gate. Every decision that keeps the task alive (send back, merge anyway)
+  // resets the gate's rounds, so a later item opens only after a new run of failures (ADR 0041).
   const escalated = Object.values(input.actions).some(
-    (a) => a.kind === "escalation" && a.ref === ref,
+    (a) => a.kind === "escalation" && a.ref === ref && a.status === "open",
   );
   if (failures >= rules.maxRounds + 2 && !escalated) {
     events.push({
