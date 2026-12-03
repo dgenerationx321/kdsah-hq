@@ -89,7 +89,10 @@ describe("projection engine at append time", () => {
     store.append(ev("task.created"), { actor: "hq" });
     expect(storage.getSnapshot("tasks")).toBeUndefined();
     store.append(ev("project.paused"), { actor: "user" });
-    expect(storage.getSnapshot("tasks")).toMatchObject({ lastEventId: 2, version: 1 });
+    expect(storage.getSnapshot("tasks")).toMatchObject({
+      lastEventId: 2,
+      version: HQ_PROJECTIONS.tasks.version,
+    });
     expect(JSON.parse(storage.getSnapshot("tasks")?.state ?? "{}")).toHaveProperty("M1-T01");
   });
 
@@ -122,7 +125,7 @@ describe("rebuild", () => {
     const sink = spySink();
     const bumped = {
       ...withSnapshotEvery(1),
-      tasks: { ...withSnapshotEvery(1).tasks, version: 2 },
+      tasks: { ...withSnapshotEvery(1).tasks, version: HQ_PROJECTIONS.tasks.version + 1 },
     };
     const engine = createProjectionEngine({ storage, registrations: bumped, sink, logger });
     engine.rebuild();

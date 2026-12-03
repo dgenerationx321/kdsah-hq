@@ -58,6 +58,7 @@ export const scheduleProject = (
     agents: project.engine.state("agents"),
     milestones: project.engine.state("milestones"),
     priorities: project.engine.state("priorities"),
+    held: new Set(Object.keys(project.engine.state("planChanges"))),
     limits: {
       machineFree: deps.machineMax - runningEverywhere,
       projectMaxParallel: registry.config(projectId)?.limits.maxParallel ?? 3,

@@ -114,7 +114,7 @@ describe("planner tools (ADR 0025)", () => {
       resultText(
         await w.call(w.lead, "update_task", { taskId: "M1-T01", reason: "Change it", size: "M" }),
       ),
-    ).toMatch(/Task M1-T01 is already approved \(assigned\), so the draft cannot change it/u);
+    ).toMatch(/Task M1-T01 is assigned; only tasks that have not started can change/u);
     // Rules across fields are refused as plain sentences too.
     expect(
       resultText(await w.call(w.lead, "update_task", { taskId: "M1-T01", reason: "Nothing" })),
@@ -123,6 +123,35 @@ describe("planner tools (ADR 0025)", () => {
       resultText(await w.call(w.lead, "create_milestone", { milestoneId: "M3", title: "Extra" })),
     ).toMatch(/create_milestone input is not valid: goal is required; acceptance is required/u);
     expect(w.runtime.engine.state("draftTasks")).toEqual(before);
+  });
+
+  it("drafts a change to an approved todo task for the plan-change approval (ADR 0036)", async () => {
+    const w = await plannerWorld();
+    w.runtime.store.append(
+      {
+        type: "task.created",
+        ...task({ milestoneId: "M1", files: ["src/other.ts"] }),
+        taskId: "M1-T02",
+        milestoneId: "M1",
+        needs: [],
+        shared: [],
+      } as never,
+      { actor: "hq" },
+    );
+    const reply = resultJson<Reply>(
+      await w.call(w.lead, "update_task", {
+        taskId: "M1-T02",
+        reason: "Bigger than planned",
+        size: "M",
+      }),
+    );
+    expect(reply).toMatchObject({ taskId: "M1-T02", recorded: "revised" });
+    const plan = resultJson<{ draft: { changes: unknown[] } }>(await w.call(w.lead, "read_plan"));
+    expect(plan.draft.changes).toEqual([
+      { taskId: "M1-T02", changes: { size: "M" }, reason: "Bigger than planned" },
+    ]);
+    // Unchanged until the user approves the plan change.
+    expect(w.runtime.engine.state("tasks")["M1-T02"]?.size).toBe("S");
   });
 
   it("removes an empty draft milestone only", async () => {

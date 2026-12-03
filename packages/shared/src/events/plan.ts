@@ -57,6 +57,41 @@ export const PlanTaskDrafted = defineEvent("plan.task.drafted", {
   sizeReason: SizeReasonSchema.optional(),
 });
 
+/** The fields a task change may set (drafts and approved `todo` tasks alike); at least one. */
+export const TaskChangesSchema = z
+  .strictObject({
+    title: TaskTitleSchema.optional(),
+    body: TaskBodySchema.optional(),
+    role: WorkerRoleSchema.optional(),
+    files: TaskFilesSchema.optional(),
+    needs: z.array(TaskIdSchema).optional(),
+    size: SizeSchema.optional(),
+    acceptance: AcceptanceSchema.optional(),
+    shared: SharedFilesSchema.optional(),
+    implements: ImplementsSchema.optional(),
+    sizeReason: SizeReasonSchema.optional(),
+  })
+  .refine((changes) => Object.values(changes).some((v) => v !== undefined), {
+    error: "must change at least one field",
+  });
+export type TaskChanges = z.infer<typeof TaskChangesSchema>;
+
+/**
+ * A change to an approved task that has not started, waiting for the plan-change approval (ADR 0025 §5,
+ * ADR 0036). Drafting again merges the fields; approval records `task.revised`.
+ */
+export const PlanChangeDrafted = defineEvent("plan.change.drafted", {
+  taskId: TaskIdSchema,
+  changes: TaskChangesSchema,
+  reason: ChangeReasonSchema,
+});
+
+/** Cancelling an approved task that has not started, waiting for the plan-change approval (ADR 0036). */
+export const PlanCancelDrafted = defineEvent("plan.cancel.drafted", {
+  taskId: TaskIdSchema,
+  reason: ChangeReasonSchema,
+});
+
 /** A change to a drafted task: only the fields given change; a task moves milestones by remove + create. */
 export const PlanTaskRevised = defineEvent("plan.task.revised", {
   taskId: TaskIdSchema,
@@ -103,4 +138,6 @@ export const planEvents = [
   PlanTaskRevised,
   PlanTaskRemoved,
   TasksPrioritized,
+  PlanChangeDrafted,
+  PlanCancelDrafted,
 ] as const;

@@ -19,6 +19,7 @@ const NAMES = [
   "draftTasks",
   "taskNumbers",
   "teamProposals",
+  "planChanges",
 ] as const;
 
 /** Replays events through the real projections, as the daemon's engine does. */
@@ -203,7 +204,7 @@ describe("reviseTask", () => {
     });
   });
 
-  it("refuses an approved task and an unknown one", () => {
+  it("drafts a change to an approved todo task; refuses an unknown one", () => {
     const state = replay([
       {
         type: "plan.created",
@@ -212,11 +213,20 @@ describe("reviseTask", () => {
       { type: "task.created", ...task(), taskId: "M1-T01" },
     ]);
     const input = updateTask.parse({ taskId: "M1-T01", reason: "Change it", size: "M" });
-    expect(reviseTask(state, input)).toMatchObject({
-      refused: "Task M1-T01 is already approved (todo), so the draft cannot change it",
+    // An approved todo task: the change waits for the plan-change approval (ADR 0036).
+    expect(reviseTask(state, input)).toEqual({
+      taskId: "M1-T01",
+      events: [
+        {
+          type: "plan.change.drafted",
+          taskId: "M1-T01",
+          changes: { size: "M" },
+          reason: "Change it",
+        },
+      ],
     });
     expect(reviseTask(state, { ...input, taskId: "M1-T09" as never })).toMatchObject({
-      refused: "Task M1-T09 is not in the draft plan",
+      refused: "Task M1-T09 is not in the plan",
     });
   });
 });

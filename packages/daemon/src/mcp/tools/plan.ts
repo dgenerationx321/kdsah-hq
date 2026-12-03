@@ -77,6 +77,7 @@ export const registerPlanTools = (server: McpServer, ctx: ToolContext, guarded: 
     draftTasks: engine.state("draftTasks"),
     taskNumbers: engine.state("taskNumbers"),
     teamProposals: engine.state("teamProposals"),
+    planChanges: engine.state("planChanges"),
   });
 
   /** What still blocks the draft plan, as plain sentences (ADR 0026). */
@@ -115,6 +116,14 @@ export const registerPlanTools = (server: McpServer, ctx: ToolContext, guarded: 
         .filter((t) => inScope(t.milestoneId))
         .sort(byTaskId)
         .map((t) => ({ milestoneId: t.milestoneId, ...draftSummary(t) })),
+      // Changes to approved tasks waiting for the plan-change approval (ADR 0036).
+      changes: Object.values(engine.state("planChanges"))
+        .filter((c) => inScope(engine.state("tasks")[c.taskId]?.milestoneId ?? ""))
+        .map((c) => ({
+          taskId: c.taskId,
+          ...(c.cancel === true ? { cancel: true } : { changes: c.changes }),
+          reason: c.reason,
+        })),
       ...openProblems(),
     };
   };

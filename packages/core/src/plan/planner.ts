@@ -11,6 +11,7 @@ import type {
   TaskNumbersState,
   TasksState,
   TeamProposalsState,
+  PlanChangesState,
   UpdateTaskInput,
 } from "@kdsah-hq/shared";
 
@@ -23,6 +24,8 @@ export interface PlannerState {
   taskNumbers: TaskNumbersState;
   /** An open proposal freezes the draft: the user approves exactly what they were shown (ADR 0035). */
   teamProposals: TeamProposalsState;
+  /** Changes to approved todo tasks waiting for approval (ADR 0036). */
+  planChanges: PlanChangesState;
 }
 
 /** Why the draft cannot change now, if a team proposal waits for the user. */
@@ -143,27 +146,32 @@ export const draftTask = (state: PlannerState, input: CreateTaskInput): PlannerO
 };
 
 /**
- * `update_task` (ADR 0025): revises or removes a draft task. An approved task is not part of the draft:
- * changing one goes through the plan-change approval (ADR 0025 §5), not this draft edit.
+ * `update_task` (ADR 0025, 0036): revises or removes a draft task; for an approved task that has not
+ * started, drafts the change (or the cancellation) for the plan-change approval (ADR 0025 §5).
  */
 export const reviseTask = (state: PlannerState, input: UpdateTaskInput): PlannerOutcome => {
   const wait = frozen(state);
   if (wait !== undefined) return wait;
   const { taskId, reason } = input;
-  if (state.draftTasks[taskId] === undefined) {
-    const approved = state.tasks[taskId];
-    if (approved !== undefined) {
-      return {
-        refused: `Task ${taskId} is already approved (${approved.status}), so the draft cannot change it`,
-        fix: "Approved tasks change only through a plan change the user approves.",
-      };
-    }
+  const approved = state.draftTasks[taskId] === undefined ? state.tasks[taskId] : undefined;
+  if (state.draftTasks[taskId] === undefined && approved === undefined) {
     return {
-      refused: `Task ${taskId} is not in the draft plan`,
-      fix: "Call read_plan to see the draft tasks and their ids.",
+      refused: `Task ${taskId} is not in the plan`,
+      fix: "Call read_plan to see the tasks and their ids.",
     };
   }
-  if (input.remove) return { taskId, events: [{ type: "plan.task.removed", taskId, reason }] };
+  if (approved !== undefined && approved.status !== "todo") {
+    return {
+      refused: `Task ${taskId} is ${approved.status}; only tasks that have not started can change`,
+      fix: "Started work changes only through its PR and the gates.",
+    };
+  }
+  if (input.remove) {
+    // An approved task is cancelled once the user approves the plan change (ADR 0036).
+    return approved === undefined
+      ? { taskId, events: [{ type: "plan.task.removed", taskId, reason }] }
+      : { taskId, events: [{ type: "plan.cancel.drafted", taskId, reason }] };
+  }
   const changes = {
     ...(input.title === undefined ? {} : { title: input.title }),
     ...(input.body === undefined ? {} : { body: input.body }),
@@ -176,6 +184,10 @@ export const reviseTask = (state: PlannerState, input: UpdateTaskInput): Planner
     ...(input.implements === undefined ? {} : { implements: input.implements }),
     ...(input.sizeReason === undefined ? {} : { sizeReason: input.sizeReason }),
   };
+  if (approved !== undefined) {
+    // Waits for the plan-change approval; the scheduler holds the task meanwhile (ADR 0036).
+    return { taskId, events: [{ type: "plan.change.drafted", taskId, changes, reason }] };
+  }
   return { taskId, events: [{ type: "plan.task.revised", taskId, changes, reason }] };
 };
 

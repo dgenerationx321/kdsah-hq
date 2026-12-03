@@ -115,13 +115,23 @@ const describe = (ctx: TeamContext, proposal: ProposeTeamInput, check: TeamCheck
       .map((t) => `  - ${t.id} ${t.title} (${t.role}, ${t.size})`);
     return [`- ${id} ${title}${state.milestones[id] === undefined ? "" : " (approved)"}`, ...tasks];
   });
+  const changes = Object.values(state.planChanges)
+    .sort((a, b) => a.taskId.localeCompare(b.taskId, "en", { numeric: true }))
+    .map((c) => {
+      const title = state.tasks[c.taskId]?.title ?? c.taskId;
+      const what = c.cancel === true ? "cancel" : `change ${Object.keys(c.changes).join(", ")}`;
+      return `- ${c.taskId} ${title}: ${what} (${c.reason})`;
+    });
   // The plan comes first, and is never cut: the caller refuses a proposal too long to show whole,
   // so everything approval records is on the item.
   const lines = [
     drafts.length === 0 && milestoneIds.length === 0
-      ? "Plan: no changes."
+      ? changes.length === 0
+        ? "Plan: no changes."
+        : "Plan: no new tasks."
       : `Plan to approve: ${String(milestoneIds.length)} milestones, ${String(drafts.length)} tasks.`,
     ...plan.flat(),
+    ...(changes.length === 0 ? [] : ["", "Changes to approved tasks:", ...changes]),
     "",
     `Team (at most ${String(proposal.parallelMax)} tasks at once):`,
     ...team,
@@ -204,7 +214,8 @@ export const proposeTeamOutcome = (
   const actionId = ctx.ids.next();
   const changesPlan =
     Object.keys(ctx.state.draftTasks).length > 0 ||
-    Object.keys(ctx.state.draftMilestones).length > 0;
+    Object.keys(ctx.state.draftMilestones).length > 0 ||
+    Object.keys(ctx.state.planChanges).length > 0;
   const events: HqEvent[] = [
     { type: "team.proposed", proposalId, actionId, proposal },
     {
@@ -344,6 +355,18 @@ export const approveTeamOutcome = (
       ...(t.sizeReason === undefined ? {} : { sizeReason: t.sizeReason }),
     });
   }
+  // Changes to approved tasks that have not started (ADR 0036); the projection drops any whose task
+  // left todo, so each still applies.
+  const changes = Object.values(state.planChanges).filter(
+    (c) => state.tasks[c.taskId]?.status === "todo",
+  );
+  for (const c of changes) {
+    events.push(
+      c.cancel === true
+        ? { type: "task.status", taskId: c.taskId, from: "todo", to: "cancelled", reason: c.reason }
+        : { type: "task.revised", taskId: c.taskId, changes: c.changes, reason: c.reason },
+    );
+  }
   const who = by === "autopilot" ? "Autopilot (within the user's limits)" : "The user";
   const how = edit === undefined ? "approved" : "approved with edits";
   events.push({
@@ -353,7 +376,7 @@ export const approveTeamOutcome = (
     fromId: by === "autopilot" ? "hq" : "user",
     toId: "lead",
     kind: "decision",
-    body: `${who} ${how} the team and the plan (${String(tasks.length)} tasks). HQ hires the team; the scheduler assigns the tasks. Call list_workers and read_plan to see them.`,
+    body: `${who} ${how} the team and the plan (${String(tasks.length)} tasks${changes.length === 0 ? "" : `, ${String(changes.length)} changes to approved tasks`}). HQ hires the team; the scheduler assigns the tasks. Call list_workers and read_plan to see them.`,
   });
   return { events };
 };
