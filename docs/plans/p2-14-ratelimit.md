@@ -30,3 +30,5 @@ Stopped at / next step: PR, independent review, CI.
   recovery resumes due agents.
 - Tests: account mates in other states untouched; rate-limited reviewer keeps its run; the terminal
   path with a single feed across restarts.
+- Second review: output buffers cleared on pause and resume (no stale re-pause); full escape grammar
+  removed and cursor moves read as line breaks (terminal-text.ts, tested); feed ended on a failed start.

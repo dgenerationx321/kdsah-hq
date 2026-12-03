@@ -50,6 +50,7 @@ import type { ProjectRegistry } from "../projects/registry.js";
 import type { SkillContext } from "../skills/context.js";
 import { createPriceTable } from "../cost/prices.js";
 import { allowedTranscript } from "../cost/transcripts.js";
+import { lastTerminalLines } from "./terminal-text.js";
 import { budgetStatus } from "../cost/status.js";
 import type { ProjectRuntime } from "../projects/runtime.js";
 import type { TerminalMirrors } from "../terminals/mirrors.js";
@@ -406,6 +407,7 @@ export const createAgentSupervisor = (deps: {
       deps.mirrors?.attach(projectId, agentId, runtime.sessionHost);
       watchOutput(projectId, agent);
     } catch (error: unknown) {
+      unwatchOutput(projectId, agentId);
       // No session: its sandbox (a Lite proxy) goes too, and the token minted for it must not stay
       // valid (it may already be on disk).
       await runtime
@@ -1117,15 +1119,6 @@ export const createAgentSupervisor = (deps: {
     );
   };
 
-  /** The last lines of a turn's output, without terminal colour codes. */
-  const lastLines = (text: string, lines = 12): string =>
-    text
-      // eslint-disable-next-line no-control-regex -- terminal escape sequences start with ESC
-      .replaceAll(/\u001b\[[0-9;?]*[A-Za-z]/gu, "")
-      .split(/\r?\n/u)
-      .slice(-lines)
-      .join("\n");
-
   /**
    * A hook that may report a rate limit (§1.8 Notification; Stop with the turn's output; ADR 0033): the
    * agent's adapter decides, and the agent and its account's other agents pause until the reset.
@@ -1145,7 +1138,7 @@ export const createAgentSupervisor = (deps: {
     if (info === null && hook === "Stop") {
       const output = outputSinceStop.get(key) ?? "";
       if (output !== "" && adapter.limitsInOutput === true) {
-        info = adapter.isRateLimited(lastLines(output));
+        info = adapter.isRateLimited(lastTerminalLines(output));
       }
     }
     if (hook === "Stop") outputSinceStop.delete(key); // each turn's output is checked once
@@ -1156,6 +1149,8 @@ export const createAgentSupervisor = (deps: {
       resetAt: info.resetAt,
       now: Date.now(),
     });
+    // A limit counts once: whatever the paused agents printed so far is never read again.
+    for (const p of pauses) outputSinceStop.delete(`${projectId}/${p.agentId}`);
     append(
       project,
       pauses.flatMap((p): HqEvent[] => [
@@ -1185,6 +1180,7 @@ export const createAgentSupervisor = (deps: {
     const project = registry.runtime(projectId);
     const runtime = runtimeFor(projectId);
     for (const agentId of rateLimitResumes(project.engine.state("agents"), Date.now())) {
+      outputSinceStop.delete(`${projectId}/${agentId}`); // a fresh turn after the reset
       append(project, [
         { type: "ratelimit.resumed", agentId: agentId as AgentId },
         { type: "agent.state", agentId: agentId as AgentId, status: "idle" },

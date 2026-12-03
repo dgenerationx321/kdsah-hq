@@ -16,9 +16,10 @@ what the revert records.
 
 1. **Signals.** A `Notification` or `Stop` hook payload goes through the agent's adapter `isRateLimited`.
    For a CLI that reports limits only in its terminal (Codex; `AgentAdapter.limitsInOutput`), HQ also
-   checks the last lines of each turn's output (colour codes removed) on `Stop` — never for Claude Code,
+   checks the last lines of each turn's output (escape sequences removed, cursor moves read as line breaks; the buffer is cleared whenever an
+   agent pauses or resumes) on `Stop` — never for Claude Code,
    whose terminal shows code and test output that may mention limits. One output feed per agent,
-   replaced on every start and ended with the session.
+   replaced on its next start and ended when its project stops, a start fails or HQ shuts down.
 2. **Pause** (pure `core/recovery/ratelimit.ts`). The agent — and every other agent of the project on the
    same account that is idle or working, since a limit is the account's (one waiting for the user, stuck,
    signing in or offline keeps its state) — records `ratelimit.paused` (account and reset time) and
