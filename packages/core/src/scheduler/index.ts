@@ -14,3 +14,4 @@ export {
   type HiringInput,
   type HiringPlan,
 } from "./hiring.js";
+export { orphanedTasks } from "./orphans.js";

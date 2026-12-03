@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { HQ_ERROR_CODES } from "./errors.js";
-import { AgentIdSchema, ProjectIdSchema } from "./ids.js";
+import { AgentIdSchema, ProjectIdSchema, Sha256Schema } from "./ids.js";
+import { ProjectSettingsSchema, type ProjectSettings } from "./config/project-settings.js";
 import { JsonValueSchema, type StoredEvent } from "./events/index.js";
 import type {
   AccessRequestRow,
@@ -310,3 +311,23 @@ export const ApprovalProofSchema = z.strictObject({
   }),
 });
 export type ApprovalProof = z.infer<typeof ApprovalProofSchema>;
+
+/** `PUT /api/projects/:id/settings` (ADR 0043). */
+export const PutSettingsBodySchema = z.strictObject({
+  settings: ProjectSettingsSchema,
+  /** The committed files' settings hash the user accepted (shown by `GET` as `file.hash`). */
+  acceptFileHash: Sha256Schema.optional(),
+  /** A passkey approval bound to this change; needed when it widens what HQ may do or spend. */
+  approval: ApprovalProofSchema.optional(),
+});
+export type PutSettingsBody = z.infer<typeof PutSettingsBodySchema>;
+
+/** `GET /api/projects/:id/settings`. */
+export interface SettingsView {
+  settings: ProjectSettings;
+  source: "file" | "user";
+  /** The committed files right now: their settings and hash, or why they could not be read. */
+  file: { settings: ProjectSettings; hash: string } | { error: string };
+  /** True when the committed files describe other settings than the ones the user last accepted. */
+  fileDiffers: boolean;
+}

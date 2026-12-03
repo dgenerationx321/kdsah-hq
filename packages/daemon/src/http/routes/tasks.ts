@@ -11,6 +11,7 @@ interface TaskParams {
 /**
  * `POST /api/projects/:id/tasks/:taskId/revert` (§1.12, §2.3, ADR 0033): opens a revert PR for a done
  * task's merged PR and puts the task back to `todo`. No passkey — it opens a PR and merges nothing.
+ * Also stopping one agent.
  */
 export const registerTaskRoutes = (
   app: FastifyInstance,
@@ -30,4 +31,22 @@ export const registerTaskRoutes = (
     }
     return supervisor.revertTask(id, request.params.taskId);
   });
+
+  /**
+   * `POST /api/projects/:id/agents/:agentId/stop` (§2.3, OQ-30, ADR 0044): the agent leaves the team, its
+   * assigned or in-progress tasks go back to todo with their branches kept, and the lead is told. No
+   * passkey: it only narrows what HQ does.
+   */
+  app.post<{ Params: { id: string; agentId: string } }>(
+    "/api/projects/:id/agents/:agentId/stop",
+    async (request) => {
+      const { id } = registry.get(request.params.id);
+      if (supervisor?.isWired(id) !== true) {
+        throw new HqError("CONFLICT", "This project's agents are not run by this daemon", {
+          fix: "Connect the project's git host first (npx kdsah-hq doctor).",
+        });
+      }
+      return supervisor.stopAgent(id, request.params.agentId);
+    },
+  );
 };

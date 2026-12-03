@@ -8,6 +8,7 @@ import {
 } from "../ids.js";
 import { GitProviderKindSchema } from "../states.js";
 import { SpecQuestionSchema } from "../mcp.js";
+import { ProjectSettingsSchema } from "../config/project-settings.js";
 import { defineEvent } from "./common.js";
 
 /** Project lifecycle, PRD and plan events (§1.5, §1.9; pause events from ADR 0002). */
@@ -81,6 +82,17 @@ export const MilestoneCompleted = defineEvent("milestone.completed", {
   actionId: OpaqueIdSchema.optional(),
 });
 
+/**
+ * The project's settings (OQ-28, ADR 0043): seeded from the committed files (`source: "file"`, with the
+ * hash of the files' settings), then changed by the user in the UI (`source: "user"`; `fileHash` when the
+ * user accepted the files' values).
+ */
+export const SettingsChanged = defineEvent("settings.changed", {
+  settings: ProjectSettingsSchema,
+  source: z.enum(["file", "user"]),
+  fileHash: Sha256Schema.optional(),
+});
+
 export const projectEvents = [
   ProjectCreated,
   ProjectPaused,
@@ -92,4 +104,5 @@ export const projectEvents = [
   MilestoneReady,
   MilestoneReviewSubmitted,
   MilestoneCompleted,
+  SettingsChanged,
 ] as const;

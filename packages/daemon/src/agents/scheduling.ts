@@ -1,5 +1,5 @@
 import { availableParallelism, totalmem } from "node:os";
-import { tick, WORKING, type Assignment } from "@kdsah-hq/core";
+import { orphanedTasks, tick, WORKING, type Assignment } from "@kdsah-hq/core";
 import type { AgentStatus, HqEvent } from "@kdsah-hq/shared";
 import { newOpaqueId } from "../crypto.js";
 import type { ProjectRegistry } from "../projects/registry.js";
@@ -71,6 +71,14 @@ export const scheduleProject = (
       projectMaxParallel: registry.config(projectId)?.limits.maxParallel ?? 3,
     },
   });
+  // Work back from a stopped agent (a gate or the user sent it back to its author, ADR 0044): to todo.
+  const returned: HqEvent[] = orphanedTasks(tasks, project.engine.state("agents")).map((t) => ({
+    type: "task.status",
+    taskId: t.id,
+    from: t.status,
+    to: "todo",
+    reason: "its agent was stopped",
+  }));
   const events: HqEvent[] = assignments.flatMap((a): HqEvent[] => [
     {
       type: "task.assigned",
@@ -88,5 +96,5 @@ export const scheduleProject = (
       body: `Task ${a.taskId} is yours: ${tasks[a.taskId]?.title ?? ""}. Call get_my_task to start; your branch is ${a.branch}.`,
     },
   ]);
-  return { assignments, events };
+  return { assignments, events: [...returned, ...events] };
 };

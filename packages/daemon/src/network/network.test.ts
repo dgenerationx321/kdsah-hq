@@ -1,8 +1,9 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import type { ActionRow, ProjectSnapshot } from "@kdsah-hq/shared";
+import type { ActionRow, ProjectSnapshot, SettingsView } from "@kdsah-hq/shared";
 import { createAgentWorld } from "../testing/agent-world.js";
+import { putSettings } from "../testing/approvals-kit.js";
 import { createHarness } from "../testing/harness.js";
 
 let h = createHarness();
@@ -92,18 +93,37 @@ describe("network access (§1.7)", () => {
     expect(await s.fetchDecision("https://docs.stripe.com/api")).toBe("deny");
   });
 
-  it("reads network.yaml (and fails closed to strict when it is damaged)", async () => {
+  it("reads network.yaml's own lists live; preset and project list come from the settings (ADR 0043); a damaged file fails closed", async () => {
     const s = await setup();
     const repo = s.w.daemon.registry.get(s.w.project.id).repoRoot;
+    const id = s.w.project.id;
     mkdirSync(join(repo, ".kdsah-hq"), { recursive: true });
     writeFileSync(
       join(repo, ".kdsah-hq", "network.yaml"),
       "preset: balanced\nproject: [docs.mycompany.com]\nagents:\n  meera: [api.razorpay.com]\n",
     );
-    expect(await s.fetchDecision("https://docs.mycompany.com/x")).toBe("allow");
+    // Per-agent lists follow the file; the project list was seeded at registration (no file then).
     expect(await s.fetchDecision("https://api.razorpay.com/v1")).toBe("allow");
+    expect(await s.fetchDecision("https://docs.mycompany.com/x")).toBe("deny");
+    const settings = (await (
+      await h.api(s.w.daemon, `/api/projects/${id}/settings`)
+    ).json()) as SettingsView;
+    expect(settings.fileDiffers).toBe(true);
+    expect("hash" in settings.file && settings.file.settings.network.project).toEqual([
+      "docs.mycompany.com",
+    ]);
+    // The user takes the files' values: a new website widens access, so the passkey confirms it.
+    const fileHash = "hash" in settings.file ? settings.file.hash : "";
+    const fileSettings = "hash" in settings.file ? settings.file.settings : undefined;
+    expect((await putSettings(h, s.w.daemon, id, fileSettings, undefined, fileHash)).status).toBe(
+      403,
+    );
+    expect((await putSettings(h, s.w.daemon, id, fileSettings, s.w.passkey, fileHash)).status).toBe(
+      200,
+    );
+    expect(await s.fetchDecision("https://docs.mycompany.com/x")).toBe("allow");
     const snapshot = (await (
-      await h.api(s.w.daemon, `/api/projects/${s.w.project.id}/snapshot`)
+      await h.api(s.w.daemon, `/api/projects/${id}/snapshot`)
     ).json()) as ProjectSnapshot;
     expect(snapshot.allowlists.meera?.entries).toContainEqual({
       domain: "api.razorpay.com",
@@ -113,16 +133,37 @@ describe("network access (§1.7)", () => {
     // A damaged file: back to the narrowest list, never wider.
     writeFileSync(join(repo, ".kdsah-hq", "network.yaml"), "preset: [nope\n");
     expect(await s.fetchDecision("https://docs.mycompany.com/x")).toBe("deny");
+    expect(await s.fetchDecision("https://api.razorpay.com/v1")).toBe("deny");
     const damaged = (await (
-      await h.api(s.w.daemon, `/api/projects/${s.w.project.id}/snapshot`)
+      await h.api(s.w.daemon, `/api/projects/${id}/snapshot`)
     ).json()) as ProjectSnapshot;
     expect(damaged.networkConfigError).toMatch(/network\.yaml/u);
     // A same-size edit is still picked up (the cache is by content, not by modification time).
-    writeFileSync(join(repo, ".kdsah-hq", "network.yaml"), "project: [docs.mycompany.com]\n");
-    expect(await s.fetchDecision("https://docs.mycompany.com/x")).toBe("allow");
-    writeFileSync(join(repo, ".kdsah-hq", "network.yaml"), "project: [docs.mycompany.org]\n");
-    expect(await s.fetchDecision("https://docs.mycompany.com/x")).toBe("deny");
+    writeFileSync(
+      join(repo, ".kdsah-hq", "network.yaml"),
+      "agents:\n  meera: [api.razorpay.com]\n",
+    );
+    expect(await s.fetchDecision("https://api.razorpay.com/v1")).toBe("allow");
+    writeFileSync(
+      join(repo, ".kdsah-hq", "network.yaml"),
+      "agents:\n  meera: [api.razorpay.org]\n",
+    );
+    expect(await s.fetchDecision("https://api.razorpay.com/v1")).toBe("deny");
+    // Editing the file's preset changes nothing by itself; the user opens it in Settings.
     writeFileSync(join(repo, ".kdsah-hq", "network.yaml"), "preset: open\n");
+    expect(await s.fetchDecision("https://anything.example.org/")).toBe("deny");
+    const current = s.w.daemon.registry.settings(id);
+    expect(
+      (
+        await putSettings(
+          h,
+          s.w.daemon,
+          id,
+          { ...current, network: { preset: "open", project: [] } },
+          s.w.passkey,
+        )
+      ).status,
+    ).toBe(200);
     expect(await s.fetchDecision("https://anything.example.org/")).toBe("allow");
     // Even open never reaches cloud metadata.
     expect(await s.fetchDecision("http://169.254.169.254/latest/meta-data/")).toBe("deny");

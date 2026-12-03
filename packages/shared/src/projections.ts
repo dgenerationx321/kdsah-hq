@@ -5,6 +5,7 @@ import type { AgentId, MilestoneId, TaskId } from "./ids.js";
 import type { WorkerRole } from "./plan-fields.js";
 import type { HqEventOf } from "./events/index.js";
 import type { ProposeTeamInput } from "./mcp.js";
+import type { ProjectSettings } from "./config/project-settings.js";
 import type {
   AgentCli,
   AgentStateReason,
@@ -349,6 +350,16 @@ export interface SpecRow {
   questions: { id: string; question: string; suggestedDefault: string }[];
 }
 export type SpecState = Readonly<Record<string, SpecRow>>;
+
+/** The project's settings (ADR 0043), under `current`. */
+export interface SettingsRow {
+  settings: ProjectSettings;
+  source: "file" | "user";
+  /** The committed files' settings hash last seeded or accepted; undefined: never accepted. */
+  fileHash?: string;
+  changedAt: string;
+}
+export type SettingsState = Readonly<Record<string, SettingsRow>>;
 
 /** A milestone's review (ADR 0040): asked for when its tasks are done, then approved or sent back. */
 export interface MilestoneReviewRow {

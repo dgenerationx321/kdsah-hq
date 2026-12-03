@@ -85,6 +85,20 @@ export const createNetworkService = (deps: {
     return entry;
   };
 
+  /**
+   * The file with the user's settings over it (ADR 0043): the preset and the project list come from the
+   * project's settings in the event log; per-role and per-agent lists stay in the file.
+   */
+  const effective = (projectId: string): NetworkYaml => {
+    const loaded = load(projectId);
+    // A damaged file still fails closed to the strict preset (ADR 0017), whatever the settings say.
+    if (loaded.error !== undefined) return loaded.value;
+    const settings = registry.settings(projectId);
+    return settings === undefined
+      ? loaded.value
+      : { ...loaded.value, preset: settings.network.preset, project: settings.network.project };
+  };
+
   const allowlistFor = (projectId: string, agentId: string): Allowlist => {
     const runtime = registry.runtime(projectId);
     const agent = runtime.engine.state("agents")[agentId];
@@ -93,14 +107,14 @@ export const createNetworkService = (deps: {
       agentId: agent.id,
       role: agent.role,
       base: baseAllowlist(agent.cli, registry.get(projectId).remoteUrl),
-      network: load(projectId).value,
+      network: effective(projectId),
       grants: runtime.engine.state("grants"),
       now: clock.now().toISOString(),
     });
   };
 
   return {
-    networkYaml: (projectId) => load(projectId).value,
+    networkYaml: effective,
     configError: (projectId) => load(projectId).error,
     allowlistFor,
 

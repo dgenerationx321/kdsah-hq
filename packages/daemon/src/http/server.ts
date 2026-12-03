@@ -17,6 +17,7 @@ import { registerErrorHandling } from "./errors.js";
 import { registerAccountRoutes } from "./routes/accounts.js";
 import { registerEmergencyRoutes } from "./routes/emergency.js";
 import { registerTaskRoutes } from "./routes/tasks.js";
+import { registerSettingsRoutes } from "./routes/settings.js";
 import { registerGitCredentialRoute } from "./routes/git-credential.js";
 import { registerActionRoutes } from "./routes/actions.js";
 import { registerInputRoutes } from "./routes/input.js";
@@ -119,6 +120,11 @@ export const buildServer = async (deps: ServerDeps): Promise<FastifyInstance> =>
   });
   registerEmergencyRoutes(app, deps.registry, deps.supervisor);
   registerTaskRoutes(app, deps.registry, deps.supervisor);
+  registerSettingsRoutes(app, {
+    registry: deps.registry,
+    approvals: deps.approvals,
+    supervisor: deps.supervisor,
+  });
   registerInputRoutes(app, deps.registry, deps.home, deps.supervisor);
   registerAccountRoutes(app, deps.accounts, deps.registry);
   registerGitCredentialRoute(app, deps.registry, deps.accounts);

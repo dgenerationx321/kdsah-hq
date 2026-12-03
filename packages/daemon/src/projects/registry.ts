@@ -10,6 +10,7 @@ import {
   type Clock,
   type Logger,
   type ProjectJson,
+  type ProjectSettings,
   type ProjectSummary,
   type RegisterProjectBody,
 } from "@kdsah-hq/shared";
@@ -18,6 +19,7 @@ import type { GlobalDb } from "../storage/global/open-global-db.js";
 import { projects } from "../storage/global/schema.js";
 import { detectProvider, mintProjectId, remoteKey, stripCredentials } from "./identity.js";
 import { openProjectRuntime, type ProjectRuntime } from "./runtime.js";
+import { ensureSettings } from "./settings.js";
 
 type ProjectRow = typeof projects.$inferSelect;
 
@@ -31,9 +33,13 @@ export interface ProjectRegistry {
   get(id: string): ProjectSummary;
   /**
    * The project's committed `project.json` (§2.6: checks, mode, limits), read from its folder on each
-   * call so an edit takes effect; undefined when missing or invalid (callers use the defaults).
+   * call so an edit takes effect; undefined when missing or invalid (callers use the defaults). Mode and
+   * limits come from the project's settings in the event log once it has them (OQ-28, ADR 0043), also
+   * while the file is broken: a damaged file never drops a budget.
    */
   config(id: string): ProjectJson | undefined;
+  /** The project's settings (ADR 0043), seeded from its files on first use; undefined while unreadable. */
+  settings(id: string): ProjectSettings | undefined;
   runtime(id: string): ProjectRuntime;
   register(body: RegisterProjectBody): Promise<RegisterOutcome>;
   /** Pauses the project; `reason` is recorded with `project.paused` (default: the user). */
@@ -109,9 +115,46 @@ export const createProjectRegistry = (deps: {
         ...(deps.snapshotEvery === undefined ? {} : { snapshotEvery: deps.snapshotEvery }),
       });
       runtimes.set(id, open);
+      // A project registered before ADR 0043 gets its settings from its files once, when it opens; a
+      // new one is seeded right after `project.created` (create()).
+      if (open.lastEventId() > 0) ensureSettings(open, requireRow(id).repoRoot);
     }
     return open;
   };
+
+  /** The branch of the last valid `project.json` per project, for a config built while it is broken. */
+  const lastBranch = new Map<string, string>();
+
+  /** `project.json` as committed in the user's checkout, parsed once per content. */
+  const fileConfig = (id: string): ProjectJson | undefined => {
+    // Read on every scheduler tick: parsed once per file content, and a broken file warns once
+    // (not on every tick) until it changes.
+    const path = join(requireRow(id).repoRoot, PROJECT_JSON_PATH);
+    let text: string | undefined;
+    try {
+      text = readFileSync(path, "utf8");
+    } catch {
+      text = undefined;
+    }
+    const hit = configs.get(id);
+    if (hit !== undefined && hit.text === text) return hit.value;
+    let value: ProjectJson | undefined;
+    try {
+      value = text === undefined ? undefined : parseProjectJson(text);
+    } catch (error) {
+      logger.warn(
+        { err: error, projectId: id },
+        "project.json is not valid; using defaults until it is fixed",
+      );
+      value = undefined;
+    }
+    if (value !== undefined) lastBranch.set(id, value.defaultBranch);
+    configs.set(id, { text, value });
+    return value;
+  };
+
+  const settingsOf = (id: string): ProjectSettings | undefined =>
+    ensureSettings(runtime(id), requireRow(id).repoRoot)?.settings;
 
   const create = (input: {
     root: string;
@@ -145,6 +188,7 @@ export const createProjectRegistry = (deps: {
       },
       { actor: "user" },
     );
+    ensureSettings(runtime(config.id), root);
     logger.info({ projectId: config.id, repoRoot: root }, "project registered");
     return summary(requireRow(config.id));
   };
@@ -257,30 +301,23 @@ export const createProjectRegistry = (deps: {
         .map(summary),
     get: (id) => summary(requireRow(id)),
     config: (id) => {
-      // Read on every scheduler tick: parsed once per file content, and a broken file warns once
-      // (not on every tick) until it changes.
-      const path = join(requireRow(id).repoRoot, PROJECT_JSON_PATH);
-      let text: string | undefined;
-      try {
-        text = readFileSync(path, "utf8");
-      } catch {
-        text = undefined;
-      }
-      const hit = configs.get(id);
-      if (hit !== undefined && hit.text === text) return hit.value;
-      let value: ProjectJson | undefined;
-      try {
-        value = text === undefined ? undefined : parseProjectJson(text);
-      } catch (error) {
-        deps.logger.warn(
-          { err: error, projectId: id },
-          "project.json is not valid; using defaults until it is fixed",
-        );
-        value = undefined;
-      }
-      configs.set(id, { text, value });
-      return value;
+      const file = fileConfig(id);
+      const settings = settingsOf(id);
+      if (settings === undefined) return file;
+      if (file !== undefined) return { ...file, mode: settings.mode, limits: settings.limits };
+      // The file is missing or broken: identity from the registry, the rest from the settings.
+      const project = requireRow(id);
+      return {
+        version: 1,
+        id: project.id as ProjectJson["id"],
+        name: project.name,
+        defaultBranch: lastBranch.get(id) ?? "main",
+        checks: {},
+        mode: settings.mode,
+        limits: settings.limits,
+      };
     },
+    settings: settingsOf,
     runtime,
 
     register(body) {

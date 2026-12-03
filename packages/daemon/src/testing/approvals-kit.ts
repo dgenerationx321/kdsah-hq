@@ -46,3 +46,35 @@ export const resolveAction = async (
     body: { ...body, approval: { challengeId, response: auth.assert(options) } },
   });
 };
+
+/**
+ * Changes a project's settings (ADR 0043); with `auth`, a widening change is confirmed with the passkey
+ * bound to exactly that change. Returns the PUT's response.
+ */
+export const putSettings = async (
+  h: Harness,
+  daemon: RunningDaemon,
+  projectId: string,
+  settings: unknown,
+  auth?: TestAuthenticator,
+  acceptFileHash?: string,
+): Promise<Response> => {
+  const extra = acceptFileHash === undefined ? {} : { acceptFileHash };
+  const plain = await h.api(daemon, `/api/projects/${projectId}/settings`, {
+    method: "PUT",
+    body: { settings, ...extra },
+  });
+  if (plain.status !== 403 || auth === undefined) return plain;
+  const asked = await h.api(daemon, "/api/approvals/options", {
+    body: { projectId, purpose: "settings", settings },
+  });
+  if (!asked.ok) return asked;
+  const { challengeId, options } = (await asked.json()) as {
+    challengeId: string;
+    options: PublicKeyCredentialRequestOptionsJSON;
+  };
+  return h.api(daemon, `/api/projects/${projectId}/settings`, {
+    method: "PUT",
+    body: { settings, ...extra, approval: { challengeId, response: auth.assert(options) } },
+  });
+};
