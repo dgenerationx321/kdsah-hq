@@ -20,6 +20,7 @@ import {
 } from "@kdsah-hq/shared";
 import { EVENT_FIXTURES } from "@kdsah-hq/shared/testing";
 import { mintAgentToken } from "../agents/tokens.js";
+import type { ProjectRuntime } from "../projects/runtime.js";
 import { passThroughGateRunner } from "../flow/pass-through-gates.js";
 import { addPasskey, resolveAction } from "./approvals-kit.js";
 import type { createHarness } from "./harness.js";
@@ -46,8 +47,16 @@ const freePort = (): Promise<number> =>
  */
 export const createPhase2World = async (
   h: Harness,
-  scripts: Partial<Record<string, FakeScriptInput>>,
-  options: { mode?: "copilot" | "autopilot"; maxAgents?: number } = {},
+  /** One script per role, or a function choosing it from the project's state when the agent starts. */
+  scripts: Partial<
+    Record<string, FakeScriptInput | ((runtime: ProjectRuntime) => FakeScriptInput)>
+  >,
+  options: {
+    mode?: "copilot" | "autopilot";
+    maxAgents?: number;
+    /** Hire the lead here (default); false: HQ hires it once the project has an input (P2-06). */
+    hireLead?: boolean;
+  } = {},
 ) => {
   const home = h.home();
   const port = await freePort();
@@ -76,7 +85,7 @@ export const createPhase2World = async (
               scriptFor: (agent) => {
                 const script = scripts[agent.role];
                 if (script === undefined) throw new Error(`No script for role ${agent.role}`);
-                return script;
+                return typeof script === "function" ? script(daemon.registry.runtime(id)) : script;
               },
               provider: { kind: "local", bare },
             }),
@@ -120,16 +129,18 @@ export const createPhase2World = async (
       )}\n`,
     );
   }
-  runtime.store.append(
-    parseEvent({
-      ...EVENT_FIXTURES["agent.hired"],
-      agentId: "leela",
-      name: "Leela",
-      role: "lead",
-      tokenHash: mintAgentToken().tokenHash,
-    }),
-    { actor: "hq" },
-  );
+  if (options.hireLead !== false) {
+    runtime.store.append(
+      parseEvent({
+        ...EVENT_FIXTURES["agent.hired"],
+        agentId: "leela",
+        name: "Leela",
+        role: "lead",
+        tokenHash: mintAgentToken().tokenHash,
+      }),
+      { actor: "hq" },
+    );
+  }
   h.defer(async () => {
     if (daemon.registry.get(projectId).status === "active") daemon.registry.pause(projectId);
     // Let work already queued for the project (a lead started for its milestone review, a merge) finish,
@@ -155,7 +166,17 @@ export const createPhase2World = async (
     projectId,
     runtime,
     /** Starts the lead's session (the spec flow does this once it exists, P2-06). */
-    startLead: () => daemon.supervisor?.startAgent(projectId, "leela"),
+    startLead: (prompt?: string) => {
+      const lead = Object.values(runtime.engine.state("agents")).find(
+        (a) => a.role === "lead" && a.status !== "stopped",
+      );
+      return lead === undefined
+        ? undefined
+        : daemon.supervisor?.startAgent(projectId, lead.id, prompt);
+    },
+    /** The user's documents (`POST /api/projects/:id/prd`, ADR 0039). */
+    upload: (documents: { name: string; kind: "markdown" | "paste" | "pdf"; content: string }[]) =>
+      h.api(daemon, `/api/projects/${projectId}/prd`, { body: { documents } }),
     actions,
     openAction: (kind: ActionRow["kind"]): ActionRow | undefined =>
       actions(kind).find((a) => a.status === "open"),
