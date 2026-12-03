@@ -11,11 +11,12 @@ import {
 } from "@kdsah-hq/daemon/testing";
 
 /**
- * P2-16 part 2 — the Phase 2 gate flow with fake agents (Copilot): the user uploads a task list → HQ
- * hires the lead → spec approval (1) → team + plan for M1 (2) → hiring → the task is built, checked,
+ * P2-16 part 2 — the Phase 2 gate flow with fake agents, in Copilot and Autopilot: the user uploads the
+ * sample PRD → HQ hires the lead → spec approval (1) → team + plan for M1 (2) → hiring → the task is built, checked,
  * QA-gated and merged (3) → milestone review (4) → the lead plans M2 (2) → built and merged (3) → review
- * (4). Asserts the kinds and counts of every approval. A real lead reacts to its messages; the fake lead
- * is started again by the test where that would happen.
+ * (4). Asserts the kinds, counts, order and approver of every approval. HQ itself starts the lead whenever
+ * it has a decision to act on and no session (the fake lead's session ends after each script); the fake
+ * lead picks its script from the project's state.
  */
 
 let h = createHarness();
@@ -167,8 +168,9 @@ const approveNext = async (
   kind: "spec" | "team" | "merge" | "milestone",
   what: string,
   payload?: unknown,
+  waitMs = 90_000,
 ): Promise<void> => {
-  await w.until(() => w.openAction(kind) !== undefined, what, 90_000);
+  await w.until(() => w.openAction(kind) !== undefined, what, waitMs);
   const item = w.openAction(kind);
   const res = await w.resolve(item?.id ?? "", {
     decision: "approve",
@@ -212,17 +214,33 @@ const runFlow = async (mode: "copilot" | "autopilot"): Promise<void> => {
       (await w.upload([{ name: "PRD.md", kind: "markdown", content: SAMPLE_PRD }])).status,
     ).toBe(200);
     await approveNext(w, "spec", "the spec item", { answers: { Q1: "Yes, plain text" } });
-    await w.startLead(); // a real lead reads the approval and plans
+    // HQ reaches the lead (its spec session has ended): it is started and plans (ADR 0039).
+    await w.until(
+      () =>
+        w
+          .events("message.sent")
+          .some(
+            (e) => e.toId === "lead" && e.kind === "decision" && e.body.includes("answers-1.md"),
+          ),
+      "the decision message with the answers file",
+      30_000,
+    );
     if (mode === "copilot") await approveNext(w, "team", "the team item for M1");
-    await approveNext(w, "merge", "the merge item for M1-T01");
+    // The first merge waits on the lead, the team decision, hiring, the build, checks and QA.
+    await approveNext(w, "merge", "the merge item for M1-T01", undefined, 150_000);
     await approveNext(w, "milestone", "the review of M1");
     // Approval 4 restarts the lead with the summary; it plans M2 and proposes the team again.
     if (mode === "copilot") await approveNext(w, "team", "the team item for M2");
     await approveNext(w, "merge", "the merge item for M2-T01");
     await approveNext(w, "milestone", "the review of M2");
 
-    // Exactly the four approval points: spec, team + plan, merge, milestone review.
+    // Exactly the four approval points: spec, team + plan, merge, milestone review — in the gate's order.
     const items = w.actions();
+    const order = w
+      .events("action.resolved")
+      .map((e) => items.find((a) => a.id === e.actionId)?.kind)
+      .filter((k) => k !== undefined);
+    expect(order).toEqual(["spec", "team", "merge", "milestone", "team", "merge", "milestone"]);
     const count = (kind: string) => items.filter((a) => a.kind === kind).length;
     expect([count("spec"), count("team"), count("merge"), count("milestone")]).toEqual([
       1, 2, 2, 2,

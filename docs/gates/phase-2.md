@@ -16,6 +16,12 @@ once the Inbox lands, alongside the deferred Phase 1 runs, OQ-16).
 | Autopilot outside its limits waits for the user; QA gate passes; one merge item per task                                                                                                                                                | `tests/scenario/phase2-flow.test.ts`                              |
 | Sample PRD                                                                                                                                                                                                                              | `benchmarks/ecommerce/PRD.md` (the fake team builds placeholders) |
 
+How the scenario drives it: HQ itself reaches the lead after every decision (a live idle lead is
+nudged; one whose session ended is started), so no step is done by the test; the fake lead picks its
+script from the project's state, while the test asserts HQ's decision message to it (with the answers
+file) and the order of the approvals. What fake agents cannot show — real planning quality, real code —
+is for the real run below.
+
 ## Real run (after the Phase 3 Inbox, OQ-17) — runbook
 
 1. `npx kdsah-hq sandbox lite` (or `sbx` on a machine that runs Docker Sandboxes); add a passkey.

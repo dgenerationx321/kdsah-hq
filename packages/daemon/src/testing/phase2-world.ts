@@ -170,9 +170,10 @@ export const createPhase2World = async (
       const lead = Object.values(runtime.engine.state("agents")).find(
         (a) => a.role === "lead" && a.status !== "stopped",
       );
-      return lead === undefined
-        ? undefined
-        : daemon.supervisor?.startAgent(projectId, lead.id, prompt);
+      if (lead === undefined || daemon.supervisor === undefined) {
+        throw new Error("No lead to start (or no agents run here)");
+      }
+      return daemon.supervisor.startAgent(projectId, lead.id, prompt);
     },
     /** The user's documents (`POST /api/projects/:id/prd`, ADR 0039). */
     upload: (documents: { name: string; kind: "markdown" | "paste" | "pdf"; content: string }[]) =>

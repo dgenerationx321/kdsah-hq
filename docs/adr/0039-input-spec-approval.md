@@ -47,7 +47,11 @@ path, sha256, actionId, questions }` and opens the `spec` item (its body lists t
 6. **Planning waits for approval 1:** with an input, `create_milestone`, `create_task`, `update_task` and
    `propose_team` are refused until the spec is approved. Projects without an input (tests, an existing
    team) plan as before.
-7. **State:** a `spec` projection keeps the inputs and the spec's status, version, path and questions.
+7. **Reaching the lead:** after every decision the lead must act on (spec, team, escalation), HQ nudges a
+   live idle lead, or starts a lead whose session is gone (active project, within the machine's free
+   agents) with the prompt that fits where the project stands — so a lead that exited after sending its
+   spec still plans once the spec is approved.
+8. **State:** a `spec` projection keeps the inputs and the spec's status, version, path and questions.
 
 ## Consequences
 

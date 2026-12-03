@@ -121,6 +121,12 @@ export interface AgentSupervisor {
    * them through its Stop hook instead. Never throws; a failure is logged.
    */
   wake(projectId: string, agentId: string): void;
+  /**
+   * Makes sure the project's lead acts on a decision it was sent (ADR 0039): a live idle lead gets the
+   * nudge; a lead whose session is gone is started with the prompt that fits where the project stands.
+   * Runs in the project's queue; never throws (a failure is logged).
+   */
+  reachLead(projectId: string): Promise<void>;
   /** One pass: PRs from the provider, then checks and gates for tasks that are due. */
   reconcile(projectId: string): Promise<void>;
   /**
@@ -1583,6 +1589,27 @@ export const createAgentSupervisor = (deps: {
           logger.warn({ err: error, projectId, agentId }, "could not wake agent");
         });
     },
+    reachLead: (projectId) =>
+      queued(projectId, async () => {
+        if (stopping || lookup(projectId) === undefined) return;
+        if (registry.get(projectId).status !== "active") return;
+        const project = registry.runtime(projectId);
+        const lead = Object.values(project.engine.state("agents")).find(
+          (a) => a.role === "lead" && a.status !== "stopped",
+        );
+        if (lead === undefined) return;
+        const runtime = runtimeFor(projectId);
+        if (await runtime.sessionHost.isAlive(lead.id)) {
+          // A busy lead reads its messages at its next stop.
+          if (lead.status === "idle") runtime.sessionHost.write(lead.id, WAKE_NUDGE);
+          return;
+        }
+        if (deps.canStartAgents?.() === false) return;
+        if (machineMax - machineRunning(registry, wiredProjects()) <= 0) return;
+        await startAgentNow(projectId, lead.id, leadStartPrompt(project));
+      }).catch((error: unknown) => {
+        logger.warn({ err: error, projectId }, "could not reach the lead");
+      }),
     reconcile: (projectId) => queued(projectId, () => reconcileNow(projectId)),
     recover: (projectId) => queued(projectId, () => runRecovery(projectId)),
     resolveMerge: (projectId, actionId, decision, expectedHead) =>
