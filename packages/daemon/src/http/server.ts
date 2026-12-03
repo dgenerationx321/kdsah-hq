@@ -2,6 +2,7 @@ import Fastify, { type FastifyBaseLogger, type FastifyInstance } from "fastify";
 import type { Logger as Pino } from "pino";
 import type { AccountRepository } from "../accounts/repository.js";
 import { defaultMachineMax } from "../agents/scheduling.js";
+import { limitsView } from "../projects/lobby.js";
 import type { AgentSupervisor } from "../agents/supervisor.js";
 import type { ApprovalService } from "../approvals/approval-service.js";
 import type { HqHome } from "../home.js";
@@ -10,7 +11,7 @@ import { registerMcpRoutes } from "../mcp/route.js";
 import type { ProjectRegistry } from "../projects/registry.js";
 import { registerWsHub, type TerminalStreams, type WsHubOptions } from "../ws/hub.js";
 import type { NetworkService } from "../network/network.js";
-import type { Clock } from "@kdsah-hq/shared";
+import type { Clock, LimitsView } from "@kdsah-hq/shared";
 import type { CheckEnv } from "../setup/checks.js";
 import { registerAuth, type DaemonTokens } from "./auth.js";
 import { registerErrorHandling } from "./errors.js";
@@ -69,6 +70,16 @@ export const buildServer = async (deps: ServerDeps): Promise<FastifyInstance> =>
   });
   registerErrorHandling(app);
   registerAuth(app, deps.tokens, deps.port);
+  // Agents running on this machine across the projects it runs (ADR 0045).
+  const limits = (): LimitsView =>
+    limitsView(
+      deps.registry,
+      deps.registry
+        .list()
+        .map((p) => p.id)
+        .filter((id) => deps.supervisor?.isWired(id) !== false),
+      deps.supervisor?.machineMax ?? deps.machineMax ?? defaultMachineMax(),
+    );
   registerProjectRoutes(
     app,
     deps.registry,
@@ -78,6 +89,7 @@ export const buildServer = async (deps: ServerDeps): Promise<FastifyInstance> =>
     },
     (projectId) => deps.network?.allowlistsOf(projectId) ?? {},
     (projectId) => deps.network?.configError(projectId) ?? null,
+    limits,
   );
   registerDaemonRoutes(app, deps.onShutdown);
   registerSetupRoutes(app, deps.checkEnv);
@@ -128,6 +140,6 @@ export const buildServer = async (deps: ServerDeps): Promise<FastifyInstance> =>
   registerInputRoutes(app, deps.registry, deps.home, deps.supervisor);
   registerAccountRoutes(app, deps.accounts, deps.registry);
   registerGitCredentialRoute(app, deps.registry, deps.accounts);
-  await registerWsHub(app, deps.registry, deps.ws, deps.terminals);
+  await registerWsHub(app, deps.registry, deps.ws, deps.terminals, limits);
   return app;
 };

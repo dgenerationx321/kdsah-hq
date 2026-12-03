@@ -4,9 +4,11 @@ import type { RawData, WebSocket } from "ws";
 import {
   HqError,
   WsClientMessageSchema,
+  type LimitsView,
   type StoredEvent,
   type WsServerMessage,
 } from "@kdsah-hq/shared";
+import { redactEvent } from "../agents/view.js";
 import { WS_PROTOCOL } from "../http/auth.js";
 import type { ProjectRegistry } from "../projects/registry.js";
 
@@ -32,6 +34,8 @@ export interface WsHubOptions {
   maxPendingEvents?: number;
   /** Events per message when replaying a backlog. */
   pageSize?: number;
+  /** How often machine usage is checked for the `limits` message (ms). */
+  limitsMs?: number;
 }
 
 const CLOSE_POLICY = 1008;
@@ -56,11 +60,35 @@ export const registerWsHub = async (
   registry: ProjectRegistry,
   options: WsHubOptions = {},
   terminals?: TerminalStreams,
+  /** Agents running on this machine (ADR 0045): sent on connect and whenever it changes. */
+  limits?: () => LimitsView,
 ): Promise<void> => {
   const batchMs = options.batchMs ?? 50;
   const maxBuffered = options.maxBufferedBytes ?? 4 * 1024 * 1024;
   const maxPending = options.maxPendingEvents ?? 10_000;
   const pageSize = options.pageSize ?? 500;
+
+  // One check for every socket (the machine's usage is the same for all), every limitsMs.
+  const limitSenders = new Set<(text: string, view: LimitsView) => void>();
+  let limitsTimer: NodeJS.Timeout | undefined;
+  const currentLimits = (): { text: string; view: LimitsView } | undefined => {
+    if (limits === undefined) return undefined;
+    const view = limits();
+    return { text: JSON.stringify(view), view };
+  };
+  const startLimits = (): void => {
+    if (limits === undefined || limitsTimer !== undefined) return;
+    limitsTimer = setInterval(() => {
+      if (limitSenders.size === 0) return;
+      const now = currentLimits();
+      if (now !== undefined) for (const sendTo of limitSenders) sendTo(now.text, now.view);
+    }, options.limitsMs ?? 2000);
+    limitsTimer.unref();
+  };
+  app.addHook("onClose", (_instance, done) => {
+    if (limitsTimer !== undefined) clearInterval(limitsTimer);
+    done();
+  });
 
   // A refused upgrade (401/403/404…) is answered on the raw socket, which @fastify/websocket then
   // leaves open; Node keeps counting it, so the server could never finish closing. End it here.
@@ -118,7 +146,10 @@ export const registerWsHub = async (
         const fresh = events.filter((event) => event.id > (lastSentId ?? 0));
         if (fresh.length === 0) return;
         const from = lastSentId;
-        if (send({ t: "events", from, events: fresh })) lastSentId = fresh.at(-1)?.id ?? from;
+        // Token hashes stay inside the daemon (ADR 0045), as in the snapshot.
+        if (send({ t: "events", from, events: fresh.map(redactEvent) })) {
+          lastSentId = fresh.at(-1)?.id ?? from;
+        }
       };
 
       // While a replay runs, live events wait: sending one would move the cursor past events the
@@ -193,6 +224,20 @@ export const registerWsHub = async (
           });
       };
 
+      // Machine usage: once now, then whenever the hub's check sees a change.
+      let lastLimits: string | undefined;
+      const sendLimits = (text: string, view: LimitsView): void => {
+        if (text === lastLimits) return;
+        lastLimits = text;
+        send({ t: "limits", ...view });
+      };
+      const first = currentLimits();
+      if (first !== undefined) {
+        sendLimits(first.text, first.view);
+        limitSenders.add(sendLimits);
+        startLimits();
+      }
+
       const unsubscribe = runtime.store.subscribe((event) => {
         pending.push(event);
         if (lastSentId === undefined && pending.length > maxPending) {
@@ -261,6 +306,7 @@ export const registerWsHub = async (
       });
 
       socket.on("close", () => {
+        limitSenders.delete(sendLimits);
         for (const agentId of [...followed.keys()]) unfollow(agentId);
         unsubscribe();
         if (timer !== undefined) clearTimeout(timer);

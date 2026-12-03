@@ -7,10 +7,24 @@ import type {
   AccessRequestRow,
   ActionRow,
   AgentView,
+  ApprovedTeamRow,
+  CostsState,
+  DraftMilestonesState,
+  DraftTasksState,
+  GateRunsState,
   GrantRow,
   MessageRow,
+  MilestoneReviewsState,
+  MilestonesState,
+  PlanChangesState,
+  PrioritiesState,
   PullRequestRow,
+  SettingsRow,
+  SigninsState,
+  SpecRow,
   TaskRow,
+  TeamProposalsState,
+  WatchdogState,
 } from "./projections.js";
 import type { SessionHostKind } from "./ports.js";
 
@@ -187,7 +201,8 @@ export interface MachineUsage {
 export interface AccountUsage {
   accountId: string;
   runningAgents: number;
-  maxAgents: number;
+  /** The account's own limit; absent while none is set (ADR 0045). */
+  maxAgents?: number;
 }
 
 /** Server → client. `events` are batched about every 50 ms. */
@@ -229,7 +244,59 @@ export interface ProjectSnapshot {
   allowlists: Record<string, AllowlistView>;
   /** Why `.kdsah-hq/network.yaml` was refused; agents get the strict preset until it is fixed. */
   networkConfigError: string | null;
+  // Every other projection the UI reads (ADR 0045), so the browser's engine starts complete.
+  milestones: MilestonesState;
+  milestoneReviews: MilestoneReviewsState;
+  /** The input and spec (ADR 0039); null before any input. */
+  spec: SpecRow | null;
+  teamProposals: TeamProposalsState;
+  /** The team as last approved (ADR 0037); null before the first approval. */
+  approvedTeam: ApprovedTeamRow | null;
+  draftMilestones: DraftMilestonesState;
+  draftTasks: DraftTasksState;
+  planChanges: PlanChangesState;
+  priorities: PrioritiesState;
+  gateRuns: GateRunsState;
+  costs: CostsState;
+  signins: SigninsState;
+  watchdog: WatchdogState;
+  /** The project's settings (ADR 0043); null while its project.json cannot be read. */
+  settings: SettingsRow | null;
 }
+
+/** `GET /api/projects/:id/events` (ADR 0045): older events, newest first, token hashes removed. */
+export interface EventsPage {
+  events: StoredEvent[];
+  /** Pass as `before` for the next (older) page; null when there is none. */
+  nextBefore: number | null;
+}
+
+/** A message as the history table keeps it (ADR 0008): every message, delivered or not. */
+export type MessageHistoryRow = Pick<
+  MessageRow,
+  "id" | "threadId" | "fromId" | "toId" | "kind" | "body" | "at" | "deliveredAt"
+>;
+
+/** `GET /api/projects/:id/messages` (ADR 0045): the message history, newest first. */
+export interface MessagesPage {
+  messages: MessageHistoryRow[];
+  /** Pass as `before` for the next (older) page; null when there is none. */
+  nextBefore: number | null;
+}
+
+/** Query of `GET /api/projects/:id/events`. */
+export const EventsQuerySchema = z.strictObject({
+  before: z.coerce.number().int().positive().optional(),
+  limit: z.coerce.number().int().min(1).max(500).default(200),
+});
+
+/** Query of `GET /api/projects/:id/messages`. */
+export const MessagesQuerySchema = z.strictObject({
+  agent: z.string().min(1).max(40).optional(),
+  thread: z.string().min(1).max(100).optional(),
+  before: z.coerce.number().int().positive().optional(),
+  limit: z.coerce.number().int().min(1).max(500).default(100),
+});
 
 /** One agent's effective allowlist (§1.7); `open`: the project uses the open preset. */
 export interface AllowlistView {
@@ -282,6 +349,31 @@ export const ProjectSummarySchema = z.object({
 });
 
 export type ProjectSummary = z.infer<typeof ProjectSummarySchema>;
+
+/** One project's line in the Lobby (§1.4, ADR 0045), computed from its projections. */
+export const LobbySummarySchema = z.object({
+  agentsWorking: z.number().int().nonnegative(),
+  agentsTotal: z.number().int().nonnegative(),
+  /** Open Inbox items. */
+  needsYou: z.number().int().nonnegative(),
+  /** API-billed spend today (UTC day), in US dollars. */
+  costTodayUsd: z.number().nonnegative(),
+  milestones: z.object({
+    completed: z.number().int().nonnegative(),
+    total: z.number().int().nonnegative(),
+  }),
+});
+export type LobbySummary = z.infer<typeof LobbySummarySchema>;
+
+/** `GET /api/projects` item: the project and its Lobby line (older clients ignore `lobby`). */
+export const ProjectListItemSchema = ProjectSummarySchema.extend({ lobby: LobbySummarySchema });
+export type ProjectListItem = z.infer<typeof ProjectListItemSchema>;
+
+/** `GET /api/limits` (ADR 0045) and the WebSocket `limits` message: agents running on this machine. */
+export interface LimitsView {
+  machine: MachineUsage;
+  accounts: AccountUsage[];
+}
 
 /** `POST /api/projects` success body: the project, and whether this call created it. */
 export const RegisterProjectResultSchema = z.object({

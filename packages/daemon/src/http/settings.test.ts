@@ -85,6 +85,10 @@ describe("project settings", () => {
     expect(w.daemon.registry.settings(w.project.id)?.mode).toBe("copilot");
     expect((await putSettings(h, w.daemon, w.project.id, wider, w.passkey)).status).toBe(200);
     expect(w.daemon.registry.config(w.project.id)?.mode).toBe("autopilot");
+    // The audit records which passkey confirmed it, right before the change (ADR 0045).
+    const [confirmed, changed] = [...w.runtime.store.since(0)].slice(-2);
+    expect(confirmed).toMatchObject({ type: "approval.confirmed", scope: "settings" });
+    expect(changed).toMatchObject({ type: "settings.changed", source: "user" });
   });
 
   it("binds the passkey to exactly one change from exactly the current settings", async () => {

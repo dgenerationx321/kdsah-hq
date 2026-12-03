@@ -141,7 +141,7 @@ yet; the screens also need a few reads §2.3 does not list (each gets an ADR in 
 - `GET /api/projects/:id/events?before=&limit=` — older events for the Timeline (the snapshot carries
   projections, not history; 10,000 events must scroll smoothly).
 - `GET /api/projects/:id/prs/:number/diff` — the merge item shows the diff the passkey approves (at the
-  head it is bound to).
+  head it is bound to); built with P3-05 (ADR 0045 §8).
 - The WebSocket `limits` message (§2.3), sent on change.
 - The Lobby across projects: `GET /api/projects` carries each project's summary (status, agents working,
   needs-you count, cost today, machine usage); the Lobby refreshes it every 2 s while visible (the
@@ -155,11 +155,11 @@ yet; the screens also need a few reads §2.3 does not list (each gets an ADR in 
 
 | #     | Branch                  | Title                                                                                       | Depends on |
 | ----- | ----------------------- | ------------------------------------------------------------------------------------------- | ---------- |
-| P3-01 | `feat/p3-contracts`     | Settings, agent stop, full snapshot, events / messages paging, PR diff, `limits`, audit     | —          |
+| P3-01 | `feat/p3-contracts`     | Settings, agent stop, full snapshot, events / messages paging, `limits`, audit              | —          |
 | P3-02 | `feat/p3-design-system` | `packages/ui` scaffold, tokens + contrast test, fonts, i18n, themes, served by the daemon   | —          |
 | P3-03 | `feat/p3-data-layer`    | API + WebSocket client, core projections in the browser, store, reconnect, latency probe    | 01, 02     |
 | P3-04 | `feat/p3-shell`         | Lobby, app shell, top HUD, Home, hotkeys, command palette, pause / emergency stop           | 03         |
-| P3-05 | `feat/p3-inbox`         | Inbox: every item kind with the passkey, the merge diff; Passkeys screen                    | 04         |
+| P3-05 | `feat/p3-inbox`         | Inbox: every item kind with the passkey, the merge diff (+ provider diff); Passkeys screen  | 04         |
 | P3-06 | `feat/p3-prd-plan`      | PRD screen (upload, spec, answers, reviews); Plan (Kanban + dependency graph)               | 04         |
 | P3-07 | `feat/p3-team`          | Team, agent drawer (live terminal, task, messages, cost, stop), sign-in queue, accounts     | 04         |
 | P3-08 | `feat/p3-prs-timeline`  | PRs and gates; Timeline (virtualised, replay, audit filters, revert)                        | 04         |
@@ -190,9 +190,8 @@ Hindi) as CI artifacts linked from the PR body.
 - `POST /api/projects/:id/agents/:agentId/stop` per OQ-30 (answered: the suggested default): the agent is
   removed from the team (§2.1 `stopped`), its task returns to `todo` with the branch kept (as for a lost
   agent), and the lead is told; to pause instead, the user pauses the project.
-- The full snapshot, WebSocket redaction, events and messages paging, the PR diff (from the provider at
-  the bound head, capped, binary files listed, not inlined), `passkeyId` on approvals, the Lobby summary
-  and WS `limits` (§4).
+- The full snapshot, WebSocket redaction, events and messages paging, the audit's passkey id, the Lobby
+  summary and WS `limits` (§4, ADR 0045). The PR diff is built with P3-05.
 
 ### P3-02 Design system and the UI package
 

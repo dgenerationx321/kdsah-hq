@@ -37,6 +37,13 @@ export const EVENT_FIXTURES: Readonly<Record<HqEventType, Record<string, unknown
     milestoneId: "M1",
     actionId: "act_mile01",
   },
+  "approval.confirmed": {
+    type: "approval.confirmed",
+    scope: "action",
+    actionId: "act_merge1",
+    decision: "approve",
+    passkeyId: "pk_0001",
+  },
   "settings.changed": {
     type: "settings.changed",
     settings: {

@@ -78,6 +78,8 @@ const ADR_0025_EVENT_TYPES = [
   "gate.cancelled",
   // ADR 0043
   "settings.changed",
+  // ADR 0045
+  "approval.confirmed",
 ];
 
 const meta = { at: "2026-11-30T12:00:00.000Z", actor: "hq" as const };

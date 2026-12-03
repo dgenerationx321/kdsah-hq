@@ -3,13 +3,21 @@ import { overBudget } from "@kdsah-hq/core";
 import {
   HqError,
   hqErrorFromZod,
+  EventsQuerySchema,
+  MessagesQuerySchema,
   RegisterProjectBodySchema,
+  type EventsPage,
+  type LimitsView,
+  type MessagesPage,
+  type ProjectListItem,
   type AgentView,
   type ProjectSnapshot,
   type RegisterProjectConflict,
   type RegisterProjectResult,
 } from "@kdsah-hq/shared";
-import { toAgentView } from "../../agents/view.js";
+import { redactEvent, toAgentView } from "../../agents/view.js";
+import { limitsView, lobbySummary } from "../../projects/lobby.js";
+import { eventsBefore, messagesBefore } from "../../storage/sqlite/history-queries.js";
 import { budgetStatus } from "../../cost/status.js";
 import type { ProjectRegistry } from "../../projects/registry.js";
 
@@ -25,8 +33,52 @@ export const registerProjectRoutes = (
   sessionsOf: (projectId: string) => ProjectSnapshot["sessions"] = () => null,
   allowlistsOf: (projectId: string) => ProjectSnapshot["allowlists"] = () => ({}),
   networkErrorOf: (projectId: string) => string | null = () => null,
+  /** Agents running on this machine (ADR 0045); absent: computed over every project, no limit known. */
+  limits?: () => LimitsView,
 ): void => {
-  app.get("/api/projects", (_request, reply) => reply.send(registry.list()));
+  // Each project with its Lobby line (ADR 0045); older clients read only the summary fields.
+  app.get("/api/projects", (_request, reply) => {
+    const items: ProjectListItem[] = registry
+      .list()
+      .map((project) => ({ ...project, lobby: lobbySummary(registry.runtime(project.id)) }));
+    return reply.send(items);
+  });
+
+  app.get("/api/limits", (): LimitsView =>
+    limits === undefined
+      ? limitsView(
+          registry,
+          registry.list().map((p) => p.id),
+          0,
+        )
+      : limits(),
+  );
+
+  app.get<{ Params: IdParams }>("/api/projects/:id/events", (request) => {
+    const project = registry.get(request.params.id);
+    const query = EventsQuerySchema.safeParse(request.query);
+    if (!query.success) {
+      throw hqErrorFromZod("VALIDATION_FAILED", "The events query is not valid", query.error);
+    }
+    const page = eventsBefore(registry.runtime(project.id).db, query.data.before, query.data.limit);
+    const body: EventsPage = { ...page, events: page.events.map(redactEvent) };
+    return body;
+  });
+
+  app.get<{ Params: IdParams }>("/api/projects/:id/messages", (request): MessagesPage => {
+    const project = registry.get(request.params.id);
+    const query = MessagesQuerySchema.safeParse(request.query);
+    if (!query.success) {
+      throw hqErrorFromZod("VALIDATION_FAILED", "The messages query is not valid", query.error);
+    }
+    const { agent, thread, before, limit } = query.data;
+    return messagesBefore(registry.runtime(project.id).db, {
+      limit,
+      ...(agent === undefined ? {} : { agent }),
+      ...(thread === undefined ? {} : { thread }),
+      ...(before === undefined ? {} : { before }),
+    });
+  });
 
   app.post("/api/projects", async (request, reply) => {
     const parsed = RegisterProjectBodySchema.safeParse(request.body);
@@ -77,6 +129,7 @@ export const registerProjectRoutes = (
   app.get<{ Params: IdParams }>("/api/projects/:id/snapshot", (request, reply) => {
     const project = registry.get(request.params.id);
     const runtime = registry.runtime(project.id);
+    const state = runtime.engine.state.bind(runtime.engine);
     const agents: Record<string, AgentView> = {};
     for (const [id, row] of Object.entries(runtime.engine.state("agents"))) {
       agents[id] = toAgentView(row);
@@ -94,6 +147,20 @@ export const registerProjectRoutes = (
       sessions: sessionsOf(project.id),
       allowlists: allowlistsOf(project.id),
       networkConfigError: networkErrorOf(project.id),
+      milestones: { ...state("milestones") },
+      milestoneReviews: { ...state("milestoneReviews") },
+      spec: state("spec").current ?? null,
+      teamProposals: { ...state("teamProposals") },
+      approvedTeam: state("approvedTeam").current ?? null,
+      draftMilestones: { ...state("draftMilestones") },
+      draftTasks: { ...state("draftTasks") },
+      planChanges: { ...state("planChanges") },
+      priorities: { ...state("priorities") },
+      gateRuns: { ...state("gateRuns") },
+      costs: { ...state("costs") },
+      signins: { ...state("signins") },
+      watchdog: { ...state("watchdog") },
+      settings: state("settings").current ?? null,
     };
     return reply.send(body);
   });
