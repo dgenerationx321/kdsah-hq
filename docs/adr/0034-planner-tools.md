@@ -37,7 +37,8 @@ ADR 0025 defines the draft events and the tool inputs, but leaves technical gaps
    (`update_task`'s remove-or-change, `create_milestone`'s remove rules) comes back as a plain sentence.
 7. **Milestone of a task:** `create_task` refuses a milestone that is in neither the draft nor the
    approved plan, or is completed. Plan-wide rules (needs, overlaps, sizes) are reported, not refused,
-   so the lead can draft tasks in any order.
+   so the lead can draft tasks in any order; a draft task whose approved milestone completes later is reported
+   by `validatePlan` (`completed-milestone`). The numbering counter is keyed by the id's prefix.
 
 ## Consequences
 

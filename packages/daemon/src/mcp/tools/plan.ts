@@ -46,6 +46,8 @@ const draftSummary = (t: DraftTask) => ({
   role: t.role,
   size: t.size,
   needs: t.needs,
+  body: t.body,
+  acceptance: t.acceptance,
   files: t.files,
   shared: t.shared,
   ...(t.implements.length === 0 ? {} : { implements: t.implements }),

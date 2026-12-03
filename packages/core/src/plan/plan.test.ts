@@ -99,6 +99,24 @@ describe("plan validation", () => {
     );
   });
 
+  it("flags a draft task left in a milestone that has since completed", () => {
+    const done: MilestoneRow = {
+      id: "M1" as never,
+      title: "Done",
+      position: 0,
+      acceptance: ["x"],
+      status: "completed",
+    };
+    expect(validatePlan(plan([draft("M1-T05")], { milestones: { M1: done } }, []))).toEqual([
+      {
+        code: "completed-milestone",
+        taskId: "M1-T05",
+        message:
+          "Task M1-T05 is in milestone M1, which is completed; remove it and create it in an open milestone",
+      },
+    ]);
+  });
+
   it("refuses an L task without a reason, with the §2.4 sentence", () => {
     const problems = validatePlan(plan([draft("M1-T01", { size: "L" })]));
     expect(problems).toEqual([

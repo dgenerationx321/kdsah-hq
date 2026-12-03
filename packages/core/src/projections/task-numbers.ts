@@ -1,9 +1,19 @@
-import type { MilestoneId, Projection, StoredEvent, TaskNumbersState } from "@kdsah-hq/shared";
+import {
+  MilestoneIdSchema,
+  type MilestoneId,
+  type Projection,
+  type StoredEvent,
+  type TaskNumbersState,
+} from "@kdsah-hq/shared";
 
 export type { TaskNumberRow, TaskNumbersState } from "@kdsah-hq/shared";
 
 /** The number in `M<n>-T<nn>`. */
 const numberOf = (taskId: string): number => Number(taskId.slice(taskId.indexOf("-T") + 2));
+
+/** The milestone part of `M<n>-T<nn>`: the ids handed out are keyed by it, whatever milestone the task is in. */
+const prefixOf = (taskId: string): MilestoneId =>
+  MilestoneIdSchema.parse(taskId.slice(0, taskId.indexOf("-T")));
 
 const raise = (state: TaskNumbersState, milestoneId: MilestoneId, taskId: string) => {
   const n = numberOf(taskId);
@@ -21,7 +31,8 @@ export const taskNumbersProjection: Projection<TaskNumbersState> = {
   snapshotEvery: 500,
   apply(state, e: StoredEvent) {
     if (e.type === "plan.task.drafted" || e.type === "task.created") {
-      return raise(state, e.milestoneId, e.taskId);
+      // Keyed by the id's prefix — what nextTaskId builds on — even if the event names another milestone.
+      return raise(state, prefixOf(e.taskId), e.taskId);
     }
     return state;
   },

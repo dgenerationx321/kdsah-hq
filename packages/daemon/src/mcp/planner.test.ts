@@ -70,11 +70,16 @@ describe("planner tools (ADR 0025)", () => {
     expect(fixed).toMatchObject({ taskId: "M2-T02", recorded: "revised", problems: [] });
 
     // The lead sees its draft; a worker sees only the approved plan.
-    const plan = resultJson<{ draft: { tasks: { taskId: string }[]; problems: string[] } }>(
-      await w.call(w.lead, "read_plan"),
-    );
+    const plan = resultJson<{
+      draft: { tasks: { taskId: string; body?: string }[]; problems: string[] };
+    }>(await w.call(w.lead, "read_plan"));
     expect(plan.draft.tasks.map((t) => t.taskId)).toEqual(["M2-T01", "M2-T02"]);
     expect(plan.draft.problems).toEqual([]);
+    // The lead reads back everything it may revise.
+    expect(plan.draft.tasks[0]).toMatchObject({
+      body: task().body,
+      acceptance: task().acceptance,
+    });
     const one = resultJson<{ draft: { milestones: { milestoneId: string }[] } }>(
       await w.call(w.lead, "read_plan", { milestoneId: "M2" }),
     );
@@ -137,6 +142,23 @@ describe("planner tools (ADR 0025)", () => {
 
   it("orders approved tasks that have not started; only the lead may plan", async () => {
     const w = await plannerWorld();
+    w.runtime.store.append(
+      {
+        type: "task.created",
+        ...task({ milestoneId: "M1", files: ["src/other.ts"] }),
+        taskId: "M1-T02",
+        milestoneId: "M1",
+        needs: [],
+        shared: [],
+      } as never,
+      { actor: "hq" },
+    );
+    expect(
+      resultJson<{ recorded: string }>(
+        await w.call(w.lead, "set_priority", { taskIds: ["M1-T02"] }),
+      ),
+    ).toMatchObject({ recorded: "prioritized" });
+    expect(w.runtime.engine.state("priorities")["M1-T02"]?.rank).toBe(0);
     expect(resultText(await w.call(w.lead, "set_priority", { taskIds: ["M1-T01"] }))).toMatch(
       /Task M1-T01 is assigned; only tasks that have not started \(todo\) are ordered/u,
     );
