@@ -13,6 +13,9 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   retries: 0,
+  forbidOnly: process.env.CI !== undefined,
+  // Nothing here should take long; a hung daemon fails the run instead of holding a runner.
+  globalTimeout: 10 * 60_000,
   reporter: [["list"]],
   use: {
     ...devices["Desktop Chrome"],

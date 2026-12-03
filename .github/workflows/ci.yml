@@ -65,6 +65,7 @@ jobs:
     # The web UI in a real browser against a real daemon serving the build (P3-02, ADR 0046): CSP,
     # keyboard focus, reduced motion, and screenshots in both themes and languages for every UI PR.
     name: ui e2e (${{ matrix.os }})
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:

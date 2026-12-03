@@ -83,12 +83,12 @@ test("the dialog opens, locks the page scroll and traps focus, with no CSP viola
 
 test("keyboard focus is visible on the theme control", async ({ page }) => {
   await openGallery(page, { theme: "dark", lang: "en" });
-  // Tab into the theme radio group (the checked radio takes focus).
-  let label = page.locator("label:has(input:focus-visible)");
-  for (let i = 0; i < 10 && (await label.count()) === 0; i += 1) await page.keyboard.press("Tab");
-  label = page.locator("label:has(input:focus-visible)").first();
-  await expect(label).toHaveCount(1);
-  const ring = await label.evaluate((el) => {
+  // Tab into the theme radio group: the checked radio ("Dark") takes focus.
+  const theme = page.getByRole("group", { name: "Theme" });
+  const focused = theme.locator("label:has(input:focus-visible)");
+  for (let i = 0; i < 10 && (await focused.count()) === 0; i += 1) await page.keyboard.press("Tab");
+  await expect(focused).toHaveText("Dark");
+  const ring = await focused.evaluate((el) => {
     const style = getComputedStyle(el);
     return { width: style.outlineWidth, offset: style.outlineOffset, style: style.outlineStyle };
   });
@@ -100,10 +100,12 @@ test("keyboard focus is visible on the theme control", async ({ page }) => {
 });
 
 test("reduced motion stills every transition", async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: "reduce" });
+  const sendBack = page.getByRole("button", { name: "Send back" });
+  const durations = () =>
+    sendBack.evaluate((el) => getComputedStyle(el).transitionDuration.split(",").map(parseFloat));
+  // Baseline: the button does animate when motion is allowed.
   await openGallery(page, { theme: "dark", lang: "en" });
-  const durations = await page
-    .getByRole("button", { name: "Send back" })
-    .evaluate((el) => getComputedStyle(el).transitionDuration.split(","));
-  expect(durations.map((d) => parseFloat(d))).toEqual(durations.map(() => 0));
+  expect(Math.max(...(await durations()))).toBeGreaterThan(0);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  expect(Math.max(...(await durations()))).toBe(0);
 });
