@@ -60,6 +60,25 @@ describe("projection view", () => {
     expect(once.state("messages")).toEqual({});
   });
 
+  it("follows the stream the browser gets, with the agent token hashes removed (ADR 0045)", () => {
+    const d = daemonSide();
+    d.store.appendMany(LOG, { actor: "hq" });
+    const redacted = d.stored.map((e) => {
+      if (e.type !== "agent.hired" && e.type !== "agent.state") return e;
+      const copy: Partial<typeof e> = { ...e };
+      delete copy.tokenHash;
+      return copy as StoredEvent;
+    });
+    const view = createProjectionView(UI_PROJECTIONS, { lastEventId: 0, state: {} });
+    expect(view.apply(redacted)).toHaveProperty("changed");
+    const withoutHash = (rows: object) =>
+      Object.fromEntries(
+        Object.entries(rows).map(([k, row]) => [k, { ...row, tokenHash: undefined }]),
+      );
+    expect(withoutHash(view.state("agents"))).toEqual(withoutHash(d.engine.state("agents")));
+    expect(view.state("tasks")).toEqual(d.engine.state("tasks"));
+  });
+
   it("continues from a snapshot taken half way", () => {
     const d = daemonSide();
     d.store.appendMany(LOG.slice(0, 6), { actor: "hq" });

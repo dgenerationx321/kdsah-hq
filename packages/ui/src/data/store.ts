@@ -14,7 +14,12 @@ import type {
   StoredEvent,
 } from "@kdsah-hq/shared";
 import { ApiError, createApi, type Api } from "./api.js";
-import { openProjectSocket, type ProjectSocket, type SocketStatus } from "./socket.js";
+import {
+  openProjectSocket,
+  type ProjectSocket,
+  type SocketOpener,
+  type SocketStatus,
+} from "./socket.js";
 import { forgetToken, shareToken, takeToken } from "./token.js";
 
 /** The snapshot's own fields that are not projections (where agents run, network). */
@@ -33,8 +38,11 @@ export interface ProjectConnection {
 }
 
 export interface HqState {
-  /** "missing": this tab has no valid token; the page tells the user to run `npx kdsah-hq`. */
-  auth: "checking" | "ready" | "missing";
+  /**
+   * "missing": this tab has no valid token (the page tells the user to run `npx kdsah-hq`);
+   * "unreachable": the daemon did not answer.
+   */
+  auth: "checking" | "ready" | "missing" | "unreachable";
   projects: ProjectListItem[];
   limits?: LimitsView;
   connections: Record<string, ProjectConnection>;
@@ -88,7 +96,7 @@ export const latencyStats = (): { p50: number; p95: number; n: number } => {
 
 export interface Hq {
   store: StoreApi<HqState>;
-  /** Finds the token, then loads the project list. */
+  /** Finds the token, then loads the project list (once; later calls share the first). */
   boot(): Promise<void>;
   /** Snapshot, then live deltas over the WebSocket, until `closeProject`. */
   openProject(projectId: string): Promise<void>;
@@ -97,17 +105,39 @@ export interface Hq {
   api(): Api | undefined;
 }
 
+/** One open project: its view and socket; a close or a reopen replaces the session object. */
+interface Session {
+  view?: ProjectionView<UiProjections>;
+  socket?: ProjectSocket;
+  /** A new snapshot is loading: events are ignored until a fresh socket replays from it. */
+  resyncing: boolean;
+}
+
 /**
  * The page's data (ADR 0048): one store, one projection view per open project, fed by the snapshot once
- * and the WebSocket after; a divergence (a gap or an event the projections refuse) takes a new snapshot.
+ * and the WebSocket after. A divergence (a gap or an event the projections refuse) takes one new
+ * snapshot and then a fresh socket, which replays everything after it (the daemon never resends events on
+ * a connection that already sent them).
  */
-export const createHq = (deps: { fetchToken?: () => Promise<string | undefined> } = {}): Hq => {
+export const createHq = (
+  deps: {
+    fetchToken?: () => Promise<string | undefined>;
+    /** Tests: the API and the socket opener. */
+    api?: (token: string, onUnauthorized: () => void) => Api;
+    openSocket?: SocketOpener;
+    token?: () => string | undefined;
+  } = {},
+): Hq => {
   const store = createStore<HqState>(() => ({ auth: "checking", projects: [], connections: {} }));
   let api: Api | undefined;
-  const views = new Map<string, ProjectionView<UiProjections>>();
-  const sockets = new Map<string, ProjectSocket>();
+  let token: string | undefined;
+  let booting: Promise<void> | undefined;
+  let closeShare: (() => void) | undefined;
+  const sessions = new Map<string, Session>();
+  const open = deps.openSocket ?? openProjectSocket;
 
   const setConnection = (id: string, patch: Partial<ProjectConnection>): void => {
+    if (!sessions.has(id)) return;
     store.setState((s) => ({
       connections: {
         ...s.connections,
@@ -118,9 +148,13 @@ export const createHq = (deps: { fetchToken?: () => Promise<string | undefined> 
 
   const unauthorized = (): void => {
     forgetToken();
-    for (const socket of sockets.values()) socket.close();
-    sockets.clear();
-    store.setState({ auth: "missing" });
+    // This tab stops handing the old token to other tabs.
+    closeShare?.();
+    closeShare = undefined;
+    token = undefined;
+    for (const session of sessions.values()) session.socket?.close();
+    sessions.clear();
+    store.setState({ auth: "missing", connections: {} });
   };
 
   const fail = (id: string, error: unknown): void => {
@@ -136,109 +170,154 @@ export const createHq = (deps: { fetchToken?: () => Promise<string | undefined> 
     });
   };
 
-  const loadSnapshot = async (id: string): Promise<void> => {
-    if (api === undefined) return;
+  const live = (id: string, session: Session): boolean => sessions.get(id) === session;
+
+  /** Loads a snapshot into a new view; false when the project was closed or reopened meanwhile. */
+  const loadSnapshot = async (id: string, session: Session): Promise<boolean> => {
+    if (api === undefined) return false;
     const snapshot = await api.snapshot(id);
+    if (!live(id, session)) return false;
     const view = createProjectionView(UI_PROJECTIONS, {
       lastEventId: snapshot.lastEventId,
       state: seedFromSnapshot(snapshot),
     });
-    views.set(id, view);
-    const { project, sessions, allowlists, networkConfigError } = snapshot;
+    session.view = view;
+    const { project, sessions: hosts, allowlists, networkConfigError } = snapshot;
     setConnection(id, {
       state: view.all(),
-      meta: { project, sessions, allowlists, networkConfigError },
+      meta: { project, sessions: hosts, allowlists, networkConfigError },
       lastEventId: view.lastEventId,
     });
-    sockets.get(id)?.resumeFrom(view.lastEventId);
+    return true;
   };
 
-  const onEvents = (id: string, events: ClientEvent[]): void => {
-    const view = views.get(id);
-    if (view === undefined) return;
+  /** A refused WebSocket upgrade does not say why: a cheap API call tells a revoked token apart. */
+  const checkToken = (): void => {
+    void api?.limits().catch((error: unknown) => {
+      if (error instanceof ApiError && error.status === 401) unauthorized();
+    });
+  };
+
+  const onEvents = (id: string, session: Session, events: ClientEvent[]): void => {
+    const view = session.view;
+    if (view === undefined || session.resyncing || !live(id, session)) return;
     probe(events);
     // Client events lack only the token hash, which no projection the page keeps needs.
     const result = view.apply(events as unknown as StoredEvent[]);
     if ("diverged" in result) {
-      void loadSnapshot(id).catch((error: unknown) => {
-        fail(id, error);
-      });
+      void resync(id, session);
       return;
     }
-    if (result.changed.length > 0)
-      setConnection(id, { state: view.all(), lastEventId: view.lastEventId });
-    else setConnection(id, { lastEventId: view.lastEventId });
+    setConnection(
+      id,
+      result.changed.length > 0
+        ? { state: view.all(), lastEventId: view.lastEventId }
+        : { lastEventId: view.lastEventId },
+    );
+  };
+
+  const openSocket = (id: string, session: Session): void => {
+    if (token === undefined) {
+      unauthorized();
+      return;
+    }
+    session.socket = open({
+      projectId: id,
+      token,
+      lastEventId: () => session.view?.lastEventId ?? 0,
+      handlers: {
+        onEvents: (_from, events) => {
+          onEvents(id, session, events);
+        },
+        onLimits: (limits) => {
+          store.setState({ limits });
+        },
+        onTerminal: () => undefined,
+        onStatus: (status) => {
+          if (live(id, session)) setConnection(id, { status });
+        },
+        onRefused: checkToken,
+      },
+    });
+  };
+
+  /** One new snapshot at a time, then a fresh socket that replays from it. */
+  async function resync(id: string, session: Session): Promise<void> {
+    if (session.resyncing) return;
+    session.resyncing = true;
+    session.socket?.close();
+    delete session.socket;
+    setConnection(id, { status: "loading" });
+    try {
+      if (!(await loadSnapshot(id, session))) return;
+      session.resyncing = false;
+      openSocket(id, session);
+    } catch (error) {
+      session.resyncing = false;
+      fail(id, error);
+    }
+  }
+
+  const bootNow = async (): Promise<void> => {
+    let found = deps.token?.() ?? takeToken();
+    if (found === undefined) {
+      const asked = shareToken(undefined);
+      found = await (deps.fetchToken?.() ?? asked.token);
+      if (found === undefined) {
+        asked.close();
+        store.setState({ auth: "missing" });
+        return;
+      }
+      closeShare = asked.close;
+    } else {
+      // This tab answers other HQ tabs that open without a token.
+      closeShare = shareToken(found).close;
+    }
+    token = found;
+    api = (deps.api ?? createApi)(found, unauthorized);
+    try {
+      const [projects, limits] = await Promise.all([api.projects(), api.limits()]);
+      store.setState({ auth: "ready", projects, limits });
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) unauthorized();
+      else store.setState({ auth: "unreachable" });
+    }
   };
 
   return {
     store,
     api: () => api,
-    socket: (id) => sockets.get(id),
+    socket: (id) => sessions.get(id)?.socket,
 
-    async boot() {
-      let token = takeToken();
-      if (token === undefined) {
-        const shared = shareToken(undefined);
-        token = await (deps.fetchToken?.() ?? shared.token);
-        if (token === undefined) {
-          shared.close();
-          store.setState({ auth: "missing" });
-          return;
-        }
-      } else {
-        // This tab answers other HQ tabs that open without a token.
-        shareToken(token);
-      }
-      api = createApi(token, unauthorized);
-      try {
-        const [projects, limits] = await Promise.all([api.projects(), api.limits()]);
-        store.setState({ auth: "ready", projects, limits });
-      } catch (error) {
-        if (error instanceof ApiError && error.status === 401) unauthorized();
-        else throw error;
-      }
+    boot() {
+      booting ??= bootNow();
+      return booting;
     },
 
     async openProject(id) {
-      if (api === undefined || sockets.has(id)) return;
+      if (api === undefined || sessions.has(id)) return;
+      const session: Session = { resyncing: false };
+      sessions.set(id, session);
       setConnection(id, { status: "loading" });
       try {
-        await loadSnapshot(id);
+        if (!(await loadSnapshot(id, session))) return;
       } catch (error) {
         fail(id, error);
         return;
       }
-      const token = takeToken();
-      if (token === undefined) {
-        unauthorized();
-        return;
-      }
-      sockets.set(
-        id,
-        openProjectSocket({
-          projectId: id,
-          token,
-          lastEventId: () => views.get(id)?.lastEventId ?? 0,
-          handlers: {
-            onEvents: (_from, events) => {
-              onEvents(id, events);
-            },
-            onLimits: (limits) => {
-              store.setState({ limits });
-            },
-            onTerminal: () => undefined,
-            onStatus: (status) => {
-              setConnection(id, { status });
-            },
-          },
-        }),
-      );
+      if (live(id, session)) openSocket(id, session);
     },
 
     closeProject(id) {
-      sockets.get(id)?.close();
-      sockets.delete(id);
-      views.delete(id);
+      const session = sessions.get(id);
+      sessions.delete(id);
+      session?.socket?.close();
+      store.setState((s) => {
+        const rest = { ...s.connections };
+        // eslint-disable-next-line @typescript-eslint/no-dynamic-delete -- a fresh copy, keyed by project id
+        delete rest[id];
+        return { connections: rest };
+      });
     },
   };
 };

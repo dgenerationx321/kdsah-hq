@@ -76,10 +76,17 @@ export const createProjectionView = <R extends Registrations>(
             return { diverged: { kind: "illegal", eventId: event.id, reason } };
           }
           if (after === before) continue;
-          next[name] = pruneSettled(registration, before, after).state;
+          next[name] = after;
           changed.add(name);
         }
         id = event.id;
+      }
+      // Settled rows leave once per batch, as the engine prunes once per append (ADR 0008).
+      for (const name of changed) {
+        const registration = registrations[name];
+        if (registration !== undefined) {
+          next[name] = pruneSettled(registration, states[name], next[name]).state;
+        }
       }
       lastEventId = id;
       if (changed.size > 0) {

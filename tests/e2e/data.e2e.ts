@@ -20,7 +20,7 @@ test("the token leaves the address bar, the project loads and follows live chang
   const connection = page.getByTestId("connection");
   await expect(connection).toHaveText("Live");
   const figures = page.getByTestId("project-figures");
-  await expect(figures).toContainText("Up to 3 agents at once");
+  await expect(figures).toContainText("Agents at once: up to 3");
   // A change on the daemon (a narrowing settings change needs no passkey) reaches the page by WebSocket.
   const auth = { authorization: `Bearer ${env("HQ_E2E_TOKEN")}` };
   const url = `${base}/api/projects/${env("HQ_E2E_PROJECT")}/settings`;
@@ -34,7 +34,7 @@ test("the token leaves the address bar, the project loads and follows live chang
     },
   });
   expect(res.status()).toBe(200);
-  await expect(figures).toContainText("Up to 1 agents at once");
+  await expect(figures).toContainText("Agents at once: up to 1");
   expect(await violations()).toEqual([]);
 });
 

@@ -63,9 +63,9 @@ export const Shell = () => {
           <p className="text-md text-text-muted">{t("app.tagline")}</p>
         </div>
       </HudPanel>
-      {auth === "missing" ? (
+      {auth === "missing" || auth === "unreachable" ? (
         <p role="alert" className="max-w-prose text-sm">
-          {t("app.noToken")}
+          {t(auth === "missing" ? "app.noToken" : "app.unreachable")}
         </p>
       ) : auth === "checking" ? (
         <p className="text-sm text-text-muted">{t("app.loading")}</p>
