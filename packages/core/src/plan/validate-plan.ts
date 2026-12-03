@@ -3,6 +3,7 @@ import type {
   DraftTask,
   DraftTasksState,
   MilestonesState,
+  PlanChangesState,
   TaskRow,
   TasksState,
 } from "@kdsah-hq/shared";
@@ -31,6 +32,8 @@ export interface PlanInput {
   draftTasks: DraftTasksState;
   milestones: MilestonesState;
   tasks: TasksState;
+  /** Changes to approved todo tasks waiting for approval (ADR 0036): checked as if applied. */
+  planChanges?: PlanChangesState;
 }
 
 /** Approved tasks that still run or wait to run (not finished or abandoned). */
@@ -63,12 +66,51 @@ export const validatePlan = (input: PlanInput): PlanProblem[] => {
   for (const m of Object.values(input.milestones)) positions.set(m.id, m.position);
   for (const m of Object.values(input.draftMilestones)) positions.set(m.id, m.position);
 
-  const drafts = Object.values(input.draftTasks);
-  const live = Object.values(input.tasks).filter((t) => LIVE.has(t.status));
+  // An approved todo task with a pending change is checked as the changed task, like a draft; one
+  // pending cancellation is checked as cancelled (ADR 0036).
+  const changes = input.planChanges ?? {};
+  const cancelling = (id: string): boolean => changes[id]?.cancel === true;
+  const changed: DraftTask[] = Object.values(changes).flatMap((change) => {
+    const task = input.tasks[change.taskId];
+    if (task === undefined || change.cancel === true) return [];
+    const c = change.changes;
+    const sizeReason = c.sizeReason ?? task.sizeReason;
+    const draft: DraftTask = {
+      id: task.id,
+      milestoneId: task.milestoneId,
+      title: c.title ?? task.title,
+      body: c.body ?? task.body,
+      role: c.role ?? (task.role as DraftTask["role"]),
+      files: c.files ?? task.files,
+      needs: c.needs ?? task.needs,
+      size: c.size ?? task.size,
+      acceptance: c.acceptance ?? task.acceptance,
+      shared: c.shared ?? task.shared,
+      implements: c.implements ?? task.implements ?? [],
+      ...(sizeReason === undefined ? {} : { sizeReason }),
+    };
+    return [draft];
+  });
+  const drafts = [...Object.values(input.draftTasks), ...changed];
+  const live = Object.values(input.tasks).filter(
+    (t) => LIVE.has(t.status) && changes[t.id] === undefined,
+  );
   const nodes = new Map<string, Node>();
   for (const t of live) nodes.set(t.id, t);
   for (const t of drafts) nodes.set(t.id, t);
   const known = (id: string): boolean => nodes.has(id) || input.tasks[id] !== undefined;
+
+  for (const task of live) {
+    for (const need of task.needs) {
+      if (cancelling(need)) {
+        problems.push({
+          code: "cancelled-need",
+          taskId: task.id,
+          message: `Task ${task.id} needs ${need}, which this plan change cancels; change ${task.id}'s needs too`,
+        });
+      }
+    }
+  }
 
   for (const task of drafts) {
     if (input.milestones[task.milestoneId]?.status === "completed") {
@@ -86,7 +128,7 @@ export const validatePlan = (input: PlanInput): PlanProblem[] => {
       });
     }
     for (const need of task.needs) {
-      if (input.tasks[need]?.status === "cancelled") {
+      if (input.tasks[need]?.status === "cancelled" || cancelling(need)) {
         problems.push({
           code: "cancelled-need",
           taskId: task.id,

@@ -28,6 +28,7 @@ import { signinsProjection, type SigninsState } from "./signins.js";
 import { pullRequestsProjection, type PullRequestsState } from "./pull-requests.js";
 import { taskNumbersProjection, type TaskNumbersState } from "./task-numbers.js";
 import { teamProposalsProjection, type TeamProposalsState } from "./team-proposals.js";
+import { planChangesProjection, type PlanChangesState } from "./plan-changes.js";
 import { tasksProjection, type TasksState } from "./tasks.js";
 
 export * from "./access.js";
@@ -42,6 +43,7 @@ export * from "./gate-runs.js";
 export * from "./watchdog.js";
 export * from "./task-numbers.js";
 export * from "./team-proposals.js";
+export * from "./plan-changes.js";
 export * from "./costs.js";
 export * from "./plan-draft.js";
 export * from "./signins.js";
@@ -71,8 +73,10 @@ export const HQ_PROJECTIONS: {
   usageOffsets: ProjectionRegistration<UsageOffsetsState>;
   taskNumbers: ProjectionRegistration<TaskNumbersState>;
   teamProposals: ProjectionRegistration<TeamProposalsState>;
+  planChanges: ProjectionRegistration<PlanChangesState>;
 } = {
-  tasks: { projection: tasksProjection, initial: {}, version: 1 },
+  // v2: rows carry implements and sizeReason (ADR 0036).
+  tasks: { projection: tasksProjection, initial: {}, version: 2 },
   agents: { projection: agentsProjection, initial: {}, version: 1 },
   // v2: rows carry checkedSha.
   pullRequests: { projection: pullRequestsProjection, initial: {}, version: 2 },
@@ -108,6 +112,8 @@ export const HQ_PROJECTIONS: {
   taskNumbers: { projection: taskNumbersProjection, initial: {}, version: 1 },
   // Team proposals and their approval (ADR 0035).
   teamProposals: { projection: teamProposalsProjection, initial: {}, version: 1 },
+  // Changes to approved todo tasks waiting for approval (ADR 0036).
+  planChanges: { projection: planChangesProjection, initial: {}, version: 1 },
 };
 
 export type HqProjections = typeof HQ_PROJECTIONS;

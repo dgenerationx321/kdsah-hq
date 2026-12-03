@@ -9,7 +9,7 @@ import {
   type TeamEditPayload,
   type TeamProposalRow,
 } from "@kdsah-hq/shared";
-import type { PlannerState } from "./planner.js";
+import { hasStarted, type PlannerState } from "./planner.js";
 import { validatePlan } from "./validate-plan.js";
 import { validateTeam, type TeamCheck } from "./validate-team.js";
 
@@ -72,9 +72,11 @@ const checkTeam = (ctx: TeamContext, proposal: ProposeTeamInput): TeamCheck => {
   const { state } = ctx;
   const planRoles = new Set<string>([
     ...Object.values(state.draftTasks).map((t) => t.role),
+    // Approved open tasks with their pending changes applied: a cancelled one needs no worker, a
+    // changed role needs the new one (ADR 0036).
     ...Object.values(state.tasks)
-      .filter((t) => OPEN_TASK.has(t.status))
-      .map((t) => t.role),
+      .filter((t) => OPEN_TASK.has(t.status) && state.planChanges[t.id]?.cancel !== true)
+      .map((t) => state.planChanges[t.id]?.changes.role ?? t.role),
   ]);
   const lead = Object.values(state.agents).find((a) => a.role === "lead" && a.status !== "stopped");
   return validateTeam({
@@ -115,13 +117,28 @@ const describe = (ctx: TeamContext, proposal: ProposeTeamInput, check: TeamCheck
       .map((t) => `  - ${t.id} ${t.title} (${t.role}, ${t.size})`);
     return [`- ${id} ${title}${state.milestones[id] === undefined ? "" : " (approved)"}`, ...tasks];
   });
+  const changes = Object.values(state.planChanges)
+    .sort((a, b) => a.taskId.localeCompare(b.taskId, "en", { numeric: true }))
+    .map((c) => {
+      const title = state.tasks[c.taskId]?.title ?? c.taskId;
+      if (c.cancel === true) return `- ${c.taskId} ${title}: cancel (${c.reason})`;
+      // The new values, so the user approves what will apply (each cut to 160 characters).
+      const fields = Object.entries(c.changes).map(([field, value]) => {
+        const text = Array.isArray(value) ? value.join(", ") : value;
+        return `    ${field}: ${text.length > 160 ? `${text.slice(0, 159)}…` : text}`;
+      });
+      return [`- ${c.taskId} ${title}: change (${c.reason})`, ...fields].join("\n");
+    });
   // The plan comes first, and is never cut: the caller refuses a proposal too long to show whole,
   // so everything approval records is on the item.
   const lines = [
     drafts.length === 0 && milestoneIds.length === 0
-      ? "Plan: no changes."
+      ? changes.length === 0
+        ? "Plan: no changes."
+        : "Plan: no new tasks."
       : `Plan to approve: ${String(milestoneIds.length)} milestones, ${String(drafts.length)} tasks.`,
     ...plan.flat(),
+    ...(changes.length === 0 ? [] : ["", "Changes to approved tasks:", ...changes]),
     "",
     `Team (at most ${String(proposal.parallelMax)} tasks at once):`,
     ...team,
@@ -204,7 +221,8 @@ export const proposeTeamOutcome = (
   const actionId = ctx.ids.next();
   const changesPlan =
     Object.keys(ctx.state.draftTasks).length > 0 ||
-    Object.keys(ctx.state.draftMilestones).length > 0;
+    Object.keys(ctx.state.draftMilestones).length > 0 ||
+    Object.keys(ctx.state.planChanges).length > 0;
   const events: HqEvent[] = [
     { type: "team.proposed", proposalId, actionId, proposal },
     {
@@ -344,6 +362,19 @@ export const approveTeamOutcome = (
       ...(t.sizeReason === undefined ? {} : { sizeReason: t.sizeReason }),
     });
   }
+  // Changes to approved tasks that have not started (ADR 0036); the projection drops any whose task
+  // left todo, so each still applies.
+  const changes = Object.values(state.planChanges).filter((c) => {
+    const task = state.tasks[c.taskId];
+    return task !== undefined && !hasStarted(task);
+  });
+  for (const c of changes) {
+    events.push(
+      c.cancel === true
+        ? { type: "task.status", taskId: c.taskId, from: "todo", to: "cancelled", reason: c.reason }
+        : { type: "task.revised", taskId: c.taskId, changes: c.changes, reason: c.reason },
+    );
+  }
   const who = by === "autopilot" ? "Autopilot (within the user's limits)" : "The user";
   const how = edit === undefined ? "approved" : "approved with edits";
   events.push({
@@ -353,7 +384,7 @@ export const approveTeamOutcome = (
     fromId: by === "autopilot" ? "hq" : "user",
     toId: "lead",
     kind: "decision",
-    body: `${who} ${how} the team and the plan (${String(tasks.length)} tasks). HQ hires the team; the scheduler assigns the tasks. Call list_workers and read_plan to see them.`,
+    body: `${who} ${how} the team and the plan (${String(tasks.length)} tasks${changes.length === 0 ? "" : `, ${String(changes.length)} changes to approved tasks`}). HQ hires the team; the scheduler assigns the tasks. Call list_workers and read_plan to see them.`,
   });
   return { events };
 };

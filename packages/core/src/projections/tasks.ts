@@ -51,11 +51,25 @@ export const tasksProjection: Projection<TasksState> = {
           shared: e.shared,
           size: e.size,
           acceptance: e.acceptance,
+          ...(e.implements === undefined || e.implements.length === 0
+            ? {}
+            : { implements: e.implements }),
+          ...(e.sizeReason === undefined ? {} : { sizeReason: e.sizeReason }),
           status: "todo",
           rounds: 0,
           createdAt: e.at,
           updatedAt: e.at,
         });
+      }
+      case "task.revised": {
+        const row = existing(state, e.taskId);
+        if (row.status !== "todo") {
+          throw illegal(`Task ${e.taskId} is ${row.status}; only a todo task can be revised`);
+        }
+        const changes = Object.fromEntries(
+          Object.entries(e.changes).filter(([, value]) => value !== undefined),
+        ) as Partial<TaskRow>;
+        return put(state, { ...row, ...changes, updatedAt: e.at });
       }
       case "task.assigned": {
         const row = existing(state, e.taskId);

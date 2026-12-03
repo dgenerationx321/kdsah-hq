@@ -9,7 +9,9 @@ import {
 } from "../ids.js";
 import { createTask, writeHandoff } from "../mcp.js";
 import { MessageKindSchema, TaskStatusSchema } from "../states.js";
+import { ChangeReasonSchema } from "../plan-fields.js";
 import { defineEvent } from "./common.js";
+import { TaskChangesSchema } from "./plan.js";
 
 /** Task, message, handoff and tool events (§1.5, §1.8, §1.12). */
 
@@ -40,6 +42,13 @@ export const TaskStatusChanged = defineEvent("task.status", {
   from: TaskStatusSchema,
   to: TaskStatusSchema,
   reason: z.string().min(1).max(500).optional(),
+});
+
+/** An approved `todo` task changed through the plan-change approval (ADR 0025 §5, ADR 0036). */
+export const TaskRevised = defineEvent("task.revised", {
+  taskId: TaskIdSchema,
+  changes: TaskChangesSchema,
+  reason: ChangeReasonSchema,
 });
 
 export const TaskReverted = defineEvent("task.reverted", {
@@ -94,6 +103,7 @@ export const taskEvents = [
   TaskAssigned,
   TaskStatusChanged,
   TaskReverted,
+  TaskRevised,
   MessageSent,
   MessageDelivered,
   HandoffWritten,

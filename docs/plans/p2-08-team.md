@@ -4,8 +4,8 @@ Spec: full-project.md §1.8, §1.9, §2.3, §2.4; ADR 0025, 0026, 0034, 0035.
 Goal: the lead's `propose_team` (with its draft plan) is validated and becomes the team item; the user
 approves, edits or sends it back with the passkey; Autopilot approves inside the user's limits.
 Branch: `feat/p2-team`
-Status: In progress (autonomous mode)
-Stopped at / next step: PR, independent review, CI.
+Status: Done (PR #51 merged 2026-12-03)
+Stopped at / next step: done.
 
 ## Steps
 

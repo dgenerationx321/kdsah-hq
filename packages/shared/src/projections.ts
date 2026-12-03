@@ -35,6 +35,10 @@ export interface TaskRow {
   shared: string[];
   size: Size;
   acceptance: string[];
+  /** HLD/LLD sections it implements (ADR 0025); absent for tasks made before Phase 2. */
+  implements?: string[];
+  /** Why an L task stays whole (ADR 0025). */
+  sizeReason?: string;
   status: TaskStatus;
   /** Where a `blocked` task returns to. */
   blockedFrom?: TaskStatus;
@@ -295,3 +299,28 @@ export interface TeamProposalRow {
   resolvedAt?: string;
 }
 export type TeamProposalsState = Readonly<Record<string, TeamProposalRow>>;
+
+/**
+ * A change to an approved task that has not started, waiting for the plan-change approval (ADR 0036):
+ * the merged field changes, or a cancellation. The scheduler holds the task while it waits.
+ */
+export interface PlanChangeRow {
+  taskId: TaskId;
+  changes: Partial<
+    Pick<
+      TaskRow,
+      | "title"
+      | "body"
+      | "files"
+      | "needs"
+      | "size"
+      | "acceptance"
+      | "shared"
+      | "implements"
+      | "sizeReason"
+    >
+  > & { role?: WorkerRole };
+  cancel?: true;
+  reason: string;
+}
+export type PlanChangesState = Readonly<Record<string, PlanChangeRow>>;

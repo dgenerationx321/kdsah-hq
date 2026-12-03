@@ -47,6 +47,8 @@ export interface SchedulerInput {
   milestones: MilestonesState;
   priorities: PrioritiesState;
   limits: SchedulerLimits;
+  /** Tasks held while a change to them waits for the plan-change approval (ADR 0036). */
+  held?: ReadonlySet<string>;
 }
 
 export interface Assignment {
@@ -98,7 +100,7 @@ export const tick = (input: SchedulerInput): Assignment[] => {
     input.priorities[task.id]?.rank ?? Number.MAX_SAFE_INTEGER;
 
   const ready = tasks
-    .filter((t) => t.status === "todo")
+    .filter((t) => t.status === "todo" && input.held?.has(t.id) !== true)
     .filter((t) => t.needs.every((need) => input.tasks[need]?.status === "done"))
     .sort(
       (a, b) =>

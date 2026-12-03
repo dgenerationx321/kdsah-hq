@@ -28,6 +28,7 @@ const NAMES = [
   "draftTasks",
   "taskNumbers",
   "teamProposals",
+  "planChanges",
   "agents",
 ] as const;
 

@@ -43,6 +43,7 @@ export const teamContext = (
       draftTasks: engine.state("draftTasks"),
       taskNumbers: engine.state("taskNumbers"),
       teamProposals: engine.state("teamProposals"),
+      planChanges: engine.state("planChanges"),
       agents: engine.state("agents"),
     },
     catalog: V1_ROLES,

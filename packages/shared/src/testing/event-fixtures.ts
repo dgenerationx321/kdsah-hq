@@ -110,6 +110,28 @@ export const EVENT_FIXTURES: Readonly<Record<HqEventType, Record<string, unknown
     reason: "Merged into M1-T02",
   },
   "tasks.prioritized": { type: "tasks.prioritized", taskIds: ["M1-T02", "M1-T01"] },
+  "plan.change.drafted": {
+    type: "plan.change.drafted",
+    taskId: "M1-T01",
+    changes: { size: "M" },
+    reason: "Also adds the README line",
+  },
+  "plan.cancel.drafted": {
+    type: "plan.cancel.drafted",
+    taskId: "M1-T01",
+    reason: "Covered by M1-T02",
+  },
+  "plan.change.discarded": {
+    type: "plan.change.discarded",
+    taskId: "M1-T01",
+    reason: "Not needed after all",
+  },
+  "task.revised": {
+    type: "task.revised",
+    taskId: "M1-T01",
+    changes: { size: "M" },
+    reason: "Also adds the README line",
+  },
   "task.created": {
     type: "task.created",
     taskId: "M1-T01",
