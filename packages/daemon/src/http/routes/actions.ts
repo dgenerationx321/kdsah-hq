@@ -181,8 +181,12 @@ export const registerActionRoutes = (
           if (lead !== undefined) {
             if (summary !== undefined && supervisor?.isWired(project.id) === true) {
               // §1.9: the lead restarts for the next milestone with a summary built from events.
-              await supervisor.startAgent(project.id, lead.id, summary).catch(() => {
-                supervisor.wake(project.id, lead.id);
+              // On failure the lead is offline (session_lost): hiring restarts it with the summary.
+              await supervisor.startAgent(project.id, lead.id, summary).catch((error: unknown) => {
+                request.log.warn(
+                  { err: error, projectId: project.id },
+                  "could not restart the lead",
+                );
               });
             } else {
               supervisor?.wake(project.id, lead.id);

@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { FastifyInstance } from "fastify";
-import { HqError, hqErrorFromZod, PrdUploadBodySchema } from "@kdsah-hq/shared";
+import { HqError, hqErrorFromZod, MilestoneIdSchema, PrdUploadBodySchema } from "@kdsah-hq/shared";
 import { readSpec } from "../../actions/spec.js";
 import type { AgentSupervisor } from "../../agents/supervisor.js";
 import { newOpaqueId } from "../../crypto.js";
@@ -86,9 +86,15 @@ export const registerInputRoutes = (
     "/api/projects/:id/milestones/:milestoneId/review",
     async (request, reply) => {
       const project = registry.get(request.params.id);
-      const row = registry.runtime(project.id).engine.state("milestoneReviews")[
-        request.params.milestoneId
-      ];
+      const milestoneId = MilestoneIdSchema.safeParse(request.params.milestoneId);
+      if (!milestoneId.success) {
+        throw hqErrorFromZod(
+          "VALIDATION_FAILED",
+          "The milestone id is not valid",
+          milestoneId.error,
+        );
+      }
+      const row = registry.runtime(project.id).engine.state("milestoneReviews")[milestoneId.data];
       if (row?.path === undefined) {
         throw new HqError("NOT_FOUND", `Milestone ${request.params.milestoneId} has no review yet`);
       }

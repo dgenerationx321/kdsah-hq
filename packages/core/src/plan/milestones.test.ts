@@ -26,10 +26,11 @@ const base = (tasks: TaskRow[], over: Partial<MilestoneInput> = {}): MilestoneIn
 });
 
 describe("milestonesDue", () => {
-  it("is due when every task is done or cancelled, with one done at least", () => {
+  it("is due when every task is done or cancelled — all cancelled too, so later milestones never stall", () => {
     expect(milestonesDue(base([t("M1-T01", "done"), t("M1-T02", "cancelled")]))).toEqual(["M1"]);
     expect(milestonesDue(base([t("M1-T01", "done"), t("M1-T02", "gates")]))).toEqual([]);
-    expect(milestonesDue(base([t("M1-T01", "cancelled")]))).toEqual([]);
+    expect(milestonesDue(base([t("M1-T01", "cancelled")]))).toEqual(["M1"]);
+    expect(milestonesDue(base([]))).toEqual([]);
   });
 
   it("waits for a draft task or a pending change in it, and asks once", () => {
@@ -76,6 +77,32 @@ describe("leadSummary", () => {
     expect(text).toContain("- merge: Merge PR #1 → approved");
     expect(text).toContain("- access: Access to npm");
     expect(text).toContain("- M2-T01 Task M2-T01: blocked, 2 gate rounds");
+    expect(text.split("\n")[1]).toMatch(/^Next: plan the next milestone/u);
+    expect(text.length).toBeLessThanOrEqual(6000);
+  });
+});
+
+describe("leadSummary on a large project", () => {
+  it("keeps every section, capped, and leaves finished work out of the open issues", () => {
+    const tasks = Array.from({ length: 300 }, (_, i) =>
+      t(`M1-T${String(i + 1).padStart(3, "0")}`, i % 2 === 0 ? "done" : "blocked", { rounds: 1 }),
+    );
+    const actions = Object.fromEntries(
+      Array.from({ length: 100 }, (_, i) => [
+        `a${String(i)}`,
+        {
+          id: `a${String(i)}`,
+          kind: "merge",
+          title: `Merge PR #${String(i)}`,
+          status: "resolved",
+          resolution: "approved",
+        },
+      ]),
+    ) as never;
+    const text = leadSummary({ ...base(tasks), actions });
+    expect(text).toContain("Open issues:");
+    expect(text).toContain("…and 135 more");
+    expect(text).not.toContain("M1-T001 Task M1-T001: done");
     expect(text.length).toBeLessThanOrEqual(6000);
   });
 });

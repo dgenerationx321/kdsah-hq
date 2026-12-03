@@ -1,4 +1,4 @@
-import { leadSummary, milestonesDue } from "@kdsah-hq/core";
+import { leadSummary, milestoneFinished, milestonesDue, type MilestoneInput } from "@kdsah-hq/core";
 import {
   HqError,
   hqErrorFromZod,
@@ -9,24 +9,53 @@ import {
   type MilestoneReviewRow,
   type ResolveDecision,
 } from "@kdsah-hq/shared";
+import { leadPrompt } from "../agents/hiring.js";
 import { newOpaqueId } from "../crypto.js";
 import type { ProjectRuntime } from "../projects/runtime.js";
 
 export type MilestoneDecision = { decision: "approve" } | { decision: "deny"; comment: string };
+
+const milestoneInput = (runtime: ProjectRuntime): MilestoneInput => {
+  const engine = runtime.engine;
+  return {
+    milestones: engine.state("milestones"),
+    tasks: engine.state("tasks"),
+    draftTasks: engine.state("draftTasks"),
+    planChanges: engine.state("planChanges"),
+    milestoneReviews: engine.state("milestoneReviews"),
+  };
+};
+
+/** True when every piece of work in the milestone is finished (no task reverted or added since). */
+export const finishedNow = (runtime: ProjectRuntime, milestoneId: string): boolean =>
+  milestoneFinished(milestoneInput(runtime), milestoneId);
+
+/** The summary a lead (re)starts with after a milestone review (ADR 0040). */
+export const summaryFor = (runtime: ProjectRuntime): string =>
+  leadSummary({ ...milestoneInput(runtime), actions: runtime.engine.state("actions") });
+
+/**
+ * What a lead is told when HQ (re)starts it: the spec prompts while the input has no approved spec;
+ * after a completed milestone, the summary built from events (§1.9) — so a restart that failed right
+ * after approval 4 still brings it; otherwise "carry on".
+ */
+export const leadStartPrompt = (runtime: ProjectRuntime): string => {
+  const spec = runtime.engine.state("spec").current;
+  const status = spec?.status ?? "none";
+  const hasInput = (spec?.inputs.length ?? 0) > 0;
+  const completed = Object.values(runtime.engine.state("milestones")).some(
+    (m) => m.status === "completed",
+  );
+  if ((status === "approved" || !hasInput) && completed) return summaryFor(runtime);
+  return leadPrompt(status, hasInput);
+};
 
 /**
  * Milestones whose review is due now (ADR 0040): `milestone.ready` and a message asking the lead for the
  * review. Pure over the projections; the caller records the events and wakes the lead.
  */
 export const milestoneReadyEvents = (runtime: ProjectRuntime): HqEvent[] => {
-  const engine = runtime.engine;
-  const due = milestonesDue({
-    milestones: engine.state("milestones"),
-    tasks: engine.state("tasks"),
-    draftTasks: engine.state("draftTasks"),
-    planChanges: engine.state("planChanges"),
-    milestoneReviews: engine.state("milestoneReviews"),
-  });
+  const due = milestonesDue(milestoneInput(runtime));
   return due.flatMap((id): HqEvent[] => [
     { type: "milestone.ready", milestoneId: MilestoneIdSchema.parse(id) },
     {
@@ -62,8 +91,17 @@ export const parseMilestoneDecision = (
   decision: ResolveDecision,
   payload: unknown,
 ): MilestoneDecision => {
-  waitingReview(runtime, action);
+  const review = waitingReview(runtime, action);
   if (decision === "approve") {
+    if (!finishedNow(runtime, review.milestoneId)) {
+      throw new HqError(
+        "CONFLICT",
+        `Milestone ${review.milestoneId} has unfinished work again (a task was reverted or added)`,
+        {
+          fix: "Send the review back; the lead finishes the work and sends it again.",
+        },
+      );
+    }
     if (payload !== undefined && payload !== null) {
       throw new HqError("VALIDATION_FAILED", "Approving a milestone review takes no payload", {
         fix: 'To ask for changes, send { "decision": "deny", "payload": { "comment": "…" } }.',
@@ -122,15 +160,5 @@ export const resolveMilestone = (
     ],
     { actor: "user" },
   );
-  const engine = runtime.engine;
-  return {
-    summary: leadSummary({
-      milestones: engine.state("milestones"),
-      tasks: engine.state("tasks"),
-      draftTasks: engine.state("draftTasks"),
-      planChanges: engine.state("planChanges"),
-      milestoneReviews: engine.state("milestoneReviews"),
-      actions: engine.state("actions"),
-    }),
-  };
+  return { summary: summaryFor(runtime) };
 };

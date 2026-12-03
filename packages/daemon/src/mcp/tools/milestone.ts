@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { submitMilestoneReview, type SubmitMilestoneReviewInput } from "@kdsah-hq/shared";
+import { finishedNow } from "../../actions/milestone.js";
 import { newOpaqueId } from "../../crypto.js";
 import { inputDir } from "../../projects/input.js";
 import { ok, parseInput, refused, type Guard, type ToolContext } from "./common.js";
@@ -47,6 +48,12 @@ export const registerMilestoneTools = (
       }
       if (review.status === "approved")
         return refused(`Milestone ${id} is already reviewed and completed`);
+      if (!finishedNow(runtime, id)) {
+        return refused(
+          `Milestone ${id} has unfinished work (a task was added or reverted)`,
+          "Finish it first; HQ asks you again when every task is done.",
+        );
+      }
       if (ctx.home === undefined) return refused("HQ cannot store the review here");
       const version = review.version + 1;
       const dir = inputDir(ctx.home, projectId);

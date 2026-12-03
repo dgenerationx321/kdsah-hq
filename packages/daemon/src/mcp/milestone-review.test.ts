@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { milestoneReadyEvents } from "../actions/milestone.js";
+import { leadStartPrompt, milestoneReadyEvents } from "../actions/milestone.js";
 import { createAgentWorld, fixtureEvent, resultJson, resultText } from "../testing/agent-world.js";
 import { createHarness } from "../testing/harness.js";
 
@@ -115,5 +115,55 @@ describe("milestone review (ADR 0040)", () => {
     expect(resultText(await w.call(w.tokens.meera, "submit_milestone_review", REVIEW))).toMatch(
       /Your role \(frontend-dev\) may not call submit_milestone_review/u,
     );
+  });
+
+  it("refuses a review or its approval while work is unfinished again; the summary after approval", async () => {
+    const w = await reviewWorld();
+    w.finish();
+    w.pass();
+    await w.call(w.lead, "submit_milestone_review", REVIEW);
+    const item = w.item();
+    // A new task joins M1 while the review waits: approval is refused, before the passkey is used.
+    w.runtime.store.append(
+      fixtureEvent("task.created", { taskId: "M1-T02", files: ["src/x.ts"] }),
+      {
+        actor: "hq",
+      },
+    );
+    const refusedApprove = await w.resolve(item?.id ?? "", { decision: "approve" });
+    expect(refusedApprove.status).toBe(409);
+    expect(((await refusedApprove.json()) as { message: string }).message).toMatch(
+      /Milestone M1 has unfinished work again/u,
+    );
+    await w.resolve(item?.id ?? "", {
+      decision: "deny",
+      payload: { comment: "Finish M1-T02 first" },
+    });
+    expect(resultText(await w.call(w.lead, "submit_milestone_review", REVIEW))).toMatch(
+      /Milestone M1 has unfinished work/u,
+    );
+    w.runtime.store.append(
+      fixtureEvent("task.status", { taskId: "M1-T02", from: "todo", to: "cancelled" }),
+      { actor: "hq" },
+    );
+    expect(
+      resultJson<{ version: number }>(await w.call(w.lead, "submit_milestone_review", REVIEW))
+        .version,
+    ).toBe(2);
+    expect((await w.resolve(w.item()?.id ?? "", { decision: "approve" })).status).toBe(200);
+    // A lead started from now on gets the summary built from events.
+    const prompt = leadStartPrompt(w.runtime);
+    expect(prompt).toMatch(/^Summary from HQ/u);
+    expect(prompt).toContain("- M1 Skeleton: completed; 1/2 tasks done");
+  });
+
+  it("refuses a malformed milestone id and answers 404 for a milestone without a review", async () => {
+    const w = await reviewWorld();
+    expect(
+      (await h.api(w.daemon, `/api/projects/${w.project.id}/milestones/__proto__/review`)).status,
+    ).toBe(400);
+    expect(
+      (await h.api(w.daemon, `/api/projects/${w.project.id}/milestones/M2/review`)).status,
+    ).toBe(404);
   });
 });

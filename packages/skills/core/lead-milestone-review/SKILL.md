@@ -23,7 +23,8 @@ see it, and what comes next. You prepare that review and then plan the next mile
 1. `read_plan` for the milestone; check each acceptance criterion against merged PRs and gate reports.
 2. Collect how to see it (preview, commands) from the handoffs.
 3. List open issues, deferred work and risks.
-4. Write the review (template) — HQ attaches it to the milestone action for the user.
+4. Write the review (template) and send it with `submit_milestone_review`; HQ asks the user (approval
+   4). A milestone whose tasks were all cancelled is reviewed too: say why and what replaced them.
 5. After approval: draft the next milestone's tasks (`lead-planning`); re-propose the team if the next
    milestone needs other roles (`lead-team-proposal`).
 
