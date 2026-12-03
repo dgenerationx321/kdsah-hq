@@ -23,8 +23,8 @@ export const PrefsBar = () => {
         onChange={setLang}
         // Each language is named in its own script, whatever the current language is.
         options={[
-          { value: "en", label: "English" },
-          { value: "hi", label: "हिन्दी" },
+          { value: "en", label: "English", lang: "en" },
+          { value: "hi", label: "हिन्दी", lang: "hi" },
         ]}
       />
       <Switch label={t("prefs.motion")} checked={reducedMotion} onChange={setReducedMotion} />

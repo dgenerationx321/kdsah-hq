@@ -140,6 +140,8 @@ export const motion = {
   fast: 150,
   base: 200,
   slow: 250,
-  easeIn: "cubic-bezier(0.2, 0, 0, 1)",
-  easeOut: "cubic-bezier(0.3, 0, 1, 1)",
+  /** Things arriving: fast start, gentle stop. */
+  easeEnter: "cubic-bezier(0.2, 0, 0, 1)",
+  /** Things leaving: gentle start, fast end. */
+  easeExit: "cubic-bezier(0.3, 0, 1, 1)",
 } as const;

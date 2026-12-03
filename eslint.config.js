@@ -70,8 +70,10 @@ const uiRules = {
   rules: {
     "no-restricted-syntax": [
       "error",
+      // Colours: a hex value anywhere but a link target, or a CSS colour function.
       {
-        selector: "Literal[value=/#[0-9a-fA-F]{3,8}\\b/]",
+        selector:
+          "Literal[value=/#[0-9a-fA-F]{3,8}\\b/]:not(JSXAttribute[name.name='href'] > Literal)",
         message: "Colours come from src/design/tokens.ts (use a semantic token).",
       },
       {
@@ -79,13 +81,28 @@ const uiRules = {
         message: "Colours come from src/design/tokens.ts (use a semantic token).",
       },
       {
+        selector: "Literal[value=/\\b(rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\\(/]",
+        message: "Colours come from src/design/tokens.ts (use a semantic token).",
+      },
+      {
+        selector: "TemplateElement[value.raw=/\\b(rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\\(/]",
+        message: "Colours come from src/design/tokens.ts (use a semantic token).",
+      },
+      // Visible text: element children and text props, written directly or as an expression.
+      {
         selector: "JSXText[value=/[A-Za-z\\u0900-\\u097F]/]",
         message:
           "Visible text comes from the string files (useT), so it exists in Hindi and English.",
       },
       {
         selector:
-          "JSXAttribute[name.name=/^(aria-label|title|alt|placeholder|label|description|text)$/] > Literal",
+          "JSXElement > JSXExpressionContainer > :matches(Literal[value=/[A-Za-z\\u0900-\\u097F]/], TemplateLiteral)",
+        message:
+          "Visible text comes from the string files (useT), so it exists in Hindi and English.",
+      },
+      {
+        selector:
+          "JSXAttribute[name.name=/^(aria-label|title|alt|placeholder|label|description|text)$/] > Literal, JSXAttribute[name.name=/^(aria-label|title|alt|placeholder|label|description|text)$/] > JSXExpressionContainer > :matches(Literal, TemplateLiteral)",
         message:
           "Visible text comes from the string files (useT), so it exists in Hindi and English.",
       },

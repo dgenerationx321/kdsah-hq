@@ -61,6 +61,22 @@ describe("the web UI", () => {
     }
   });
 
+  it("gives each page a fresh style nonce, in the CSP and in a meta tag for the app", async () => {
+    const daemon = await h.daemon(h.home(), { uiDist: fakeDist() });
+    const nonces: string[] = [];
+    for (let i = 0; i < 2; i += 1) {
+      const res = await get(daemon.url, "/");
+      const html = await res.text();
+      const meta = /<meta name="csp-nonce" content="([^"]+)">/u.exec(html)?.[1] ?? "";
+      expect(meta.length).toBeGreaterThanOrEqual(20);
+      expect(res.headers.get("content-security-policy")).toContain(
+        `style-src 'self' 'nonce-${meta}'`,
+      );
+      nonces.push(meta);
+    }
+    expect(nonces[0]).not.toBe(nonces[1]);
+  });
+
   it("caches hashed assets for good and refuses anything that is not one", async () => {
     const daemon = await h.daemon(h.home(), { uiDist: fakeDist() });
     const script = await get(daemon.url, "/assets/index-AbC123.js");

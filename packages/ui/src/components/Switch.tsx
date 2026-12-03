@@ -29,7 +29,7 @@ export const Switch = ({
         <span
           aria-hidden="true"
           className={[
-            "absolute top-0.5 h-3 w-3 transition-[left] duration-[var(--dur-fast)] ease-[var(--ease-in)]",
+            "absolute top-0.5 h-3 w-3 transition-[left] duration-[var(--dur-fast)] ease-[var(--ease-enter)]",
             checked ? "left-[18px] bg-on-accent" : "left-0.5 bg-text-muted",
           ].join(" ")}
         />

@@ -44,7 +44,7 @@ export const Gallery = () => {
 
       <Section title={t("gallery.buttons")}>
         <div className="flex flex-wrap items-center gap-3">
-          <Button variant="primary" hint={<Kbd keys="A" />}>
+          <Button variant="primary" shortcut="A">
             {t("action.approve")}
           </Button>
           <Button>{t("action.sendBack")}</Button>

@@ -8,17 +8,11 @@
   --space-6: 24px;
   --space-8: 32px;
   --space-12: 48px;
-  --text-xs: 12px;
-  --text-sm: 14px;
-  --text-md: 16px;
-  --text-lg: 20px;
-  --text-xl: 24px;
-  --text-xxl: 32px;
   --dur-fast: 150ms;
   --dur-base: 200ms;
   --dur-slow: 250ms;
-  --ease-in: cubic-bezier(0.2, 0, 0, 1);
-  --ease-out: cubic-bezier(0.3, 0, 1, 1);
+  --ease-enter: cubic-bezier(0.2, 0, 0, 1);
+  --ease-exit: cubic-bezier(0.3, 0, 1, 1);
   --hud-bg: var(--raised);
   --hud-edge: var(--border-input);
   --hud-shadow: var(--shadow);
@@ -121,11 +115,24 @@
   --color-needs-you: var(--needs-you);
 }
 
-@theme {
+@theme static {
+  --color-*: initial;
   --font-display: "Silkscreen", "Noto Sans Devanagari", ui-monospace, monospace;
   --font-ui: "Geist Variable", "Noto Sans Devanagari", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
   --font-devanagari: "Noto Sans Devanagari", "Geist Variable", system-ui, sans-serif;
   --radius-sm: 2px;
   --radius-md: 4px;
+  --text-xs: 12px;
+  --text-xs--line-height: 1.5;
+  --text-sm: 14px;
+  --text-sm--line-height: 1.5;
+  --text-md: 16px;
+  --text-md--line-height: 1.5;
+  --text-lg: 20px;
+  --text-lg--line-height: 1.2;
+  --text-xl: 24px;
+  --text-xl--line-height: 1.2;
+  --text-xxl: 32px;
+  --text-xxl--line-height: 1.2;
 }

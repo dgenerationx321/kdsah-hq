@@ -12,6 +12,8 @@ import { hi } from "../i18n/hi.js";
 
 export type Lang = "en" | "hi";
 export type ThemePref = "system" | "light" | "dark";
+/** "system": follow the OS; otherwise the user's own choice in this browser. */
+export type MotionPref = "system" | "reduced" | "full";
 
 const MESSAGES = { en, hi } as const;
 
@@ -31,43 +33,61 @@ const write = (key: string, value: string): void => {
   }
 };
 
-const initialLang = (): Lang => {
+const savedLang = (): Lang => {
   const saved = read("hq.lang");
   if (saved === "en" || saved === "hi") return saved;
   return navigator.language.toLowerCase().startsWith("hi") ? "hi" : "en";
 };
-const initialTheme = (): ThemePref => {
+const savedTheme = (): ThemePref => {
   const saved = read("hq.theme");
   return saved === "light" || saved === "dark" ? saved : "system";
 };
+const savedMotion = (): MotionPref => {
+  const saved = read("hq.motion");
+  return saved === "reduced" || saved === "full" ? saved : "system";
+};
+
+/** Reflects the preferences on `<html>`: `lang`, `data-theme`, `data-motion` (absent = the OS's). */
+const reflect = (lang: Lang, theme: ThemePref, motion: MotionPref): void => {
+  const root = document.documentElement;
+  root.lang = lang;
+  if (theme === "system") delete root.dataset.theme;
+  else root.dataset.theme = theme;
+  if (motion === "system") delete root.dataset.motion;
+  else root.dataset.motion = motion;
+};
+
+/** Applies the saved preferences before React renders, so the first paint is already right. */
+export const applyPrefs = (): void => {
+  reflect(savedLang(), savedTheme(), savedMotion());
+};
+
+const osReducesMotion = (): boolean =>
+  typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 interface Prefs {
   lang: Lang;
   setLang: (lang: Lang) => void;
   theme: ThemePref;
   setTheme: (theme: ThemePref) => void;
-  /** True: the user asked this app for reduced motion (the OS setting applies on its own too). */
+  /** Whether motion is reduced right now: the user's choice, else the OS setting. */
   reducedMotion: boolean;
+  /** The user's choice; it overrides the OS setting from then on. */
   setReducedMotion: (on: boolean) => void;
   t: (key: MessageKey) => string;
 }
 
 const PrefsContext = createContext<Prefs | null>(null);
 
-/** Language, theme and motion, reflected on `<html>` (`lang`, `data-theme`, `data-motion`). */
+/** Language, theme and motion, kept on `<html>` and in this browser's storage. */
 export const PrefsProvider = ({ children }: { children: ReactNode }) => {
-  const [lang, setLangState] = useState<Lang>(initialLang);
-  const [theme, setThemeState] = useState<ThemePref>(initialTheme);
-  const [reducedMotion, setMotionState] = useState(() => read("hq.motion") === "reduced");
+  const [lang, setLangState] = useState<Lang>(savedLang);
+  const [theme, setThemeState] = useState<ThemePref>(savedTheme);
+  const [motion, setMotionState] = useState<MotionPref>(savedMotion);
 
   useEffect(() => {
-    const root = document.documentElement;
-    root.lang = lang;
-    if (theme === "system") delete root.dataset.theme;
-    else root.dataset.theme = theme;
-    if (reducedMotion) root.dataset.motion = "reduced";
-    else delete root.dataset.motion;
-  }, [lang, theme, reducedMotion]);
+    reflect(lang, theme, motion);
+  }, [lang, theme, motion]);
 
   const setLang = useCallback((next: Lang) => {
     setLangState(next);
@@ -78,8 +98,9 @@ export const PrefsProvider = ({ children }: { children: ReactNode }) => {
     write("hq.theme", next);
   }, []);
   const setReducedMotion = useCallback((on: boolean) => {
-    setMotionState(on);
-    write("hq.motion", on ? "reduced" : "full");
+    const next: MotionPref = on ? "reduced" : "full";
+    setMotionState(next);
+    write("hq.motion", next);
   }, []);
 
   const value = useMemo<Prefs>(
@@ -88,11 +109,11 @@ export const PrefsProvider = ({ children }: { children: ReactNode }) => {
       setLang,
       theme,
       setTheme,
-      reducedMotion,
+      reducedMotion: motion === "system" ? osReducesMotion() : motion === "reduced",
       setReducedMotion,
       t: (key) => MESSAGES[lang][key],
     }),
-    [lang, setLang, theme, setTheme, reducedMotion, setReducedMotion],
+    [lang, setLang, theme, setTheme, motion, setReducedMotion],
   );
   return <PrefsContext.Provider value={value}>{children}</PrefsContext.Provider>;
 };

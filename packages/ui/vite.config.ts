@@ -31,23 +31,27 @@ const budget = (): Plugin => ({
   name: "kdsah-hq-budget",
   apply: "build",
   generateBundle(_options, bundle) {
-    const files: BuiltFile[] = [];
-    const entryCss = new Set<string>();
+    // The first paint loads the entry chunk, every chunk it imports statically, and their styles.
+    const initial = new Set<string>();
+    const visit = (fileName: string): void => {
+      const item = bundle[fileName];
+      if (item?.type !== "chunk" || initial.has(fileName)) return;
+      initial.add(fileName);
+      for (const css of item.viteMetadata?.importedCss ?? []) initial.add(css);
+      for (const imported of item.imports) visit(imported);
+    };
     for (const item of Object.values(bundle)) {
-      if (item.type === "chunk" && item.isEntry) {
-        for (const css of item.viteMetadata?.importedCss ?? []) entryCss.add(css);
-      }
+      if (item.type === "chunk" && item.isEntry) visit(item.fileName);
     }
+    const files: BuiltFile[] = [];
     for (const item of Object.values(bundle)) {
-      if (item.type === "chunk") {
-        files.push({ fileName: item.fileName, initial: item.isEntry, source: item.code });
-      } else if (item.fileName.endsWith(".css")) {
-        files.push({
-          fileName: item.fileName,
-          initial: entryCss.has(item.fileName),
-          source: item.source,
-        });
-      }
+      const css = item.type === "asset" && item.fileName.endsWith(".css");
+      if (item.type !== "chunk" && !css) continue;
+      files.push({
+        fileName: item.fileName,
+        initial: initial.has(item.fileName),
+        source: item.type === "chunk" ? item.code : item.source,
+      });
     }
     const result = firstLoad(files);
     if (!result.ok) {
@@ -69,6 +73,8 @@ export default defineConfig({
     // The dashboard paints first; the office (P3-10) is a separate lazy chunk.
     target: "es2023",
     sourcemap: false,
+    // Never inline files as data: URIs (the CSP's font-src is 'self' only).
+    assetsInlineLimit: 0,
   },
   server: {
     // `pnpm --filter @kdsah-hq/ui dev`: the API and WebSocket of a running daemon.

@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, extname, join } from "node:path";
@@ -23,11 +24,12 @@ export const defaultUiDist = (): string | undefined => {
  * The browser may load only this daemon's own files and talk only to this daemon (its API and its
  * WebSocket); nothing inline, never framed (ADR 0024, ADR 0046).
  */
-export const uiCsp = (port: number): string =>
+export const uiCsp = (port: number, nonce?: string): string =>
   [
     "default-src 'none'",
     "script-src 'self'",
-    "style-src 'self'",
+    // The nonce covers the one style element Radix's scroll lock adds when a dialog opens (ADR 0046).
+    nonce === undefined ? "style-src 'self'" : `style-src 'self' 'nonce-${nonce}'`,
     "font-src 'self'",
     "img-src 'self' data:",
     `connect-src 'self' ws://${RP_ID}:${String(port)} ws://127.0.0.1:${String(port)}`,
@@ -58,6 +60,15 @@ const ASSET_NAME = /^[\w-]+(\.[\w-]+)*\.[a-z0-9]+$/u;
  */
 const APP_ROUTES = ["/", "/__gallery", "/setup", "/setup/*", "/passkeys", "/p/*"];
 
+/** `index.html` with the page's nonce as the first thing in `<head>` (or first in the page). */
+const withNonce = (html: string, nonce: string): string => {
+  const meta = `<meta name="csp-nonce" content="${nonce}">`;
+  const head = /<head[^>]*>/iu.exec(html);
+  if (head === null) return meta + html;
+  const at = head.index + head[0].length;
+  return html.slice(0, at) + meta + html.slice(at);
+};
+
 const MISSING_BUILD = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>KDSah HQ</title></head>
 <body><p>The KDSah HQ interface has not been built. Run <code>pnpm build</code> in the KDSah HQ folder, then reload.</p></body></html>`;
 
@@ -70,26 +81,32 @@ export const registerUiRoutes = (
   deps: { distDir: string | undefined; port: () => number },
 ): void => {
   const publicRoute = { config: { auth: "public" as const } };
-  const secure = (reply: FastifyReply): FastifyReply =>
+  const secure = (reply: FastifyReply, nonce?: string): FastifyReply =>
     reply
-      .header("content-security-policy", uiCsp(deps.port()))
+      .header("content-security-policy", uiCsp(deps.port(), nonce))
       .header("x-content-type-options", "nosniff")
       .header("x-frame-options", "DENY")
       .header("referrer-policy", "no-referrer");
 
-  const index = (_request: unknown, reply: FastifyReply): FastifyReply => {
-    let html = MISSING_BUILD;
-    let status = 503;
-    if (deps.distDir !== undefined) {
-      try {
-        html = readFileSync(join(deps.distDir, "index.html"), "utf8");
-        status = 200;
-      } catch {
-        // Not built yet: the plain page says how.
-      }
+  /** `index.html`, read once it exists (a later build replaces the daemon's package anyway). */
+  let built: string | undefined;
+  const readIndex = (): string | undefined => {
+    if (built !== undefined || deps.distDir === undefined) return built;
+    try {
+      built = readFileSync(join(deps.distDir, "index.html"), "utf8");
+    } catch {
+      // Not built yet: the plain page says how.
     }
-    return secure(reply)
-      .code(status)
+    return built;
+  };
+
+  const index = (_request: unknown, reply: FastifyReply): FastifyReply => {
+    const page = readIndex();
+    // A fresh nonce per page: the app hands it to the one library that adds a style element.
+    const nonce = randomBytes(16).toString("base64");
+    const html = page === undefined ? MISSING_BUILD : withNonce(page, nonce);
+    return secure(reply, page === undefined ? undefined : nonce)
+      .code(page === undefined ? 503 : 200)
       .header("content-type", "text/html; charset=utf-8")
       .header("cache-control", "no-store")
       .send(html);

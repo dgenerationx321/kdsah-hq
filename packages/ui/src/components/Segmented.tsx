@@ -3,7 +3,8 @@ import { useId } from "react";
 export interface SegmentedProps<T extends string> {
   label: string;
   value: T;
-  options: readonly { value: T; label: string }[];
+  /** `lang`: the label's own language (a language named in its own script). */
+  options: readonly { value: T; label: string; lang?: string }[];
   onChange: (value: T) => void;
 }
 
@@ -25,8 +26,12 @@ export const Segmented = <T extends string>({
         {options.map((option) => (
           <label
             key={option.value}
+            lang={option.lang}
             className={[
-              "cursor-pointer px-2.5 py-1 text-xs has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-focus-ring",
+              // The radio is hidden, so its label shows the focus ring, offset like every other one.
+              "cursor-pointer px-2.5 py-1 text-xs",
+              "has-[:focus-visible]:relative has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2",
+              "has-[:focus-visible]:outline-focus-ring has-[:focus-visible]:shadow-[0_0_0_4px_var(--focus-outline)]",
               option.value === value ? "bg-accent text-on-accent" : "text-text hover:bg-raised",
             ].join(" ")}
           >

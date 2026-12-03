@@ -30,7 +30,8 @@ export const Meter = ({
         aria-label={label}
         aria-valuemin={0}
         aria-valuemax={max}
-        aria-valuenow={value}
+        // Within the range ARIA allows; the real amount (an overrun too) is in the value text.
+        aria-valuenow={Math.min(Math.max(value, 0), max)}
         aria-valuetext={valueText}
         className="grid grid-cols-12 gap-0.5"
       >

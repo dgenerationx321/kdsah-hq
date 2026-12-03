@@ -1,4 +1,5 @@
-import type { ButtonHTMLAttributes, ReactNode } from "react";
+import type { ButtonHTMLAttributes } from "react";
+import { Kbd } from "./Kbd.js";
 
 export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
 
@@ -15,15 +16,18 @@ const VARIANT: Record<ButtonVariant, string> = {
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant;
   size?: "sm" | "md";
-  /** A hotkey shown after the label (`Kbd`), so every shortcut also has a visible control. */
-  hint?: ReactNode;
+  /** The button's hotkey (e.g. "A", "Shift+Escape"): shown as a key cap and announced as a shortcut. */
+  shortcut?: string;
+  /** How the key cap reads ("A", "Shift Esc"); the shortcut itself by default. */
+  shortcutLabel?: string;
 }
 
 /** A button. Text comes from the caller (translated); the label says exactly what happens. */
 export const Button = ({
   variant = "secondary",
   size = "md",
-  hint,
+  shortcut,
+  shortcutLabel,
   className = "",
   children,
   type = "button",
@@ -33,15 +37,16 @@ export const Button = ({
     type={type}
     className={[
       "inline-flex items-center gap-2 rounded-sm font-medium select-none",
-      "transition-[transform,box-shadow,background-color] duration-[var(--dur-fast)] ease-[var(--ease-in)]",
+      "transition-[transform,box-shadow,background-color] duration-[var(--dur-fast)] ease-[var(--ease-enter)]",
       "disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none disabled:translate-0",
       size === "sm" ? "h-8 px-3 text-xs" : "h-10 px-4 text-sm",
       VARIANT[variant],
       className,
     ].join(" ")}
+    aria-keyshortcuts={shortcut}
     {...rest}
   >
     {children}
-    {hint}
+    {shortcut === undefined ? null : <Kbd keys={shortcutLabel ?? shortcut} hidden />}
   </button>
 );

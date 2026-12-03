@@ -24,12 +24,11 @@ export const tokensCss = (): string => {
     .join("\n");
   const scale = [
     ...Object.entries(space).map(([k, v]) => `  --space-${k}: ${String(v)}px;`),
-    ...Object.entries(type.size).map(([k, v]) => `  --text-${k}: ${String(v)}px;`),
     `  --dur-fast: ${String(motion.fast)}ms;`,
     `  --dur-base: ${String(motion.base)}ms;`,
     `  --dur-slow: ${String(motion.slow)}ms;`,
-    `  --ease-in: ${motion.easeIn};`,
-    `  --ease-out: ${motion.easeOut};`,
+    `  --ease-enter: ${motion.easeEnter};`,
+    `  --ease-exit: ${motion.easeExit};`,
   ].join("\n");
   const still = ["  --dur-fast: 0ms;", "  --dur-base: 0ms;", "  --dur-slow: 0ms;"].join("\n");
   // Colours follow the theme, so utilities read them through the semantic variables.
@@ -37,10 +36,17 @@ export const tokensCss = (): string => {
     ...SEMANTIC.map((role) => `  --color-${role}: var(--${role});`),
     ...Object.keys(components).map((name) => `  --color-${name}: var(--${name});`),
   ].join("\n");
-  // Families and radii never change with the theme: Tailwind emits them as variables itself.
+  // Families, radii and the type scale never change with the theme: Tailwind emits them itself.
   const tailwindFixed = [
+    // Only the tokens: Tailwind's own palette is switched off, so bg-purple-500 produces nothing.
+    "  --color-*: initial;",
     ...Object.entries(type.family).map(([k, v]) => `  --font-${k}: ${v};`),
     ...Object.entries(radius).map(([k, v]) => `  --radius-${k}: ${String(v)}px;`),
+    // The type scale with its line heights: 1.5 for text, 1.2 from 20 px up.
+    ...Object.entries(type.size).flatMap(([k, v]) => [
+      `  --text-${k}: ${String(v)}px;`,
+      `  --text-${k}--line-height: ${v >= 20 ? "1.2" : "1.5"};`,
+    ]),
   ].join("\n");
   return `/* Generated from src/design/tokens.ts by src/design/css.ts. Do not edit; it is rewritten by every UI build (pnpm build). */
 
@@ -77,7 +83,7 @@ ${still.replaceAll("  --", "    --")}
 ${tailwindColours}
 }
 
-@theme {
+@theme static {
 ${tailwindFixed}
 }
 `;
