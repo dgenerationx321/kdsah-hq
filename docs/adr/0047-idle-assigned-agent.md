@@ -12,10 +12,13 @@ its previous turn — so the agent ends `idle`, with no session, and nothing sta
 
 ## Decision
 
-On every scheduler pass, a task still `assigned` 30 s after its last change whose agent is `idle` is
-reached again: the nudge if the agent's session is alive, otherwise a start with the task's prompt — at
-most every 2 minutes per agent (four times the wait), only in an active project and within the machine's
-free agents. The wait is a wiring option (`assignedRetryMs`) so tests can shorten it.
+On every scheduler pass, a task still `assigned` whose agent is `idle`, 30 s after the later of the task's
+last change and the agent's own last activity (so a start still in progress is left alone), is reached
+again: the nudge if the agent's session is alive, otherwise a start with the task's prompt — at most every
+2 minutes per agent (four times the wait), only in an active project with a passkey. The start needs no
+free machine slot: the agent already holds one for its assigned task (a full machine must not strand it).
+A start that fails gives the task back to `todo`, as the scheduler's own start does. The wait is a wiring
+option (`assignedRetryMs`) so tests can shorten it.
 
 ## Consequences
 

@@ -1069,8 +1069,9 @@ describe("stopping one agent (OQ-30, ADR 0044)", () => {
 });
 
 describe("an assigned agent left idle (ADR 0047)", () => {
-  it("is started with its task when its session is gone, so the task never stays stranded", async () => {
-    const s = await setup({ wiring: { assignedRetryMs: 200, scheduleMs: 100 } });
+  it("is started with its task when its session is gone, also on a full machine", async () => {
+    // machineMax 1: the stranded agent's own assigned task already fills the machine.
+    const s = await setup({ wiring: { assignedRetryMs: 200, scheduleMs: 100, machineMax: 1 } });
     h.defer(async () => {
       s.daemon.registry.pause(s.projectId);
       await s.daemon.supervisor?.stopAll();
@@ -1087,5 +1088,18 @@ describe("an assigned agent left idle (ADR 0047)", () => {
       "the agent to take up its task",
       30_000,
     );
+  });
+
+  it("is left alone while the project is paused", async () => {
+    const s = await setup({ paused: true, wiring: { assignedRetryMs: 100, scheduleMs: 50 } });
+    h.defer(async () => {
+      await s.daemon.supervisor?.stopAll();
+    });
+    s.runtime.store.append(ev("agent.state", { status: "idle", reason: undefined }), {
+      actor: "hq",
+    });
+    await new Promise((done) => setTimeout(done, 1_500));
+    expect(await s.sessions.isAlive("meera")).toBe(false);
+    expect(task(s.daemon, s.projectId)?.status).toBe("assigned");
   });
 });

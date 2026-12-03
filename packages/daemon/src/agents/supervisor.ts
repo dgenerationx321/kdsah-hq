@@ -551,36 +551,67 @@ export const createAgentSupervisor = (deps: {
 
   /**
    * An assigned task whose agent sits idle (ADR 0047): the assignment's nudge reached a session that was
-   * ending (its script or CLI exiting), or no start followed. After 30 s the agent is reached again — the
-   * nudge for a live session, a start with its task for one without — at most every 2 minutes (four times
-   * the wait), within the
-   * machine's free agents. A task is never left assigned to an agent that is not working on it.
+   * ending (its script or CLI exiting), or no start followed. After 30 s without a change to the task or
+   * any activity of the agent, it is reached again — the nudge for a live session, a start with its task
+   * for one without — at most every 2 minutes per agent (four times the wait). The start needs no free
+   * machine slot: the agent already holds one for its assigned task. A start that fails gives the task back
+   * to todo, as the scheduler does. A task is never left assigned to an agent that is not working on it.
    */
   const assignedIdleNow = async (projectId: string): Promise<void> => {
     if (registry.get(projectId).status !== "active") return;
     const project = registry.runtime(projectId);
     const agents = project.engine.state("agents");
+    const watchdog = project.engine.state("watchdog");
     const now = Date.now();
+    const wait = wiring.assignedRetryMs ?? 30_000;
     const host = runtimeFor(projectId).sessionHost;
+    const stranded = new Set<string>();
     for (const task of Object.values(project.engine.state("tasks"))) {
       if (task.status !== "assigned" || task.assignee === undefined) continue;
       const agent = agents[task.assignee];
       if (agent?.status !== "idle") continue;
-      const wait = wiring.assignedRetryMs ?? 30_000;
-      if (now - Date.parse(task.updatedAt) < wait) continue;
       const key = `${projectId}/${agent.id}`;
+      stranded.add(key);
+      // From the later of the assignment and the agent's own last activity (a start in progress).
+      const activity = watchdog[agent.id]?.lastActivityAt;
+      const since = Math.max(
+        Date.parse(task.updatedAt),
+        activity === undefined ? 0 : Date.parse(activity),
+      );
+      if (now - since < wait) continue;
       if (now - (assignedReachedAt.get(key) ?? 0) < 4 * wait) continue;
       assignedReachedAt.set(key, now);
-      if (await host.isAlive(agent.id)) {
-        host.write(agent.id, WAKE_NUDGE);
-        continue;
+      try {
+        if (await host.isAlive(agent.id)) {
+          host.write(agent.id, WAKE_NUDGE);
+          continue;
+        }
+        await startAgentNow(
+          projectId,
+          agent.id,
+          `You have been assigned task ${task.id}. Call get_my_task to start; your branch is ${task.branch ?? ""}.`,
+        );
+      } catch (error) {
+        logger.warn(
+          { err: error, projectId, agentId: agent.id },
+          "could not start an idle assigned agent; the task goes back to the queue",
+        );
+        if (project.engine.state("tasks")[task.id]?.status === "assigned") {
+          append(project, [
+            {
+              type: "task.status",
+              taskId: task.id,
+              from: "assigned",
+              to: "todo",
+              reason: "its agent could not start",
+            },
+          ]);
+        }
       }
-      if (machineMax - machineRunning(registry, wiredProjects()) <= 0) return;
-      await startAgentNow(
-        projectId,
-        agent.id,
-        `You have been assigned task ${task.id}. Call get_my_task to start; your branch is ${task.branch ?? ""}.`,
-      );
+    }
+    // Forget agents no longer stranded in this project.
+    for (const key of assignedReachedAt.keys()) {
+      if (key.startsWith(`${projectId}/`) && !stranded.has(key)) assignedReachedAt.delete(key);
     }
   };
 
