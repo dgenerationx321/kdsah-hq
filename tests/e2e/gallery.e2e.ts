@@ -1,0 +1,109 @@
+import { mkdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { expect, test } from "@playwright/test";
+import { watchCsp } from "./csp.js";
+
+/** The design system in the served build (docs/plans/p3-02-design-system.md part B). */
+
+const base = (): string => {
+  const url = process.env.HQ_E2E_URL;
+  if (url === undefined) throw new Error("global-setup did not start the daemon");
+  return url;
+};
+
+const SHOTS = fileURLToPath(new URL("./screenshots/", import.meta.url));
+mkdirSync(SHOTS, { recursive: true });
+
+/** Opens the gallery with these saved preferences (as the app reads them before its first paint). */
+const openGallery = async (
+  page: import("@playwright/test").Page,
+  prefs: { theme: "light" | "dark"; lang: "en" | "hi" },
+): Promise<void> => {
+  await page.addInitScript((p) => {
+    localStorage.setItem("hq.theme", p.theme);
+    localStorage.setItem("hq.lang", p.lang);
+  }, prefs);
+  await page.goto(`${base()}/__gallery`);
+  await page.locator("main h1").waitFor();
+  await page.evaluate(() => document.fonts.ready);
+};
+
+for (const theme of ["dark", "light"] as const) {
+  for (const lang of ["en", "hi"] as const) {
+    test(`gallery in ${theme} / ${lang}: no CSP violation, right attributes, screenshot`, async ({
+      page,
+    }) => {
+      const violations = await watchCsp(page);
+      await openGallery(page, { theme, lang });
+      await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+      await expect(page.locator("html")).toHaveAttribute("lang", lang);
+      // The token colours really reach the components (the primary button is marigold).
+      const accent = theme === "dark" ? "rgb(242, 165, 58)" : "rgb(154, 88, 0)";
+      await expect(page.locator(`main button[aria-keyshortcuts="A"]`)).toHaveCSS(
+        "background-color",
+        accent,
+      );
+      await page.screenshot({ path: `${SHOTS}gallery-${theme}-${lang}.png`, fullPage: true });
+      expect(await violations()).toEqual([]);
+    });
+  }
+}
+
+test("the shell loads under the CSP with its own fonts", async ({ page }) => {
+  const violations = await watchCsp(page);
+  await page.goto(`${base()}/`);
+  await page.locator("h1").waitFor();
+  await page.evaluate(() => document.fonts.ready);
+  const fonts = await page.evaluate(() =>
+    [...document.fonts].filter((f) => f.status === "loaded").map((f) => f.family),
+  );
+  expect(fonts.join(" ")).toMatch(/Silkscreen/u);
+  expect(await violations()).toEqual([]);
+});
+
+test("the dialog opens, locks the page scroll and traps focus, with no CSP violation", async ({
+  page,
+}) => {
+  const violations = await watchCsp(page);
+  await openGallery(page, { theme: "dark", lang: "en" });
+  await page.getByRole("button", { name: "Try emergency stop" }).click();
+  const dialog = page.getByRole("dialog", { name: "Stop every agent now?" });
+  await expect(dialog).toBeVisible();
+  // Radix's scroll lock: its style element is allowed by the page's nonce.
+  await expect
+    .poll(() => page.evaluate(() => getComputedStyle(document.body).overflow))
+    .toBe("hidden");
+  await page.screenshot({ path: `${SHOTS}dialog-dark-en.png` });
+  for (let i = 0; i < 4; i += 1) await page.keyboard.press("Tab");
+  expect(await dialog.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  expect(await violations()).toEqual([]);
+});
+
+test("keyboard focus is visible on the theme control", async ({ page }) => {
+  await openGallery(page, { theme: "dark", lang: "en" });
+  // Tab into the theme radio group (the checked radio takes focus).
+  let label = page.locator("label:has(input:focus-visible)");
+  for (let i = 0; i < 10 && (await label.count()) === 0; i += 1) await page.keyboard.press("Tab");
+  label = page.locator("label:has(input:focus-visible)").first();
+  await expect(label).toHaveCount(1);
+  const ring = await label.evaluate((el) => {
+    const style = getComputedStyle(el);
+    return { width: style.outlineWidth, offset: style.outlineOffset, style: style.outlineStyle };
+  });
+  expect(ring).toEqual({ width: "2px", offset: "2px", style: "solid" });
+  await page.screenshot({
+    path: `${SHOTS}focus-theme-control.png`,
+    clip: { x: 0, y: 0, width: 1280, height: 260 },
+  });
+});
+
+test("reduced motion stills every transition", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await openGallery(page, { theme: "dark", lang: "en" });
+  const durations = await page
+    .getByRole("button", { name: "Send back" })
+    .evaluate((el) => getComputedStyle(el).transitionDuration.split(","));
+  expect(durations.map((d) => parseFloat(d))).toEqual(durations.map(() => 0));
+});

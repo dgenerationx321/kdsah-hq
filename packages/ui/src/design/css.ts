@@ -31,15 +31,15 @@ export const tokensCss = (): string => {
     `  --ease-exit: ${motion.easeExit};`,
   ].join("\n");
   const still = ["  --dur-fast: 0ms;", "  --dur-base: 0ms;", "  --dur-slow: 0ms;"].join("\n");
-  // Colours follow the theme, so utilities read them through the semantic variables.
+  // Colours follow the theme, so utilities read them through the semantic variables. Tailwind's own
+  // palette is switched off first (in the same block, before ours), so bg-purple-500 produces nothing.
   const tailwindColours = [
+    "  --color-*: initial;",
     ...SEMANTIC.map((role) => `  --color-${role}: var(--${role});`),
     ...Object.keys(components).map((name) => `  --color-${name}: var(--${name});`),
   ].join("\n");
   // Families, radii and the type scale never change with the theme: Tailwind emits them itself.
   const tailwindFixed = [
-    // Only the tokens: Tailwind's own palette is switched off, so bg-purple-500 produces nothing.
-    "  --color-*: initial;",
     ...Object.entries(type.family).map(([k, v]) => `  --font-${k}: ${v};`),
     ...Object.entries(radius).map(([k, v]) => `  --radius-${k}: ${String(v)}px;`),
     // The type scale with its line heights: 1.5 for text, 1.2 from 20 px up.

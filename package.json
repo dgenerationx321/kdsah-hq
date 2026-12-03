@@ -14,7 +14,8 @@
     "format": "prettier --write .",
     "test": "vitest run --project unit",
     "test:scenario": "vitest run --project scenario --passWithNoTests",
-    "changeset": "changeset"
+    "changeset": "changeset",
+    "test:e2e": "playwright test -c tests/e2e/playwright.config.ts"
   },
   "devDependencies": {
     "@changesets/cli": "3.1.0",
@@ -24,6 +25,7 @@
     "@kdsah-hq/core": "workspace:*",
     "@kdsah-hq/daemon": "workspace:*",
     "@kdsah-hq/shared": "workspace:*",
+    "@playwright/test": "1.65.1",
     "@types/node": "22.20.7",
     "eslint": "10.16.0",
     "eslint-config-prettier": "10.1.9",

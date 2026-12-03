@@ -43,3 +43,5 @@ frame-ancestors 'none'`. A missing build answers 503 with how to build it. `/api
 - Every later screen builds on these tokens, strings and components; the CSP has no `unsafe-*` and must
   stay that way (Playwright checks for violations in part B).
 - The daemon package depends on `@kdsah-hq/ui` for its built files only.
+- CI runs `ui e2e` (Playwright, Ubuntu and Windows) on every PR: CSP violations, focus, reduced motion,
+  and screenshots in both themes and languages as artifacts. A UI PR merges only with it green.

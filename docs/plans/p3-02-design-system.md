@@ -4,7 +4,7 @@ Spec: full-project.md §1.15 (direction, palette, type, juice), §1.16 (first lo
 out), §1.20 (Vite, React, Tailwind, shadcn/ui restyled), §3.4 (UI items); docs/plans/phase-3.md §2 (the
 design system) and §3; ADR 0024 (public route mode, token in the fragment); OQ-27 (fonts).
 Status: In progress
-Stopped at / next step: part A built (ADR 0046), in review; then part B (Playwright).
+Stopped at / next step: part A merged (PR #66); part B (Playwright, CI job `ui e2e`) built, in review.
 
 Two PRs:
 
@@ -79,3 +79,15 @@ ws://localhost:<port> ws://127.0.0.1:<port>; base-uri 'none'; form-action 'none'
   to `index.html`, path traversal refused, a missing build answers the plain page, the API still needs the
   token.
 - Budget script unit-tested on a fake `dist`.
+
+## Part B (built)
+
+- `tests/e2e` (Playwright 1.65.1, Apache-2.0): a real daemon (harness, in-memory secrets) serves the real
+  build. Tests: the gallery in dark / light × English / Hindi (attributes, the token colours on the
+  primary button, no CSP violation, full-page screenshots); the shell's fonts load under the CSP; the
+  dialog opens, locks scroll through the nonce and traps focus with no violation; keyboard focus ring on
+  the theme control; reduced motion stills transitions.
+- CI job `ui e2e` on Ubuntu and Windows uploads the screenshots as artifacts (`ui-screenshots-<os>`); a
+  UI PR links them. These jobs must be green like the other three.
+- Found and fixed on the way: Tailwind's palette reset came after the token colours and erased them
+  (merged in part A); a unit test now pins its order and the e2e checks the rendered colour.

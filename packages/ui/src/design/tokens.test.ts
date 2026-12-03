@@ -52,6 +52,11 @@ describe("design tokens (docs/plans/phase-3.md §2.2)", () => {
       expect(css.split(`--${role}: `).length - 1).toBeGreaterThanOrEqual(3);
     expect(css).toContain(':root[data-motion="reduced"]');
     expect(css).toContain("prefers-reduced-motion: reduce");
+    // Tailwind's palette reset comes once, before the token colours (after them it erases them).
+    const reset = css.indexOf("--color-*: initial;");
+    expect(reset).toBeGreaterThan(-1);
+    expect(reset).toBeLessThan(css.indexOf("--color-accent: var(--accent);"));
+    expect(css.split("--color-*: initial;")).toHaveLength(2);
     expect(css).not.toMatch(/--(font|radius)-[a-z]+: var\(--\1/u);
   });
 });
