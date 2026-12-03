@@ -80,13 +80,13 @@ export const StatusGlyph = ({ status, size = 12 }: { status: Status; size?: numb
   </svg>
 );
 
-/** A status badge: shape and label together. */
-export const StatusBadge = ({ status }: { status: Status }) => {
+/** A status badge: shape and label together (the status's own name unless a label is given). */
+export const StatusBadge = ({ status, label }: { status: Status; label?: string }) => {
   const t = useT();
   return (
     <span className="inline-flex items-center gap-1.5 rounded-sm border border-border px-2 py-0.5 text-xs">
       <StatusGlyph status={status} />
-      <span>{t(LABEL[status])}</span>
+      <span>{label ?? t(LABEL[status])}</span>
     </span>
   );
 };

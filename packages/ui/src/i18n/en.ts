@@ -7,6 +7,18 @@ export const en = {
   "app.noToken":
     "This tab has no access key. Run npx kdsah-hq in your project folder to open HQ with one.",
 
+  "shell.projects": "Projects",
+  "shell.noProjects": "No projects yet. Run npx kdsah-hq in a project folder to add one.",
+  "shell.parallel": "Up to {n} agents at once",
+  "shell.agents": "{n} agents",
+  "conn.loading": "Loading",
+  "conn.connecting": "Connecting",
+  "conn.open": "Live",
+  "conn.reconnecting": "Reconnecting",
+  "conn.closed": "Closed",
+  "conn.unauthorized": "No access",
+  "conn.error": "Could not load",
+
   "prefs.theme": "Theme",
   "prefs.theme.system": "System",
   "prefs.theme.light": "Light",

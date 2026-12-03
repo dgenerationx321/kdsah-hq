@@ -74,7 +74,8 @@ interface Prefs {
   reducedMotion: boolean;
   /** The user's choice; it overrides the OS setting from then on. */
   setReducedMotion: (on: boolean) => void;
-  t: (key: MessageKey) => string;
+  /** The string for `key`, with `{name}` placeholders filled from `vars`. */
+  t: (key: MessageKey, vars?: Record<string, string | number>) => string;
 }
 
 const PrefsContext = createContext<Prefs | null>(null);
@@ -111,7 +112,12 @@ export const PrefsProvider = ({ children }: { children: ReactNode }) => {
       setTheme,
       reducedMotion: motion === "system" ? osReducesMotion() : motion === "reduced",
       setReducedMotion,
-      t: (key) => MESSAGES[lang][key],
+      t: (key, vars) =>
+        vars === undefined
+          ? MESSAGES[lang][key]
+          : MESSAGES[lang][key].replace(/\{(\w+)\}/gu, (match, name: string) =>
+              name in vars ? String(vars[name]) : match,
+            ),
     }),
     [lang, setLang, theme, setTheme, motion, setReducedMotion],
   );

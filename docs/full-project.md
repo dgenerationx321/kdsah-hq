@@ -1090,7 +1090,7 @@ export interface SecretStore {
 }
 ```
 
-`AgentAdapter` (1.6) and `GitProvider` (1.11) complete the set. Rules: `core` has no I/O except through these interfaces; `daemon` wires them; `ui` and `office` import only `shared` types.
+`AgentAdapter` (1.6) and `GitProvider` (1.11) complete the set. Rules: `core` has no I/O except through these interfaces; `daemon` wires them; `ui` and `office` import `shared` and the pure projection code of `core` (one implementation of every state machine, ADR 0048).
 
 ## 2.3 HTTP and WebSocket API
 

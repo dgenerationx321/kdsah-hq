@@ -8,6 +8,18 @@ export const hi: Messages = {
   "app.screensSoon": "स्क्रीनें एक-एक करके आ रही हैं; यह बिल्ड डिज़ाइन सिस्टम दिखाता है।",
   "app.noToken": "इस टैब के पास एक्सेस की नहीं है। HQ खोलने के लिए अपने प्रोजेक्ट फ़ोल्डर में npx kdsah-hq चलाएँ।",
 
+  "shell.projects": "प्रोजेक्ट",
+  "shell.noProjects": "अभी कोई प्रोजेक्ट नहीं है। जोड़ने के लिए किसी प्रोजेक्ट फ़ोल्डर में npx kdsah-hq चलाएँ।",
+  "shell.parallel": "एक साथ अधिकतम {n} एजेंट",
+  "shell.agents": "{n} एजेंट",
+  "conn.loading": "लोड हो रहा है",
+  "conn.connecting": "जुड़ रहा है",
+  "conn.open": "लाइव",
+  "conn.reconnecting": "फिर से जुड़ रहा है",
+  "conn.closed": "बंद",
+  "conn.unauthorized": "पहुँच नहीं",
+  "conn.error": "लोड नहीं हो सका",
+
   "prefs.theme": "थीम",
   "prefs.theme.system": "सिस्टम",
   "prefs.theme.light": "लाइट",
