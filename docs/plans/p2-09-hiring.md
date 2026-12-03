@@ -4,8 +4,8 @@ Spec: full-project.md §1.9, §1.17; ADR 0035, ADR 0037; OQ-24.
 Goal: the approved team becomes agents: hired (names, ids, CLI, tier, sandbox mode, account), started
 (provisioning, sign-in as Phase 1), `joinAt` agents when their milestone starts, idle extras retired.
 Branch: `feat/p2-hiring`
-Status: In progress (autonomous mode)
-Stopped at / next step: PR, independent review, CI.
+Status: Done (PR #53 merged 2026-12-03)
+Stopped at / next step: done.
 
 ## Steps
 

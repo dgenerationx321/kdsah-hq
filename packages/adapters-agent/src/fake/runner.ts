@@ -48,6 +48,8 @@ export const runFakeAgent = async (deps: RunnerDeps): Promise<number> => {
   const provider: GitProvider = createLocalBareGitProvider({ bare: config.provider.bare });
   const git = (args: string[]) => runGit(args, { cwd: workspace });
   let task: TaskView | undefined;
+  /** The first PR HQ asked this gate agent to review (P2-11), from get_my_task. */
+  let reviewPr: number | undefined;
 
   const fill = (text: string): string =>
     text.replace(/\$\{task\.(id|title|branch)\}/g, (_m, key: string) => {
@@ -60,13 +62,20 @@ export const runFakeAgent = async (deps: RunnerDeps): Promise<number> => {
   /** Fills ${task.*} in every string inside MCP arguments (e.g. write_handoff's taskId). */
   const fillArgs = (value: unknown): Record<string, unknown> => {
     const walk = (v: unknown): unknown =>
-      typeof v === "string"
-        ? fill(v)
-        : Array.isArray(v)
-          ? v.map(walk)
-          : typeof v === "object" && v !== null
-            ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]))
-            : v;
+      v === "${review.prNumber}"
+        ? (reviewPr ??
+          (() => {
+            throw new ScriptError(
+              "The script uses ${review.prNumber} before get_my_task has a review",
+            );
+          })())
+        : typeof v === "string"
+          ? fill(v)
+          : Array.isArray(v)
+            ? v.map(walk)
+            : typeof v === "object" && v !== null
+              ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]))
+              : v;
     return walk(value) as Record<string, unknown>;
   };
 
@@ -143,7 +152,12 @@ export const runFakeAgent = async (deps: RunnerDeps): Promise<number> => {
     } else if ("mcp" in step) {
       const text = await mcp(step.mcp, fillArgs(step.args));
       if (step.mcp === "get_my_task") {
-        const parsed = JSON.parse(text) as { task: TaskView | null; reviews?: unknown[] };
+        const parsed = JSON.parse(text) as {
+          task: TaskView | null;
+          reviews?: { prNumber?: unknown }[];
+        };
+        const first = parsed.reviews?.[0]?.prNumber;
+        if (typeof first === "number") reviewPr = first;
         // A gate agent has reviews instead of a task (P2-11).
         if (parsed.task === null && (parsed.reviews?.length ?? 0) === 0)
           throw new ScriptError("HQ says no task is assigned to this agent");

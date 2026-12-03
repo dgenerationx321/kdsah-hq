@@ -1,0 +1,167 @@
+import { readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
+import { join } from "node:path";
+import {
+  createChildProcessSessionHost,
+  createFakeAgentAdapter,
+  type FakeScriptInput,
+} from "@kdsah-hq/adapters-agent/testing";
+import {
+  cloneRemote,
+  createBareRemote,
+  createLocalBareGitProvider,
+} from "@kdsah-hq/adapters-git/testing";
+import {
+  PROJECT_JSON_PATH,
+  parseEvent,
+  type ActionRow,
+  type HqEvent,
+  type RegisterProjectResult,
+} from "@kdsah-hq/shared";
+import { EVENT_FIXTURES } from "@kdsah-hq/shared/testing";
+import { mintAgentToken } from "../agents/tokens.js";
+import { passThroughGateRunner } from "../flow/pass-through-gates.js";
+import { addPasskey, resolveAction } from "./approvals-kit.js";
+import type { createHarness } from "./harness.js";
+import { until } from "./phase1-world.js";
+
+type Harness = ReturnType<typeof createHarness>;
+
+const freePort = (): Promise<number> =>
+  new Promise((resolve) => {
+    const server = createServer();
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      server.close(() => {
+        resolve(typeof address === "object" && address !== null ? address.port : 0);
+      });
+    });
+  });
+
+/**
+ * The Phase 2 flow world (P2-16, test-only): a real daemon whose agents are fake agents in real processes,
+ * one script per role, against a local bare remote. Only the lead exists at first (hired here until the
+ * spec flow, P2-06, hires it); everyone else comes from the team the lead proposes. The user approves
+ * with a passkey.
+ */
+export const createPhase2World = async (
+  h: Harness,
+  scripts: Partial<Record<string, FakeScriptInput>>,
+  options: { mode?: "copilot" | "autopilot"; maxAgents?: number } = {},
+) => {
+  const home = h.home();
+  const port = await freePort();
+  const url = `http://127.0.0.1:${String(port)}`;
+  const base = join(home.root, "..", `p2flow-${String(Date.now())}`);
+  const bare = await createBareRemote({ dir: base });
+  const repo = await cloneRemote(bare, join(base, "repo"));
+  const hosts: ReturnType<typeof createChildProcessSessionHost>[] = [];
+
+  const daemon = await h.daemon(home, {
+    port,
+    agents: {
+      pollMs: 200,
+      scheduleMs: 200,
+      machineMax: 8,
+      forProject: (id, tokens) => {
+        const host = createChildProcessSessionHost({
+          workspaceOf: (agentId) => join(home.agentsDir(id), agentId),
+        });
+        hosts.push(host);
+        return {
+          adapterFor: () =>
+            createFakeAgentAdapter({
+              hqUrl: () => url,
+              tokenFor: (agentId) => tokens.tokenFor(agentId),
+              scriptFor: (agent) => {
+                const script = scripts[agent.role];
+                if (script === undefined) throw new Error(`No script for role ${agent.role}`);
+                return script;
+              },
+              provider: { kind: "local", bare },
+            }),
+          sessionHost: host,
+          provider: createLocalBareGitProvider({ bare }),
+          remote: bare,
+          billingOf: () => "subscription",
+          gateRunner: passThroughGateRunner,
+        };
+      },
+    },
+  });
+  const passkey = await addPasskey(h, daemon);
+  const { project } = (await (
+    await h.api(daemon, "/api/projects", { body: { path: repo } })
+  ).json()) as RegisterProjectResult;
+  const projectId = project.id;
+  const runtime = daemon.registry.runtime(projectId);
+  // Where hired agents run on this machine (ADR 0037).
+  writeFileSync(
+    join(home.root, "settings.json"),
+    JSON.stringify({ version: 1, sandboxMode: "lite" }),
+  );
+  if (options.mode !== undefined || options.maxAgents !== undefined) {
+    const path = join(repo, PROJECT_JSON_PATH);
+    const config = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
+    const limits = (config.limits ?? {}) as Record<string, unknown>;
+    writeFileSync(
+      path,
+      `${JSON.stringify(
+        {
+          ...config,
+          ...(options.mode === undefined ? {} : { mode: options.mode }),
+          limits: {
+            ...limits,
+            ...(options.maxAgents === undefined ? {} : { maxAgents: options.maxAgents }),
+          },
+        },
+        null,
+        2,
+      )}\n`,
+    );
+  }
+  runtime.store.append(
+    parseEvent({
+      ...EVENT_FIXTURES["agent.hired"],
+      agentId: "leela",
+      name: "Leela",
+      role: "lead",
+      tokenHash: mintAgentToken().tokenHash,
+    }),
+    { actor: "hq" },
+  );
+  h.defer(async () => {
+    if (daemon.registry.get(projectId).status === "active") daemon.registry.pause(projectId);
+    const ids = Object.keys(runtime.engine.state("agents"));
+    for (const host of hosts) {
+      for (const id of ids) await host.kill(id).catch(() => undefined);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  });
+
+  const actions = (kind?: ActionRow["kind"]): ActionRow[] =>
+    Object.values(runtime.engine.state("actions")).filter(
+      (a) => kind === undefined || a.kind === kind,
+    );
+
+  return {
+    daemon,
+    home,
+    projectId,
+    runtime,
+    /** Starts the lead's session (the spec flow does this once it exists, P2-06). */
+    startLead: () => daemon.supervisor?.startAgent(projectId, "leela"),
+    actions,
+    openAction: (kind: ActionRow["kind"]): ActionRow | undefined =>
+      actions(kind).find((a) => a.status === "open"),
+    resolve: (actionId: string, body: Parameters<typeof resolveAction>[5]) =>
+      resolveAction(h, daemon, passkey, projectId, actionId, body),
+    events: <T extends HqEvent["type"]>(type: T): Extract<HqEvent, { type: T }>[] =>
+      Array.from(runtime.store.since(0, { types: [type] })).filter(
+        (e) => e.type === type,
+      ) as unknown as Extract<HqEvent, { type: T }>[],
+    until,
+  };
+};
+
+export type Phase2World = Awaited<ReturnType<typeof createPhase2World>>;
