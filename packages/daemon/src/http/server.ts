@@ -1,6 +1,7 @@
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from "fastify";
 import type { Logger as Pino } from "pino";
 import type { AccountRepository } from "../accounts/repository.js";
+import { defaultMachineMax } from "../agents/scheduling.js";
 import type { AgentSupervisor } from "../agents/supervisor.js";
 import type { ApprovalService } from "../approvals/approval-service.js";
 import type { HqHome } from "../home.js";
@@ -49,6 +50,8 @@ export interface ServerDeps {
   clock?: Clock;
   /** Agents' terminal streams for the WebSocket (ADR 0012). */
   terminals?: TerminalStreams;
+  /** The machine's agent limit when no supervisor runs (tests). */
+  machineMax?: number;
 }
 
 /** The daemon's HTTP + WebSocket API (§2.3). Routes are added task by task. */
@@ -89,15 +92,22 @@ export const buildServer = async (deps: ServerDeps): Promise<FastifyInstance> =>
     },
   });
   const supervisor = deps.supervisor;
-  registerMcpRoutes(app, deps.registry, (projectId, agentId) => {
-    supervisor?.wake(projectId, agentId);
-  });
+  const machineMax = (): number => supervisor?.machineMax ?? deps.machineMax ?? defaultMachineMax();
+  registerMcpRoutes(
+    app,
+    deps.registry,
+    (projectId, agentId) => {
+      supervisor?.wake(projectId, agentId);
+    },
+    machineMax,
+  );
   registerActionRoutes(
     app,
     deps.registry,
     deps.supervisor,
     deps.approvals,
     deps.clock ?? systemClock,
+    machineMax,
   );
   registerApprovalRoutes(app, {
     approvals: deps.approvals,

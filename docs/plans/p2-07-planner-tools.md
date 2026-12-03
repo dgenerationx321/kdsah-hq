@@ -4,8 +4,8 @@ Spec: full-project.md §1.8, §1.10.1, §2.4; ADR 0025, 0026, 0027, 0034.
 Goal: the lead drafts milestones and tasks over Team MCP; HQ numbers them, refuses bad calls with a plain
 reason, and replies with the plan problems still open; `set_priority` orders approved work.
 Branch: `feat/p2-planner-tools`
-Status: In progress (autonomous mode)
-Stopped at / next step: PR, independent review, CI.
+Status: Done (PR #50 merged 2026-12-03)
+Stopped at / next step: done.
 
 ## Steps
 

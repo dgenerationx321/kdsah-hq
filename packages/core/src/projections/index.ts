@@ -27,6 +27,7 @@ import {
 import { signinsProjection, type SigninsState } from "./signins.js";
 import { pullRequestsProjection, type PullRequestsState } from "./pull-requests.js";
 import { taskNumbersProjection, type TaskNumbersState } from "./task-numbers.js";
+import { teamProposalsProjection, type TeamProposalsState } from "./team-proposals.js";
 import { tasksProjection, type TasksState } from "./tasks.js";
 
 export * from "./access.js";
@@ -40,6 +41,7 @@ export * from "./priorities.js";
 export * from "./gate-runs.js";
 export * from "./watchdog.js";
 export * from "./task-numbers.js";
+export * from "./team-proposals.js";
 export * from "./costs.js";
 export * from "./plan-draft.js";
 export * from "./signins.js";
@@ -68,6 +70,7 @@ export const HQ_PROJECTIONS: {
   costs: ProjectionRegistration<CostsState>;
   usageOffsets: ProjectionRegistration<UsageOffsetsState>;
   taskNumbers: ProjectionRegistration<TaskNumbersState>;
+  teamProposals: ProjectionRegistration<TeamProposalsState>;
 } = {
   tasks: { projection: tasksProjection, initial: {}, version: 1 },
   agents: { projection: agentsProjection, initial: {}, version: 1 },
@@ -103,6 +106,8 @@ export const HQ_PROJECTIONS: {
   usageOffsets: { projection: usageOffsetsProjection, initial: {}, version: 1 },
   // The highest task number per milestone, so planner ids are never reused (ADR 0025).
   taskNumbers: { projection: taskNumbersProjection, initial: {}, version: 1 },
+  // Team proposals and their approval (ADR 0035).
+  teamProposals: { projection: teamProposalsProjection, initial: {}, version: 1 },
 };
 
 export type HqProjections = typeof HQ_PROJECTIONS;

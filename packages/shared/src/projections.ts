@@ -3,6 +3,7 @@ import type { GateReport } from "./events/common.js";
 import type { ActionKind } from "./events/ops.js";
 import type { AgentId, MilestoneId, TaskId } from "./ids.js";
 import type { WorkerRole } from "./plan-fields.js";
+import type { ProposeTeamInput } from "./mcp.js";
 import type {
   AgentCli,
   AgentStateReason,
@@ -283,3 +284,14 @@ export interface TaskNumberRow {
   highest: number;
 }
 export type TaskNumbersState = Readonly<Record<string, TaskNumberRow>>;
+
+/** A team proposal (§1.9, ADR 0035) and where its approval stands. */
+export interface TeamProposalRow {
+  proposalId: string;
+  actionId: string;
+  proposal: ProposeTeamInput;
+  status: "open" | "approved" | "sent_back";
+  proposedAt: string;
+  resolvedAt?: string;
+}
+export type TeamProposalsState = Readonly<Record<string, TeamProposalRow>>;

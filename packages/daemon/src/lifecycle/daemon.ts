@@ -56,6 +56,8 @@ export interface StartDaemonOptions {
   snapshotEvery?: number;
   /** Where secrets live; the OS keychain by default (tests inject an in-memory store). */
   secretStore?: SecretStore;
+  /** The machine's agent limit when no agents run here (tests); the supervisor's own otherwise. */
+  machineMax?: number;
 }
 
 export interface RunningDaemon {
@@ -261,6 +263,7 @@ export const startDaemon = async (options: StartDaemonOptions): Promise<RunningD
       ...(options.checkEnv === undefined ? {} : { checkEnv: options.checkEnv }),
       ...(supervisor === undefined ? {} : { supervisor }),
       ...(terminals === undefined ? {} : { terminals }),
+      ...(options.machineMax === undefined ? {} : { machineMax: options.machineMax }),
       network,
       clock,
     });

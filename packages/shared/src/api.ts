@@ -62,6 +62,51 @@ export const AnswerPayloadSchema = z.strictObject({
 });
 export type AnswerPayload = z.infer<typeof AnswerPayloadSchema>;
 
+/** An agent's display name, as `agent.hired` carries it. */
+const AgentNameSchema = z
+  .string()
+  .trim()
+  .min(1, { error: "must not be empty" })
+  .max(40, { error: "must be at most 40 characters" });
+
+/**
+ * The payload of `decision: edit` on a team item (§1.9 "Edit (count, CLI, model, names, remove a role)";
+ * ADR 0035): the proposal's roles to keep, each with its count, CLI, model tier and optional names (one
+ * per agent). A role left out is removed; a role the proposal did not have cannot be added.
+ */
+export const TeamEditPayloadSchema = z.strictObject({
+  agents: z
+    .array(
+      z
+        .strictObject({
+          role: z.string().min(1).max(40),
+          count: z.number().int().min(1).max(4),
+          cli: z.enum(["claude", "codex"]),
+          modelTier: z.enum(["small", "medium", "large"]).optional(),
+          names: z.array(AgentNameSchema).max(4).optional(),
+        })
+        .refine((a) => a.names === undefined || a.names.length === a.count, {
+          path: ["names"],
+          error: "must give one name per agent (as many as count)",
+        }),
+    )
+    .min(1, { error: "must keep at least one role" })
+    .refine((agents) => new Set(agents.map((a) => a.role)).size === agents.length, {
+      error: "must list each role once",
+    }),
+});
+export type TeamEditPayload = z.infer<typeof TeamEditPayloadSchema>;
+
+/** The payload of `decision: deny` on a team item: send it back to the lead with a comment (§1.9). */
+export const SendBackPayloadSchema = z.strictObject({
+  comment: z
+    .string()
+    .trim()
+    .min(1, { error: "must say what to change" })
+    .max(4000, { error: "must be at most 4000 characters" }),
+});
+export type SendBackPayload = z.infer<typeof SendBackPayloadSchema>;
+
 /** Every error response: what went wrong and how to fix it (§2.8). */
 export const ErrorBodySchema = z.strictObject({
   code: z.enum(HQ_ERROR_CODES),

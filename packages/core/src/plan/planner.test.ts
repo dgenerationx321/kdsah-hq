@@ -12,7 +12,14 @@ import { draftMilestone, draftTask, prioritize, reviseTask, type PlannerState } 
 
 /** P2-07: the planner tools' pure decisions (ADR 0025, 0034). */
 
-const NAMES = ["milestones", "draftMilestones", "tasks", "draftTasks", "taskNumbers"] as const;
+const NAMES = [
+  "milestones",
+  "draftMilestones",
+  "tasks",
+  "draftTasks",
+  "taskNumbers",
+  "teamProposals",
+] as const;
 
 /** Replays events through the real projections, as the daemon's engine does. */
 const replay = (events: readonly unknown[]): PlannerState => {

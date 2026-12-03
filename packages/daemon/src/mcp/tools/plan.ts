@@ -76,6 +76,7 @@ export const registerPlanTools = (server: McpServer, ctx: ToolContext, guarded: 
     tasks: engine.state("tasks"),
     draftTasks: engine.state("draftTasks"),
     taskNumbers: engine.state("taskNumbers"),
+    teamProposals: engine.state("teamProposals"),
   });
 
   /** What still blocks the draft plan, as plain sentences (ADR 0026). */
