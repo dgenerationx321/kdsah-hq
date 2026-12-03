@@ -205,9 +205,18 @@ export interface AccountUsage {
   maxAgents?: number;
 }
 
+/**
+ * An event as clients receive it (ADR 0045): the agent token hash of `agent.hired` / `agent.state` stays
+ * inside the daemon.
+ */
+export type ClientEvent =
+  | Exclude<StoredEvent, { type: "agent.hired" | "agent.state" }>
+  | Omit<Extract<StoredEvent, { type: "agent.hired" }>, "tokenHash">
+  | Omit<Extract<StoredEvent, { type: "agent.state" }>, "tokenHash">;
+
 /** Server → client. `events` are batched about every 50 ms. */
 export type WsServerMessage =
-  | { t: "events"; from: number; events: StoredEvent[] }
+  | { t: "events"; from: number; events: ClientEvent[] }
   | { t: "term"; agentId: string; data: string }
   | { t: "limits"; machine: MachineUsage; accounts: AccountUsage[] };
 
@@ -266,7 +275,7 @@ export interface ProjectSnapshot {
 
 /** `GET /api/projects/:id/events` (ADR 0045): older events, newest first, token hashes removed. */
 export interface EventsPage {
-  events: StoredEvent[];
+  events: ClientEvent[];
   /** Pass as `before` for the next (older) page; null when there is none. */
   nextBefore: number | null;
 }
@@ -366,7 +375,10 @@ export const LobbySummarySchema = z.object({
 export type LobbySummary = z.infer<typeof LobbySummarySchema>;
 
 /** `GET /api/projects` item: the project and its Lobby line (older clients ignore `lobby`). */
-export const ProjectListItemSchema = ProjectSummarySchema.extend({ lobby: LobbySummarySchema });
+export const ProjectListItemSchema = ProjectSummarySchema.extend({
+  /** Absent when the project's figures could not be read (its database failed to open). */
+  lobby: LobbySummarySchema.optional(),
+});
 export type ProjectListItem = z.infer<typeof ProjectListItemSchema>;
 
 /** `GET /api/limits` (ADR 0045) and the WebSocket `limits` message: agents running on this machine. */

@@ -1,5 +1,5 @@
 import type { LimitsView, LobbySummary } from "@kdsah-hq/shared";
-import { machineRunning, runningAgentIds } from "../agents/scheduling.js";
+import { runningAgentIds } from "../agents/scheduling.js";
 import type { ProjectRegistry } from "./registry.js";
 import type { ProjectRuntime } from "./runtime.js";
 
@@ -31,16 +31,19 @@ export const limitsView = (
   machineMax: number,
 ): LimitsView => {
   const byAccount = new Map<string, number>();
+  let running = 0;
   for (const id of projects) {
     const runtime = registry.runtime(id);
     const agents = runtime.engine.state("agents");
-    for (const agentId of runningAgentIds(runtime)) {
+    const ids = runningAgentIds(runtime);
+    running += ids.size;
+    for (const agentId of ids) {
       const accountId = agents[agentId]?.accountId;
       if (accountId !== undefined) byAccount.set(accountId, (byAccount.get(accountId) ?? 0) + 1);
     }
   }
   return {
-    machine: { runningAgents: machineRunning(registry, projects), maxAgents: machineMax },
+    machine: { runningAgents: running, maxAgents: machineMax },
     accounts: [...byAccount]
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([accountId, runningAgents]) => ({ accountId, runningAgents })),

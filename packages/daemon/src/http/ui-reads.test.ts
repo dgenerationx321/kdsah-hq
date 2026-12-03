@@ -6,7 +6,7 @@ import type {
   MessagesPage,
   ProjectListItem,
   ProjectSnapshot,
-  StoredEvent,
+  ClientEvent,
 } from "@kdsah-hq/shared";
 import type { PasskeySummary } from "../approvals/approval-service.js";
 import { createAgentWorld, fixtureEvent, type AgentWorld } from "../testing/agent-world.js";
@@ -55,7 +55,7 @@ describe("snapshot", () => {
 describe("WebSocket", () => {
   it("sends machine usage first and events without token hashes", async () => {
     const w = await createAgentWorld(h);
-    const messages: { t: string; events?: StoredEvent[]; machine?: LimitsView["machine"] }[] = [];
+    const messages: { t: string; events?: ClientEvent[]; machine?: LimitsView["machine"] }[] = [];
     const socket = new WebSocket(
       `ws://127.0.0.1:${String(w.daemon.port)}/ws?project=${w.project.id}`,
       ["kdsah-hq.v1", `bearer.${w.daemon.browserToken}`],
@@ -78,11 +78,39 @@ describe("WebSocket", () => {
   });
 });
 
+describe("WebSocket limits", () => {
+  it("are sent again only when the machine's usage changes", async () => {
+    const w = await createAgentWorld(h, { ws: { limitsMs: 30 } });
+    const limits: LimitsView[] = [];
+    const socket = new WebSocket(
+      `ws://127.0.0.1:${String(w.daemon.port)}/ws?project=${w.project.id}`,
+      ["kdsah-hq.v1", `bearer.${w.daemon.browserToken}`],
+    );
+    h.defer(() => {
+      socket.close();
+    });
+    socket.on("message", (raw) => {
+      const message = JSON.parse(rawToText(raw)) as { t: string } & LimitsView;
+      if (message.t === "limits")
+        limits.push({ machine: message.machine, accounts: message.accounts });
+    });
+    await new Promise((done) => socket.on("open", done));
+    const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+    await wait(200);
+    expect(limits.map((l) => l.machine.runningAgents)).toEqual([3]);
+    w.runtime.store.append(fixtureEvent("agent.state", { agentId: "ravi", status: "idle" }), {
+      actor: "hq",
+    });
+    await wait(200);
+    expect(limits.map((l) => l.machine.runningAgents)).toEqual([3, 2]);
+  });
+});
+
 describe("events and messages paging", () => {
   it("pages back through the log, newest first, without token hashes", async () => {
     const w = await createAgentWorld(h);
     const base = `/api/projects/${w.project.id}/events`;
-    const all: StoredEvent[] = [];
+    const all: ClientEvent[] = [];
     let before: number | null = null;
     do {
       const page: EventsPage = await json<EventsPage>(
@@ -154,7 +182,8 @@ describe("Lobby and limits", () => {
     );
     const [item] = await json<ProjectListItem[]>(w, "/api/projects");
     expect(item?.lobby).toEqual({
-      agentsWorking: expect.any(Number) as number,
+      // Hired agents still provisioning count as running (§1.4), like the scheduler counts them.
+      agentsWorking: 3,
       agentsTotal: 3,
       needsYou: 1,
       costTodayUsd: 0,

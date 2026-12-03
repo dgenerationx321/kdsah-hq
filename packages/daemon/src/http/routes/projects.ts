@@ -37,10 +37,19 @@ export const registerProjectRoutes = (
   limits?: () => LimitsView,
 ): void => {
   // Each project with its Lobby line (ADR 0045); older clients read only the summary fields.
-  app.get("/api/projects", (_request, reply) => {
-    const items: ProjectListItem[] = registry
-      .list()
-      .map((project) => ({ ...project, lobby: lobbySummary(registry.runtime(project.id)) }));
+  app.get("/api/projects", (request, reply) => {
+    // One project whose database cannot be opened must not hide the others.
+    const items: ProjectListItem[] = registry.list().map((project) => {
+      try {
+        return { ...project, lobby: lobbySummary(registry.runtime(project.id)) };
+      } catch (error) {
+        request.log.warn(
+          { err: error, projectId: project.id },
+          "could not read a project's figures",
+        );
+        return project;
+      }
+    });
     return reply.send(items);
   });
 

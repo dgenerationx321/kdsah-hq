@@ -71,10 +71,16 @@ export const registerWsHub = async (
   // One check for every socket (the machine's usage is the same for all), every limitsMs.
   const limitSenders = new Set<(text: string, view: LimitsView) => void>();
   let limitsTimer: NodeJS.Timeout | undefined;
+  /** Never throws: a project that cannot be read skips this round (logged), the daemon stays up. */
   const currentLimits = (): { text: string; view: LimitsView } | undefined => {
     if (limits === undefined) return undefined;
-    const view = limits();
-    return { text: JSON.stringify(view), view };
+    try {
+      const view = limits();
+      return { text: JSON.stringify(view), view };
+    } catch (error) {
+      app.log.warn({ err: error }, "could not compute the machine's agent usage");
+      return undefined;
+    }
   };
   const startLimits = (): void => {
     if (limits === undefined || limitsTimer !== undefined) return;
@@ -231,9 +237,9 @@ export const registerWsHub = async (
         lastLimits = text;
         send({ t: "limits", ...view });
       };
-      const first = currentLimits();
-      if (first !== undefined) {
-        sendLimits(first.text, first.view);
+      if (limits !== undefined) {
+        const first = currentLimits();
+        if (first !== undefined) sendLimits(first.text, first.view);
         limitSenders.add(sendLimits);
         startLimits();
       }
