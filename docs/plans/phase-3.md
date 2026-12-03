@@ -26,7 +26,7 @@ Two halves, as before:
 
 1. **Automated (CI + the macOS workflow):** Playwright runs the wizard on Ubuntu and Windows in CI and on
    macOS by hand (ADR 0013); a simulator drives 20 agents through a real daemon and the budgets of §1.16
-   are measured and asserted (§7).
+   are measured and asserted (P3-14).
 2. **With people:** usability sessions on each OS (runbook in the gate record), plus the real-agent
    Phase 2 run that waits for the Inbox (OQ-17) — offered to the user as soon as P3-05 is merged.
 
@@ -35,6 +35,16 @@ Two halves, as before:
 Direction (§1.15): cozy tycoon sim for the office, RTS command HUD on top, plain readable data screens.
 No purple-blue gradients, no glow or glassmorphism, no sparkle icons, no emoji in UI, no default shadcn
 look, no identical rounded cards; hierarchy comes from type, spacing and one accent at a time.
+
+**The living office is the main screen** (§1.15). Data screens are built first only because the office
+consumes the same store (the phase prompt); once P3-11 lands, opening a project lands in the office and
+`Tab` switches to the dashboard. The user asked (2026-12-03) that the result look exactly as designed:
+modern and game-like, never generic.
+
+**Design check in every UI PR:** light and dark screenshots in English and Hindi, plus a short checklist
+against this section and §1.15 — palette and one accent, pixel headings, HUD feel (dense, sharp,
+hotkeys shown), status with shape + label, nothing from the avoid list, motion within 150–250 ms and off
+under reduced motion. The independent reviewer checks the screenshots against it.
 
 ### 2.1 Tokens
 
@@ -68,7 +78,7 @@ test over the token table, in both themes. Status is never colour alone: each st
 - UI sans: **Geist**. Numbers, code and terminals: **JetBrains Mono** (tabular figures for all numbers).
 - Hindi: **Noto Sans Devanagari** for Hindi text and Hindi headings (no pixel Devanagari face exists).
 - All fonts are self-hosted from the package (no CDN; the CSP stays `'self'`). Licences: all four are SIL
-  OFL-1.1 — OQ-27 (built with the suggested default: OFL allowed for font files only, listed in
+  OFL-1.1 — OQ-27 (answered: OFL allowed for font files only, listed in
   `THIRD_PARTY_NOTICES.md`).
 - Scale (px): 12 · 14 (body) · 16 · 20 · 24 · 32; line height 1.5 for body, 1.2 for headings.
 
