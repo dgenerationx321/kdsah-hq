@@ -132,7 +132,7 @@ CLAUDE.md loop (PR → independent review → three CI jobs green → merge).
 ### P2-06 PRD ingest, lead start, spec
 
 - `POST /api/projects/:id/prd` (PDF, Markdown, pasted text) → stored under the project in HQ's home and
-  given to the lead (OQ-18 for where it lands in the repo); `prd.ingested`. PDF text extraction with a
+  given to the lead (OQ-18 answered: the lead's first PR adds them to `docs/prd/`); `prd.ingested`. PDF text extraction with a
   pinned MIT/Apache library (ADR). One or more documents (a PRD plus design files is fine).
 - **Any depth of input (the user, 2026-12-03):** a plain PRD, or a full project document with HLD and
   LLD (architecture, data model, contracts, algorithms — like this repo's `docs/full-project.md`). The
@@ -143,6 +143,9 @@ CLAUDE.md loop (PR → independent review → three CI jobs green → merge).
     it; the spec maps the documents to milestones, lists only real gaps and contradictions as questions,
     and the plan's tasks name the HLD/LLD sections they implement (tasks then carry the contracts as
     written).
+  - task list for an existing project (the user, 2026-12-03; ADR 0038) → the existing code is the
+    source of truth: the lead reads the repository first, writes a work brief (items L1…Ln understood,
+    where they land, questions) for approval 1, and every plan task names the items it implements.
 - At project creation only the lead starts (§1.9); it reads the documents and writes the spec with
   clarifying questions; HQ opens the **spec** action (approval 1); answers go back to the lead;
   `spec.approved`.
