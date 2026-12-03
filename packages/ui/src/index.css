@@ -1,0 +1,100 @@
+@import "tailwindcss";
+@import "./design/tokens.css";
+
+/*
+ * Base styles (docs/plans/phase-3.md §2). Colours, sizes and durations come only from the tokens.
+ * Data screens stay plain; the HUD panel (pixel-notched edge, hard ink shadow) is the one loud element.
+ */
+
+@layer base {
+  html {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-ui);
+    font-size: var(--text-sm);
+    line-height: 1.5;
+    font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+  }
+
+  :lang(hi) {
+    font-family: var(--font-devanagari);
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+    font-weight: 400;
+    line-height: 1.2;
+    letter-spacing: 0;
+    margin: 0;
+  }
+
+  /* No pixel Devanagari face exists: Hindi headings use the Devanagari face, a step heavier. */
+  :lang(hi) :is(h1, h2, h3) {
+    font-family: var(--font-devanagari);
+    font-weight: 600;
+  }
+
+  h1 {
+    font-size: var(--text-xxl);
+  }
+  h2 {
+    font-size: var(--text-xl);
+  }
+  h3 {
+    font-size: var(--text-md);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+    box-shadow: 0 0 0 4px var(--focus-outline);
+  }
+
+  ::selection {
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+}
+
+@layer components {
+  /* The HUD panel: a 2 px edge with stepped 4 px corners and a hard 4 px ink shadow (no blur, no glow). */
+  .hud-panel {
+    --notch: 4px;
+    filter: drop-shadow(4px 4px 0 var(--hud-shadow));
+  }
+  .hud-panel > .hud-edge {
+    background: var(--hud-edge);
+    padding: 2px;
+    clip-path: polygon(
+      var(--notch) 0,
+      calc(100% - var(--notch)) 0,
+      calc(100% - var(--notch)) var(--notch),
+      100% var(--notch),
+      100% calc(100% - var(--notch)),
+      calc(100% - var(--notch)) calc(100% - var(--notch)),
+      calc(100% - var(--notch)) 100%,
+      var(--notch) 100%,
+      var(--notch) calc(100% - var(--notch)),
+      0 calc(100% - var(--notch)),
+      0 var(--notch),
+      var(--notch) var(--notch)
+    );
+  }
+  .hud-panel > .hud-edge > .hud-body {
+    background: var(--hud-bg);
+    clip-path: inherit;
+  }
+
+  .num {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}

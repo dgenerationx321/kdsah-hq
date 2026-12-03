@@ -1,0 +1,53 @@
+/**
+ * Progress or spend against a limit, as pixel blocks (12 cells), with its label and value in words. At
+ * `warnAt` (a share, e.g. 0.8 for the budget warning) the filled cells turn danger-coloured.
+ */
+export const Meter = ({
+  label,
+  value,
+  max,
+  valueText,
+  warnAt,
+}: {
+  label: string;
+  value: number;
+  max: number;
+  /** The value as a person reads it ("$4.20 of $10"). */
+  valueText: string;
+  warnAt?: number;
+}) => {
+  const share = max <= 0 ? 0 : Math.min(1, Math.max(0, value / max));
+  const filled = Math.round(share * 12);
+  const warn = warnAt !== undefined && share >= warnAt;
+  return (
+    <div className="flex flex-col gap-1">
+      <div className="flex items-baseline justify-between gap-4 text-xs">
+        <span>{label}</span>
+        <span className="num text-text-muted">{valueText}</span>
+      </div>
+      <div
+        role="meter"
+        aria-label={label}
+        aria-valuemin={0}
+        aria-valuemax={max}
+        aria-valuenow={value}
+        aria-valuetext={valueText}
+        className="grid grid-cols-12 gap-0.5"
+      >
+        {Array.from({ length: 12 }, (_, i) => (
+          <span
+            key={i}
+            className={[
+              "h-2",
+              i < filled
+                ? warn
+                  ? "bg-danger"
+                  : "bg-ok"
+                : "bg-raised outline outline-1 outline-border",
+            ].join(" ")}
+          />
+        ))}
+      </div>
+    </div>
+  );
+};

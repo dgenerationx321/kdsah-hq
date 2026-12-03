@@ -24,6 +24,7 @@ import { registerActionRoutes } from "./routes/actions.js";
 import { registerInputRoutes } from "./routes/input.js";
 import { registerApprovalRoutes } from "./routes/approvals.js";
 import { registerPasskeyPage } from "./routes/passkey-page.js";
+import { defaultUiDist, registerUiRoutes } from "./routes/ui.js";
 import { registerDaemonRoutes } from "./routes/daemon.js";
 import { registerProjectRoutes } from "./routes/projects.js";
 import { registerSetupRoutes } from "./routes/setup.js";
@@ -55,6 +56,8 @@ export interface ServerDeps {
   terminals?: TerminalStreams;
   /** The machine's agent limit when no supervisor runs (tests). */
   machineMax?: number;
+  /** The web UI's built files (ADR 0046); the installed `@kdsah-hq/ui` package's by default. */
+  uiDist?: string;
 }
 
 /** The daemon's HTTP + WebSocket API (§2.3). Routes are added task by task. */
@@ -94,6 +97,7 @@ export const buildServer = async (deps: ServerDeps): Promise<FastifyInstance> =>
   registerDaemonRoutes(app, deps.onShutdown);
   registerSetupRoutes(app, deps.checkEnv);
   registerPasskeyPage(app, deps.tokens, deps.port);
+  registerUiRoutes(app, { distDir: deps.uiDist ?? defaultUiDist(), port: deps.port });
   registerHookRoutes(app, deps.registry, {
     home: deps.home,
     port: deps.port,

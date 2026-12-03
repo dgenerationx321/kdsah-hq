@@ -34,5 +34,7 @@ export const registerPasskeyPage = (
   app.get("/passkey.css", asset, (_request, reply) => send(reply, "text/css", PASSKEY_CSS));
   app.get("/api/browser-link", { config: { auth: "local" } }, () => ({
     url: `http://${RP_ID}:${String(port())}/passkey#t=${tokens.browser}`,
+    // The web UI (ADR 0046), with the same token in the fragment.
+    appUrl: `http://${RP_ID}:${String(port())}/#t=${tokens.browser}`,
   }));
 };

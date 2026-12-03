@@ -196,8 +196,8 @@ Hindi) as CI artifacts linked from the PR body.
 ### P3-02 Design system and the UI package
 
 - Vite + React + TypeScript strict, Tailwind reading the tokens; shadcn primitives copied in and restyled
-  (no default look); Storybook is not added — a `/__gallery` route in dev builds shows every component in
-  both themes and languages, and Playwright screenshots it.
+  (no default look); Storybook is not added — a `/__gallery` route (a lazy chunk) shows every component
+  in both themes and languages, and Playwright screenshots it.
 - §2 in code: tokens + AA test, fonts, i18n with parity, theme (system / light / dark), reduced motion,
   focus ring, status glyphs.
 - The daemon serves the build (§3); `kdsah-hq` opens `/` with the token fragment; bundle-size budget
