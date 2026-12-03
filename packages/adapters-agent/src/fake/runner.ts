@@ -48,7 +48,7 @@ export const runFakeAgent = async (deps: RunnerDeps): Promise<number> => {
   const provider: GitProvider = createLocalBareGitProvider({ bare: config.provider.bare });
   const git = (args: string[]) => runGit(args, { cwd: workspace });
   let task: TaskView | undefined;
-  /** The first PR HQ asked this gate agent to review (P2-11), from get_my_task. */
+  /** The PR HQ asked this gate agent to review (P2-11), from the last get_my_task (one at a time). */
   let reviewPr: number | undefined;
 
   const fill = (text: string): string =>
@@ -58,6 +58,15 @@ export const runFakeAgent = async (deps: RunnerDeps): Promise<number> => {
       if (value === undefined) throw new ScriptError(`The task has no ${key}`);
       return value;
     });
+
+  /** Fills a string; any placeholder left over (e.g. ${review.prNumber} inside text) is a script error. */
+  const fillOnly = (text: string): string => {
+    const filled = fill(text);
+    if (filled.includes("${review.")) {
+      throw new ScriptError(`\${review.prNumber} must be a whole value, not part of: ${text}`);
+    }
+    return filled;
+  };
 
   /** Fills ${task.*} in every string inside MCP arguments (e.g. write_handoff's taskId). */
   const fillArgs = (value: unknown): Record<string, unknown> => {
@@ -70,7 +79,7 @@ export const runFakeAgent = async (deps: RunnerDeps): Promise<number> => {
             );
           })())
         : typeof v === "string"
-          ? fill(v)
+          ? fillOnly(v)
           : Array.isArray(v)
             ? v.map(walk)
             : typeof v === "object" && v !== null
@@ -80,7 +89,7 @@ export const runFakeAgent = async (deps: RunnerDeps): Promise<number> => {
   };
 
   /** Hooks are fire-and-forget, like Claude Code's: a failed POST is logged and dropped. */
-  const hook = async (name: string, extra: Record<string, unknown> = {}): Promise<void> => {
+  const hook = async (name: string, extra: Record<string, unknown> = {}): Promise<unknown> => {
     try {
       const response = await fetch(`${config.hooksBase}${name}`, {
         method: "POST",
@@ -95,9 +104,25 @@ export const runFakeAgent = async (deps: RunnerDeps): Promise<number> => {
         signal: AbortSignal.timeout(5_000),
       });
       log({ action: "hook", hook: name, status: response.status });
+      return await response.json().catch(() => undefined);
     } catch (error) {
       log({ action: "hook-dropped", hook: name, error: String(error) });
+      return undefined;
     }
+  };
+
+  /** PreToolUse's answer, as a real CLI reads it: a denial stops the tool call. */
+  const denied = (answer: unknown): string | undefined => {
+    if (typeof answer !== "object" || answer === null) return undefined;
+    const out = (
+      answer as {
+        hookSpecificOutput?: { permissionDecision?: unknown; permissionDecisionReason?: unknown };
+      }
+    ).hookSpecificOutput;
+    if (out?.permissionDecision !== "deny") return undefined;
+    return typeof out.permissionDecisionReason === "string"
+      ? out.permissionDecisionReason
+      : "denied";
   };
 
   /** MCP calls retry while HQ is unreachable (it may be restarting), as a model would retry a tool. */
@@ -157,18 +182,25 @@ export const runFakeAgent = async (deps: RunnerDeps): Promise<number> => {
           reviews?: { prNumber?: unknown }[];
         };
         const first = parsed.reviews?.[0]?.prNumber;
-        if (typeof first === "number") reviewPr = first;
+        reviewPr = typeof first === "number" ? first : undefined;
         // A gate agent has reviews instead of a task (P2-11).
         if (parsed.task === null && (parsed.reviews?.length ?? 0) === 0)
           throw new ScriptError("HQ says no task is assigned to this agent");
         if (parsed.task !== null) task = parsed.task;
       }
     } else if ("write" in step) {
-      const path = join(workspace, step.write.path);
+      const relative = fill(step.write.path);
+      const path = join(workspace, relative);
       const content = fill(step.write.content);
       if (existsSync(path) && readFileSync(path, "utf8") === content) return undefined;
       const toolInput = { file_path: path };
-      await hook("PreToolUse", { tool_name: "Write", tool_input: toolInput });
+      // As a real CLI: HQ's denial means the file is not written, and the script fails.
+      const refusal = denied(
+        await hook("PreToolUse", { tool_name: "Write", tool_input: toolInput }),
+      );
+      if (refusal !== undefined) {
+        throw new ScriptError(`HQ denied the Write to ${relative}: ${refusal}`);
+      }
       mkdirSync(dirname(path), { recursive: true });
       writeFileSync(path, content);
       await hook("PostToolUse", { tool_name: "Write", tool_input: toolInput });

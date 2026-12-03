@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { runGit } from "@kdsah-hq/adapters-git";
 import type { FakeScriptInput } from "@kdsah-hq/adapters-agent/testing";
 import { createHarness, createPhase2World, type Phase2World } from "@kdsah-hq/daemon/testing";
 
 /**
  * P2-16 (the part that does not wait for OQ-18/OQ-19): the lead plans and proposes the team, the user
- * approves team + plan (Copilot) or Autopilot does, HQ hires the team, and every task is built, checked,
- * gated by QA and merged with one merge approval each. Spec approval (P2-06) and milestone review
+ * approves team + plan (Copilot) or Autopilot does, HQ hires the team, and every task is built inside its
+ * declared files (HQ's guard allows every write), passes the checks stage (pass-through here) and the QA
+ * gate, and is merged with one merge approval each. Spec approval (P2-06) and milestone review
  * (P2-12) join this scenario once their questions are answered.
  */
 
@@ -46,14 +48,14 @@ const LEAD: FakeScriptInput = {
     {
       mcp_try: {
         tool: "create_task",
-        args: task("Add the first greeting", "src/one.txt"),
+        args: task("Add the first greeting", "src/M1-T01.txt"),
         expect: "ok",
       },
     },
     {
       mcp_try: {
         tool: "create_task",
-        args: task("Add the second greeting", "src/two.txt"),
+        args: task("Add the second greeting", "src/M1-T02.txt"),
         expect: "ok",
       },
     },
@@ -162,49 +164,102 @@ const mergeAll = async (w: Phase2World): Promise<void> => {
       return tasks().length === 2 && tasks().every((t) => t.status === "done");
     },
     "both tasks merged",
-    100_000,
+    150_000,
   );
 };
 
-describe("Phase 2 flow (P2-16)", () => {
-  it("Copilot: the user approves team + plan once, then each merge", async () => {
-    const w = await createPhase2World(h, SCRIPTS);
-    h.defer(() => {
-      if (process.env.P2_DUMP === "1") console.log(dump(w));
+/** What every run must show once both tasks are merged. */
+const assertBuilt = async (w: Phase2World): Promise<void> => {
+  // Every write was inside the task's files: HQ's guard denied nothing.
+  expect(w.events("tool.used").filter((e) => e.decision === "denied")).toEqual([]);
+  // Both files are on the default branch.
+  for (const id of ["M1-T01", "M1-T02"]) {
+    const shown = await runGit(["--git-dir", w.bare, "show", `main:src/${id}.txt`], {
+      cwd: w.home.root,
     });
-    await w.startLead();
-    await w.until(() => w.openAction("team") !== undefined, "the team item", 60_000);
-    const team = w.openAction("team");
-    expect(team?.body).toContain("M1-T01 Add the first greeting");
-    expect((await w.resolve(team?.id ?? "", { decision: "approve" })).status).toBe(200);
+    expect(shown.stdout).toBe(`hello from ${id}\n`);
+  }
+  // One merge item per task, each for its own PR, each approved by the user.
+  const merges = w.actions("merge");
+  expect(merges.map((a) => a.taskId).sort()).toEqual(["M1-T01", "M1-T02"]);
+  expect(new Set(merges.map((a) => a.prNumber)).size).toBe(2);
+  expect(merges.map((a) => a.resolution)).toEqual(["approved", "approved"]);
+  // Only team and merge items: no question, access or escalation along the way.
+  expect(w.actions().filter((a) => a.kind !== "team" && a.kind !== "merge")).toEqual([]);
+  const hired = Object.values(w.runtime.engine.state("agents"))
+    .map((a) => a.role)
+    .sort();
+  expect(hired).toEqual(["frontend-dev", "lead", "qa"]);
+  expect(w.events("gate.passed").filter((e) => e.gate === "qa")).toHaveLength(2);
+};
 
-    await mergeAll(w);
-    const kinds = w.actions().map((a) => [a.kind, a.resolution]);
-    expect(kinds.filter(([k]) => k === "team")).toEqual([["team", "approved"]]);
-    expect(kinds.filter(([k]) => k === "merge")).toEqual([
-      ["merge", "approved"],
-      ["merge", "approved"],
-    ]);
-    expect(kinds.filter(([k]) => k !== "team" && k !== "merge")).toEqual([]);
-    const hired = Object.values(w.runtime.engine.state("agents"))
-      .map((a) => a.role)
-      .sort();
-    expect(hired).toEqual(["frontend-dev", "lead", "qa"]);
-    expect(w.events("gate.passed").length).toBeGreaterThanOrEqual(2);
-  });
+/** Runs a scenario body, printing the world's state if it fails. */
+const withDump = async (w: Phase2World, body: () => Promise<void>): Promise<void> => {
+  try {
+    await body();
+  } catch (error) {
+    console.error(dump(w));
+    throw error;
+  }
+};
 
-  it("Autopilot: team + plan inside the limits are approved without asking; merges still wait", async () => {
-    const w = await createPhase2World(h, SCRIPTS, { mode: "autopilot", maxAgents: 3 });
-    await w.startLead();
-    await w.until(
-      () => w.actions("team").some((a) => a.status === "resolved"),
-      "Autopilot to approve the team",
-      60_000,
-    );
-    expect(w.events("action.resolved").find((e) => e.resolution === "approved")?.by).toBe(
-      "autopilot",
-    );
-    await mergeAll(w);
-    expect(w.actions("merge").map((a) => a.resolution)).toEqual(["approved", "approved"]);
-  });
+describe("Phase 2 flow (P2-16)", () => {
+  it(
+    "Copilot: the user approves team + plan once, then each merge",
+    { timeout: 240_000 },
+    async () => {
+      const w = await createPhase2World(h, SCRIPTS);
+      await withDump(w, async () => {
+        await w.startLead();
+        await w.until(() => w.openAction("team") !== undefined, "the team item", 60_000);
+        const team = w.openAction("team");
+        expect(team?.body).toContain("M1-T01 Add the first greeting");
+        expect((await w.resolve(team?.id ?? "", { decision: "approve" })).status).toBe(200);
+        await mergeAll(w);
+        await assertBuilt(w);
+        expect(w.actions("team").map((a) => a.resolution)).toEqual(["approved"]);
+        expect(w.events("action.resolved").find((e) => e.actionId === team?.id)?.by).toBe("user");
+      });
+    },
+  );
+
+  it(
+    "Autopilot: team + plan inside the limits are approved without asking; merges still wait",
+    { timeout: 240_000 },
+    async () => {
+      const w = await createPhase2World(h, SCRIPTS, { mode: "autopilot", maxAgents: 3 });
+      await withDump(w, async () => {
+        await w.startLead();
+        await w.until(
+          () => w.actions("team").some((a) => a.status === "resolved"),
+          "Autopilot to approve the team",
+          60_000,
+        );
+        const team = w.actions("team");
+        expect(team.map((a) => a.resolution)).toEqual(["approved"]);
+        expect(w.events("action.resolved").find((e) => e.actionId === team[0]?.id)?.by).toBe(
+          "autopilot",
+        );
+        await mergeAll(w);
+        await assertBuilt(w);
+      });
+    },
+  );
+
+  it(
+    "Autopilot outside its limits waits for the user, as Copilot does",
+    { timeout: 120_000 },
+    async () => {
+      // Three agents with the lead, but the user allows two: the team item stays open.
+      const w = await createPhase2World(h, SCRIPTS, { mode: "autopilot", maxAgents: 2 });
+      await withDump(w, async () => {
+        await w.startLead();
+        await w.until(() => w.openAction("team") !== undefined, "the team item", 60_000);
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        expect(w.openAction("team")?.status).toBe("open");
+        expect(w.events("team.approved")).toEqual([]);
+        expect(Object.keys(w.runtime.engine.state("agents"))).toEqual(["leela"]);
+      });
+    },
+  );
 });

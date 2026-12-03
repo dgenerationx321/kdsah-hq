@@ -15,10 +15,18 @@ Stopped at / next step: PR, independent review, CI.
 3. Fake runner: `${review.prNumber}` so one QA script reviews any PR.
 4. Scenario `tests/scenario/phase2-flow.test.ts`: lead plans (`create_milestone`, `create_task`) and
    proposes the team → team item (approved by the user in Copilot, by Autopilot inside its limits) →
-   hiring → two tasks built, checked, QA-gated and merged with one merge approval each; asserts the
-   approvals: Copilot 1 team + 2 merges and nothing else; Autopilot 0 user team approvals + 2 merges.
+   hiring → two tasks built inside their declared files (no guard denial), through the checks stage
+   (pass-through in this world) and the QA gate, merged with one merge approval each (both files on the
+   default branch); asserts the approvals: Copilot 1 team + 2 merges and nothing else; Autopilot 0 user
+   team approvals + 2 merges; Autopilot outside its limits waits for the user.
+5. The fake runner treats a PreToolUse denial of a Write as a real CLI does (not written; the script
+   fails) and fills `${task.*}` in write paths.
 
 ## Waits for answers (part 2)
+
+- A QA fail round (fail, fix, pass, then the merge item) and the real checks runner with a configured
+  check, alongside the milestone flow.
+- The sample PRD lists three milestones; the gate runs the first two.
 
 - Upload and spec approval (P2-06, OQ-18/OQ-19) at the start; milestone review (P2-12, OQ-19) at the
   end of each milestone, then milestone 2; the runbook for the real run (OQ-17).

@@ -147,6 +147,8 @@ export const createPhase2World = async (
   return {
     daemon,
     home,
+    /** The project's remote (a local bare repository). */
+    bare,
     projectId,
     runtime,
     /** Starts the lead's session (the spec flow does this once it exists, P2-06). */
