@@ -11,6 +11,7 @@ export type CliCommand =
   | "doctor"
   | "passkeys-add"
   | "passkeys-reset"
+  | "sandbox"
   | "help"
   | "version";
 
@@ -21,6 +22,8 @@ export interface CliArgs {
   port?: string;
   /** Answer to the "same remote / second clone" question without a prompt. */
   onRemoteExists?: "open-existing" | "create-new";
+  /** `sandbox`: where hired agents run on this machine (ADR 0037). */
+  sandboxMode?: "sbx" | "lite";
 }
 
 /** Wrong command-line usage: shown with the usage text, exit code 2. */
@@ -44,6 +47,8 @@ Commands:
   doctor             Check this machine's setup
   passkeys add       Open HQ's passkey page in your browser (agents start only after one exists)
   passkeys reset     Forget every passkey (stops every agent first); then add a new one
+  sandbox <sbx|lite> Where hired agents run on this machine: sbx (an isolated sandbox each)
+                     or lite (local processes, for your own trusted repos)
 
 Options:
   --port <n>         Port for a daemon this run starts (default 7420)
@@ -61,6 +66,7 @@ const COMMANDS = new Set([
   "emergency-stop",
   "doctor",
   "passkeys",
+  "sandbox",
 ]);
 
 /** Parses the command line (§1.17 CLI). Wrong usage throws `UsageError` (exit code 2). */
@@ -96,6 +102,12 @@ export const parseCli = (argv: readonly string[]): CliArgs => {
       throw new UsageError("Use: npx kdsah-hq passkeys add, or npx kdsah-hq passkeys reset");
     }
     return { command: second === "add" ? "passkeys-add" : "passkeys-reset" };
+  }
+  if (first === "sandbox") {
+    if ((second !== "sbx" && second !== "lite") || rest.length > 0) {
+      throw new UsageError("Use: npx kdsah-hq sandbox sbx, or npx kdsah-hq sandbox lite");
+    }
+    return { command: "sandbox", sandboxMode: second };
   }
   const command = (first ?? "open") as CliCommand;
   if (

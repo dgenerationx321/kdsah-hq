@@ -4,8 +4,8 @@ Spec: full-project.md §1.9, §2.4; ADR 0025 §5, ADR 0035, ADR 0036.
 Goal: the lead can change or cancel an approved task that has not started; the change waits for the
 plan-change approval (the next `propose_team`), the task is held meanwhile, and approval applies it.
 Branch: `feat/p2-plan-change`
-Status: In progress (autonomous mode)
-Stopped at / next step: PR, independent review, CI.
+Status: Done (PR #52 merged 2026-12-03)
+Stopped at / next step: done.
 
 ## Steps
 

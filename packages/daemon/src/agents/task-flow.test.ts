@@ -707,7 +707,16 @@ describe("rate limits and revert (P2-14)", () => {
     expect(reverted.status).toBe(200);
     const { revertPrNumber } = (await reverted.json()) as { revertPrNumber: number };
     expect(revertPrNumber).toBeGreaterThan(1);
-    expect(task(s.daemon, s.projectId)?.status).toBe("todo");
+    // Back to todo (the scheduler may already have assigned it again by now, so read the log).
+    expect(
+      [...s.runtime.store.since(0)].some(
+        (e) =>
+          e.type === "task.status" &&
+          e.taskId === "M1-T01" &&
+          e.from === "reverted" &&
+          e.to === "todo",
+      ),
+    ).toBe(true);
     expect([...s.runtime.store.since(0)].find((e) => e.type === "task.reverted")).toMatchObject({
       taskId: "M1-T01",
       prNumber: 1,

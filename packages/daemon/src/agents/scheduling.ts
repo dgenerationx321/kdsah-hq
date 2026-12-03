@@ -18,6 +18,24 @@ const RUNNING: ReadonlySet<AgentStatus> = new Set<AgentStatus>([
 export const defaultMachineMax = (): number =>
   suggestedMaxAgents(availableParallelism(), Math.round(totalmem() / 1024 ** 3));
 
+/**
+ * Agents running across every project this daemon runs (§1.4): each agent running a session for work,
+ * plus each agent holding a working task — in paused projects too.
+ */
+export const machineRunning = (registry: ProjectRegistry, projects: readonly string[]): number =>
+  projects.reduce((sum, id) => {
+    const engine = registry.runtime(id).engine;
+    const running = new Set(
+      Object.values(engine.state("agents"))
+        .filter((a) => RUNNING.has(a.status))
+        .map((a) => a.id as string),
+    );
+    for (const t of Object.values(engine.state("tasks"))) {
+      if (WORKING.has(t.status) && t.assignee !== undefined) running.add(t.assignee);
+    }
+    return sum + running.size;
+  }, 0);
+
 export interface Scheduled {
   assignments: Assignment[];
   /** `task.assigned` and a message to each agent saying what it got. */
@@ -39,18 +57,7 @@ export const scheduleProject = (
   // The machine limit counts concurrent agents across projects (§1.4): every agent running a session
   // for work, plus every agent holding a working task — in paused projects too, since pausing assigns
   // nothing new but does not stop the agents already running.
-  const runningEverywhere = deps.projects().reduce((sum, id) => {
-    const engine = registry.runtime(id).engine;
-    const running = new Set(
-      Object.values(engine.state("agents"))
-        .filter((a) => RUNNING.has(a.status))
-        .map((a) => a.id as string),
-    );
-    for (const t of Object.values(engine.state("tasks"))) {
-      if (WORKING.has(t.status) && t.assignee !== undefined) running.add(t.assignee);
-    }
-    return sum + running.size;
-  }, 0);
+  const runningEverywhere = machineRunning(registry, deps.projects());
   const tasks = project.engine.state("tasks");
   const assignments = tick({
     paused: registry.get(projectId).status !== "active",

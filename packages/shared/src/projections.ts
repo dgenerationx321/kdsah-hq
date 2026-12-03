@@ -3,6 +3,7 @@ import type { GateReport } from "./events/common.js";
 import type { ActionKind } from "./events/ops.js";
 import type { AgentId, MilestoneId, TaskId } from "./ids.js";
 import type { WorkerRole } from "./plan-fields.js";
+import type { HqEventOf } from "./events/index.js";
 import type { ProposeTeamInput } from "./mcp.js";
 import type {
   AgentCli,
@@ -324,3 +325,11 @@ export interface PlanChangeRow {
   reason: string;
 }
 export type PlanChangesState = Readonly<Record<string, PlanChangeRow>>;
+
+/** The team as last approved (ADR 0035, 0037): what hiring reconciles the agents with. */
+export interface ApprovedTeamRow {
+  proposalId: string;
+  agents: HqEventOf<"team.approved">["agents"];
+  approvedAt: string;
+}
+export type ApprovedTeamState = Readonly<Record<string, ApprovedTeamRow>>;

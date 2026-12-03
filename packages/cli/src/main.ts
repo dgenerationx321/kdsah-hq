@@ -6,6 +6,7 @@ import { callOk } from "./client.js";
 import { openInBrowser } from "./commands/browser.js";
 import { formatSetupReport } from "./commands/doctor.js";
 import { openProject } from "./commands/open.js";
+import { writeSandboxMode } from "./commands/settings.js";
 import { formatProjects, listProjects, resolveProject } from "./commands/projects.js";
 import { ensureDaemon, findRunningDaemon, stopDaemon, type DaemonDeps } from "./daemon.js";
 import type { CliIo } from "./io.js";
@@ -158,6 +159,18 @@ export const runCli = async (argv: readonly string[], deps: CliDeps): Promise<nu
             : "Every passkey was removed (no agents were connected).",
         );
         io.out("Add a new passkey before starting agents again: npx kdsah-hq passkeys add");
+        return 0;
+      }
+      case "sandbox": {
+        const mode = args.sandboxMode;
+        if (mode === undefined)
+          throw new UsageError("Use: npx kdsah-hq sandbox sbx, or npx kdsah-hq sandbox lite");
+        writeSandboxMode(deps.home, mode);
+        io.out(
+          mode === "sbx"
+            ? "Hired agents will run in Docker Sandboxes (sbx), one isolated sandbox each."
+            : "Hired agents will run as local processes (Lite mode): use it only for your own trusted repos.",
+        );
         return 0;
       }
       case "stop": {

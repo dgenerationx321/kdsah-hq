@@ -7,3 +7,10 @@ export {
   type SchedulerInput,
   type SchedulerLimits,
 } from "./tick.js";
+export {
+  AGENT_NAMES,
+  reconcileTeam,
+  type Hire,
+  type HiringInput,
+  type HiringPlan,
+} from "./hiring.js";

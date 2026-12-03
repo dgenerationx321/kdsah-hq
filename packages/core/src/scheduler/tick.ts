@@ -13,7 +13,7 @@ import {
 import { patternsOverlap } from "../plan/overlap.js";
 
 /** Task states that hold their paths (ADR 0023): from assignment until merged or abandoned. */
-const HOLDING: ReadonlySet<TaskStatus> = new Set<TaskStatus>([
+export const HOLDING: ReadonlySet<TaskStatus> = new Set<TaskStatus>([
   "assigned",
   "in_progress",
   "checks",
