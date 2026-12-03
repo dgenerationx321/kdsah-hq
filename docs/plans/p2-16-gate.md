@@ -4,8 +4,10 @@ Spec: full-project.md §1.9, Part 3 Phase 2 gate; phase-2.md P2-16; OQ-17, OQ-18
 Goal: the Phase 2 flow proven end to end with fake agents in real processes, in Copilot and Autopilot,
 with the approval kinds and counts asserted; the sample PRD in `benchmarks/`.
 Branch: `feat/p2-gate-flow`
-Status: In progress (autonomous mode)
-Stopped at / next step: PR, independent review, CI.
+Status: Part 1 done (PR #54 merged 2026-12-03); part 2 waits for OQ-17, OQ-18, OQ-19
+Stopped at / next step: every Phase 2 task that does not wait for an answer is merged. Next, once the user
+answers OQ-18/OQ-19: P2-06 (PRD ingest, spec, approval 1), P2-12 (milestone completion, approval 4),
+then part 2 of this gate; OQ-17 decides how the real-agent run happens.
 
 ## Built here
 
