@@ -114,6 +114,10 @@ export const registerHookRoutes = (
       }
       if (!parsed.success)
         throw hqErrorFromZod("VALIDATION_FAILED", `${hook} payload is not valid`, parsed.error);
+      // §1.8/§1.12: a Notification or Stop may report a rate limit (ADR 0033).
+      if (hook === "Notification" || hook === "Stop") {
+        guard.detectRateLimit?.(caller.projectId, caller.agent.id, hook, parsed.data);
+      }
       // §1.14: each Stop brings the turn's usage, read from the CLI's transcript (ADR 0032).
       const transcript = parsed.data.transcript_path;
       if (hook === "Stop" && typeof transcript === "string" && transcript !== "") {

@@ -13,6 +13,8 @@ import {
   overBudget,
   ratesFor,
   resumePrompt,
+  rateLimitPauses,
+  rateLimitResumes,
   scanWatchdog,
   sumByModel,
   usdOf,
@@ -141,6 +143,15 @@ export interface AgentSupervisor {
    */
   emergencyStop(projectId?: string): Promise<{ stopped: string[]; failed: string[] }>;
   /** Records an agent's new usage from the transcript its Stop hook names (§1.14, ADR 0032). */
+  /** A Notification or Stop hook that may report a rate limit (ADR 0033). */
+  detectRateLimit(
+    projectId: string,
+    agentId: string,
+    hook: "Notification" | "Stop",
+    payload: unknown,
+  ): void;
+  /** Reverts a done task: a revert PR is opened and the task goes back to todo (§1.12, ADR 0033). */
+  revertTask(projectId: string, taskId: string): Promise<{ revertPrNumber: number }>;
   recordUsage(projectId: string, agentId: string, transcriptPath: string, sessionId?: string): void;
   /**
    * Whether any agent session is alive, asked of the session hosts themselves. A project whose
@@ -393,6 +404,7 @@ export const createAgentSupervisor = (deps: {
         await runtime.sessionHost.start(agent, command, workspace, {});
       }
       deps.mirrors?.attach(projectId, agentId, runtime.sessionHost);
+      watchOutput(projectId, agentId);
     } catch (error: unknown) {
       // No session: its sandbox (a Lite proxy) goes too, and the token minted for it must not stay
       // valid (it may already be on disk).
@@ -1070,6 +1082,147 @@ export const createAgentSupervisor = (deps: {
     await stopProjectNow(projectId);
   };
 
+  /** Each agent's terminal output since its last Stop (scanned for rate limits, then cleared). */
+  const outputSinceStop = new Map<string, string>();
+  const OUTPUT_KEEP = 8 * 1024;
+
+  /** Starts keeping an agent's terminal output for the rate-limit check (ADR 0033 §1). */
+  const watchOutput = (projectId: string, agentId: string): void => {
+    const key = `${projectId}/${agentId}`;
+    outputSinceStop.delete(key);
+    runtimeFor(projectId).sessionHost.onOutput(agentId, (chunk) => {
+      const text = (outputSinceStop.get(key) ?? "") + chunk;
+      outputSinceStop.set(key, text.length > OUTPUT_KEEP ? text.slice(-OUTPUT_KEEP) : text);
+    });
+  };
+
+  /**
+   * A hook that may report a rate limit (§1.8 Notification; Stop with the turn's output; ADR 0033): the
+   * agent's adapter decides, and the agent and its account's other agents pause until the reset.
+   */
+  const detectRateLimitNow = (
+    projectId: string,
+    agentId: string,
+    hook: "Notification" | "Stop",
+    payload: unknown,
+  ): void => {
+    const project = registry.runtime(projectId);
+    const agent = project.engine.state("agents")[agentId];
+    if (agent === undefined) return;
+    const adapter = runtimeFor(projectId).adapterFor(agent);
+    const key = `${projectId}/${agentId}`;
+    let info = adapter.isRateLimited({ hook, agentId: agent.id, payload });
+    if (info === null && hook === "Stop") {
+      const output = outputSinceStop.get(key) ?? "";
+      if (output !== "") info = adapter.isRateLimited(output);
+    }
+    if (hook === "Stop") outputSinceStop.delete(key); // each turn's output is checked once
+    if (info === null) return;
+    const pauses = rateLimitPauses({
+      agents: project.engine.state("agents"),
+      agentId: agent.id,
+      resetAt: info.resetAt,
+      now: Date.now(),
+    });
+    append(
+      project,
+      pauses.flatMap((p): HqEvent[] => [
+        {
+          type: "ratelimit.paused",
+          agentId: p.agentId as AgentId,
+          ...(p.accountId === undefined ? {} : { accountId: p.accountId }),
+          resetAt: p.resetAt,
+        },
+        {
+          type: "agent.state",
+          agentId: p.agentId as AgentId,
+          status: "paused",
+          reason: "rate_limit",
+          resetAt: p.resetAt,
+        },
+      ]),
+    );
+  };
+
+  /**
+   * Agents paused for a rate limit whose reset time has passed go back to work (ADR 0033 §3): idle again,
+   * the wake nudge into a live session, or a start with the resume prompt when it has work and no session.
+   */
+  const resumeRateLimitedNow = async (projectId: string): Promise<void> => {
+    if (registry.get(projectId).status !== "active") return;
+    const project = registry.runtime(projectId);
+    const runtime = runtimeFor(projectId);
+    for (const agentId of rateLimitResumes(project.engine.state("agents"), Date.now())) {
+      append(project, [
+        { type: "ratelimit.resumed", agentId: agentId as AgentId },
+        { type: "agent.state", agentId: agentId as AgentId, status: "idle" },
+      ]);
+      try {
+        if (await runtime.sessionHost.isAlive(agentId)) {
+          runtime.sessionHost.write(agentId, WAKE_NUDGE);
+          continue;
+        }
+        const task = Object.values(project.engine.state("tasks")).find(
+          (t) => t.assignee === agentId && ACTIVE_TASK_STATES.includes(t.status),
+        );
+        if (task !== undefined && deps.canStartAgents?.() !== false) {
+          await startAgentNow(
+            projectId,
+            agentId,
+            resumePrompt(task, latestHandoff(project, task.id)),
+          );
+        }
+      } catch (error) {
+        logger.warn({ err: error, projectId, agentId }, "could not resume a rate-limited agent");
+      }
+    }
+  };
+
+  /**
+   * Reverts a done task (§1.12 "Revert task", ADR 0033 §4): the provider opens a revert PR for its merged
+   * PR (with the user's rate reserve), and the task goes back to `todo`.
+   */
+  const revertTaskNow = async (
+    projectId: string,
+    taskId: string,
+  ): Promise<{ revertPrNumber: number }> => {
+    const project = registry.runtime(projectId);
+    const task = project.engine.state("tasks")[taskId];
+    if (task === undefined)
+      throw new HqError("NOT_FOUND", `No task ${taskId} in project ${projectId}`);
+    if (task.status !== "done" || task.prNumber === undefined) {
+      throw new HqError(
+        "CONFLICT",
+        `Task ${taskId} is ${task.status}; only a done task with a merged PR can be reverted`,
+      );
+    }
+    const provider = runtimeFor(projectId).provider;
+    const revert = await (provider.forUserAction?.() ?? provider).revert(task.prNumber);
+    const current = project.engine.state("tasks")[taskId];
+    if (current?.status !== "done") {
+      throw new HqError(
+        "CONFLICT",
+        `Task ${taskId} changed while the revert was opened (PR #${String(revert.number)})`,
+      );
+    }
+    append(project, [
+      {
+        type: "task.reverted",
+        taskId: current.id,
+        prNumber: task.prNumber,
+        revertPrNumber: revert.number,
+      },
+      {
+        type: "task.status",
+        taskId: current.id,
+        from: "reverted",
+        to: "todo",
+        reason: "reverted by the user",
+      },
+    ]);
+    return { revertPrNumber: revert.number };
+  };
+
   const wiredProjects = (): string[] =>
     registry.list().flatMap((project) => (lookup(project.id) === undefined ? [] : [project.id]));
 
@@ -1138,11 +1291,12 @@ export const createAgentSupervisor = (deps: {
       watchdogTimer ??= setInterval(() => {
         for (const projectId of wiredProjects()) {
           if (pendingRecovery.has(projectId)) continue;
-          void onceQueued(projectId, "watchdog", () => watchdogNow(projectId))?.catch(
-            (error: unknown) => {
-              if (!stopping) logger.warn({ err: error, projectId }, "watchdog pass failed");
-            },
-          );
+          void onceQueued(projectId, "watchdog", async () => {
+            await resumeRateLimitedNow(projectId);
+            await watchdogNow(projectId);
+          })?.catch((error: unknown) => {
+            if (!stopping) logger.warn({ err: error, projectId }, "watchdog pass failed");
+          });
         }
       }, wiring.watchdogMs ?? 60_000);
       watchdogTimer.unref();
@@ -1151,6 +1305,16 @@ export const createAgentSupervisor = (deps: {
       clockTimer ??= setInterval(checkClock, wiring.clockMs ?? 15_000);
       clockTimer.unref();
     },
+    detectRateLimit(projectId, agentId, hook, payload) {
+      if (lookup(projectId) === undefined || stopping) return;
+      void queued(projectId, () => {
+        detectRateLimitNow(projectId, agentId, hook, payload);
+        return Promise.resolve();
+      }).catch((error: unknown) => {
+        logger.warn({ err: error, projectId, agentId }, "could not check for a rate limit");
+      });
+    },
+    revertTask: (projectId, taskId) => queued(projectId, () => revertTaskNow(projectId, taskId)),
     recordUsage(projectId, agentId, transcriptPath, sessionId) {
       if (lookup(projectId) === undefined || stopping) return;
       void queued(projectId, () =>

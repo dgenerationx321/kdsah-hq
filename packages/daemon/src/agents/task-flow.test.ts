@@ -630,6 +630,62 @@ describe("cost (P2-15)", () => {
   });
 });
 
+describe("rate limits and revert (P2-14)", () => {
+  it("a rate limit pauses the agent until the reset, then it resumes and starts on its task", async () => {
+    const s = await setup({ wiring: { watchdogMs: 150 } });
+    const resetAt = new Date(Date.now() + 1_500).toISOString();
+    s.daemon.supervisor?.detectRateLimit(s.projectId, "meera", "Notification", {
+      message: `FAKE_RATE_LIMIT reset=${resetAt} (try again later)`,
+    });
+    await until(
+      () => s.runtime.engine.state("agents").meera?.status === "paused",
+      "the agent to pause",
+    );
+    expect(s.runtime.engine.state("agents").meera).toMatchObject({
+      reason: "rate_limit",
+      resetAt,
+    });
+    // Its task is untouched.
+    expect(task(s.daemon, s.projectId)?.status).toBe("assigned");
+    await until(
+      () => [...s.runtime.store.since(0)].some((e) => e.type === "ratelimit.resumed"),
+      "the agent to resume after the reset",
+    );
+    await until(() => s.sessions.isAlive("meera"), "the agent to start on its task again");
+  });
+
+  it("a Notification without a limit changes nothing", async () => {
+    const s = await setup();
+    s.daemon.supervisor?.detectRateLimit(s.projectId, "meera", "Notification", {
+      message: "Claude needs your permission to use Bash",
+    });
+    await new Promise((r) => setTimeout(r, 300));
+    expect([...s.runtime.store.since(0)].some((e) => e.type === "ratelimit.paused")).toBe(false);
+  });
+
+  it("reverts a done task: a revert PR is opened and the task goes back to todo", async () => {
+    const s = await setup();
+    const item = await toReady(s);
+    const early = await h.api(s.daemon, `/api/projects/${s.projectId}/tasks/M1-T01/revert`, {
+      method: "POST",
+    });
+    expect(early.status).toBe(409); // not merged yet
+    expect((await resolve(s, item.id, "approve")).status).toBe(200);
+    const reverted = await h.api(s.daemon, `/api/projects/${s.projectId}/tasks/M1-T01/revert`, {
+      method: "POST",
+    });
+    expect(reverted.status).toBe(200);
+    const { revertPrNumber } = (await reverted.json()) as { revertPrNumber: number };
+    expect(revertPrNumber).toBeGreaterThan(1);
+    expect(task(s.daemon, s.projectId)?.status).toBe("todo");
+    expect([...s.runtime.store.since(0)].find((e) => e.type === "task.reverted")).toMatchObject({
+      taskId: "M1-T01",
+      prNumber: 1,
+      revertPrNumber,
+    });
+  });
+});
+
 describe("passkey binding and reset (ADR 0011)", () => {
   it("a confirmation covers the PR head: after a new push it no longer approves", async () => {
     const s = await setup();
