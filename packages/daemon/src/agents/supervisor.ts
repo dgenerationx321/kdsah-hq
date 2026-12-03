@@ -510,6 +510,32 @@ export const createAgentSupervisor = (deps: {
     });
   };
 
+  /** When a lead was last started for its unread messages (project): at most every 2 minutes. */
+  const leadMailAt = new Map<string, number>();
+
+  /**
+   * A lead with messages it has not read and no session (its CLI exited or crashed) is started, in an
+   * active project and within the machine's free agents, at most every 2 minutes (ADR 0039): a decision
+   * sent to the lead is never left unread.
+   */
+  const leadMailNow = async (projectId: string): Promise<void> => {
+    if (registry.get(projectId).status !== "active") return;
+    const project = registry.runtime(projectId);
+    const lead = Object.values(project.engine.state("agents")).find(
+      (a) => a.role === "lead" && a.status !== "stopped",
+    );
+    if (lead === undefined || lead.status === "provisioning" || lead.status === "paused") return;
+    const unread = Object.values(project.engine.state("messages")).some(
+      (m) => m.deliveredAt === undefined && (m.toId === "lead" || m.toId === lead.id),
+    );
+    if (!unread) return;
+    if (Date.now() - (leadMailAt.get(projectId) ?? 0) < 2 * 60_000) return;
+    if (await runtimeFor(projectId).sessionHost.isAlive(lead.id)) return;
+    if (machineMax - machineRunning(registry, wiredProjects()) <= 0) return;
+    leadMailAt.set(projectId, Date.now());
+    await startAgentNow(projectId, lead.id, leadStartPrompt(project));
+  };
+
   /** Projects whose user was told hiring waits for a sandbox mode (once per daemon run). */
   const sandboxTold = new Set<string>();
   /** When a team agent whose start failed may be tried again, and how many tries so far. */
@@ -616,6 +642,9 @@ export const createAgentSupervisor = (deps: {
     });
     await reviewsNow(projectId).catch((error: unknown) => {
       logger.warn({ err: error, projectId }, "milestone review pass failed");
+    });
+    await leadMailNow(projectId).catch((error: unknown) => {
+      logger.warn({ err: error, projectId }, "could not start the lead for its messages");
     });
     const { assignments, events } = scheduleProject(projectId, {
       registry,

@@ -50,7 +50,9 @@ path, sha256, actionId, questions }` and opens the `spec` item (its body lists t
 7. **Reaching the lead:** after every decision the lead must act on (spec, team, escalation), HQ nudges a
    live idle lead, or starts a lead whose session is gone (active project, within the machine's free
    agents) with the prompt that fits where the project stands — so a lead that exited after sending its
-   spec still plans once the spec is approved.
+   spec still plans once the spec is approved. Each scheduler pass also starts a lead that has unread
+   messages and no session (at most every 2 minutes), so a nudge lost to an exiting CLI never leaves a
+   decision unread.
 8. **State:** a `spec` projection keeps the inputs and the spec's status, version, path and questions.
 
 ## Consequences
