@@ -132,6 +132,9 @@ export const createPhase2World = async (
   );
   h.defer(async () => {
     if (daemon.registry.get(projectId).status === "active") daemon.registry.pause(projectId);
+    // Let work already queued for the project (a lead started for its milestone review, a merge) finish,
+    // so no clone or session is still starting when the folders are removed (Windows locks them).
+    await daemon.supervisor?.reconcile(projectId).catch(() => undefined);
     const ids = Object.keys(runtime.engine.state("agents"));
     for (const host of hosts) {
       for (const id of ids) await host.kill(id).catch(() => undefined);
