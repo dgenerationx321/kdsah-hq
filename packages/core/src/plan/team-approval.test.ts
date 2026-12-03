@@ -90,9 +90,21 @@ const PROPOSAL = proposeTeam.parse({
   estimate: { milestones: 1, tokensByMilestone: ["low"] },
 });
 
+/** Role types as the role files give them (pm is on-demand, §1.10). */
+const ROLE_TYPES = {
+  lead: "always-on",
+  "frontend-dev": "always-on",
+  "backend-dev": "always-on",
+  qa: "gate",
+  "security-engineer": "gate",
+  reviewer: "gate",
+  pm: "on-demand",
+} as const;
+
 const ctx = (events: readonly unknown[] = DRAFT): TeamContext => ({
   state: replay(events),
-  catalog: ["lead", "frontend-dev", "backend-dev", "qa", "security-engineer", "reviewer", "devops"],
+  catalog: Object.keys(ROLE_TYPES),
+  roleTypes: ROLE_TYPES,
   machineMax: 6,
   ids,
 });
@@ -177,6 +189,59 @@ describe("proposeTeamOutcome", () => {
   });
 });
 
+describe("proposal rules from the review", () => {
+  it("refuses a type that contradicts the role file, and a role listed twice", () => {
+    const wrongType = {
+      ...PROPOSAL,
+      agents: [
+        ...PROPOSAL.agents,
+        {
+          role: "pm",
+          count: 1,
+          type: "always-on" as const,
+          cli: "claude" as const,
+          why: "Keeps the backlog tidy",
+        },
+      ],
+    };
+    expect(proposeTeamOutcome(ctx(), wrongType, COPILOT)).toMatchObject({
+      refused: expect.stringContaining(
+        "pm's role file says on-demand, not always-on; drop type or set it to on-demand",
+      ) as string,
+    });
+    const twice = {
+      ...PROPOSAL,
+      agents: [...PROPOSAL.agents, PROPOSAL.agents[1] ?? PROPOSAL.agents[0]],
+    };
+    expect(proposeTeamOutcome(ctx(), twice as typeof PROPOSAL, COPILOT)).toMatchObject({
+      refused: expect.stringContaining(
+        "reviewer is listed twice; give each role one line and use count",
+      ) as string,
+    });
+  });
+
+  it("refuses a proposal too long to show whole, rather than cutting the plan", () => {
+    const many: Record<string, unknown>[] = [...DRAFT];
+    for (let i = 2; i <= 120; i += 1) {
+      many.push({
+        ...DRAFT[2],
+        taskId: `M1-T${String(i).padStart(2, "0")}`,
+        title: `Add page number ${String(i)} with a fairly long descriptive title`,
+        files: [`web/p${String(i)}/**`],
+      });
+    }
+    expect(proposeTeamOutcome(ctx(many), PROPOSAL, COPILOT)).toMatchObject({
+      refused: expect.stringContaining("The proposal is too long for the user to read") as string,
+    });
+  });
+
+  it("shows the plan before the lead's reason", () => {
+    const events = eventsOf(proposeTeamOutcome(ctx(), PROPOSAL, COPILOT));
+    const body = events[1]?.type === "action.created" ? (events[1].body ?? "") : "";
+    expect(body.indexOf("M1-T01")).toBeLessThan(body.indexOf("Why: "));
+  });
+});
+
 describe("autopilotAllows", () => {
   const check = validateTeam({
     proposal: PROPOSAL,
@@ -200,7 +265,7 @@ describe("autopilotAllows", () => {
     ["daily budget spent", { dailyBudgetUsd: 5, spentTodayUsd: 5 }],
   ])("waits for the user: %s", (_name, over) => {
     const limits = { ...base, ...over } as AutopilotLimits;
-    expect(autopilotAllows(limits, PROPOSAL, check)).toBe(false);
+    expect(autopilotAllows(limits, PROPOSAL, check, ROLE_TYPES)).toBe(false);
   });
 
   it("waits for an on-demand role the user did not allow, and for custom roles", () => {
@@ -217,11 +282,46 @@ describe("autopilotAllows", () => {
         },
       ],
     };
-    expect(autopilotAllows({ ...base, maxAgents: 4 }, onDemand, check)).toBe(false);
+    expect(autopilotAllows({ ...base, maxAgents: 4 }, onDemand, check, ROLE_TYPES)).toBe(false);
     expect(
-      autopilotAllows({ ...base, maxAgents: 4, allowedOnDemandRoles: ["devops"] }, onDemand, check),
+      autopilotAllows(
+        { ...base, maxAgents: 4, allowedOnDemandRoles: ["devops"] },
+        onDemand,
+        check,
+        ROLE_TYPES,
+      ),
     ).toBe(true);
-    expect(autopilotAllows(base, PROPOSAL, { ...check, customRoles: ["data-eng"] })).toBe(false);
+    expect(
+      autopilotAllows(base, PROPOSAL, { ...check, customRoles: ["data-eng"] }, ROLE_TYPES),
+    ).toBe(false);
+  });
+
+  it("reads on-demand from the role file, not from the proposal", () => {
+    const pm = (type?: "always-on") => ({
+      ...PROPOSAL,
+      agents: [
+        ...PROPOSAL.agents,
+        {
+          role: "pm",
+          count: 1,
+          cli: "claude" as const,
+          why: "Keeps the backlog tidy",
+          ...(type === undefined ? {} : { type }),
+        },
+      ],
+    });
+    expect(autopilotAllows({ ...base, maxAgents: 4 }, pm(), check, ROLE_TYPES)).toBe(false);
+    expect(autopilotAllows({ ...base, maxAgents: 4 }, pm("always-on"), check, ROLE_TYPES)).toBe(
+      false,
+    );
+    expect(
+      autopilotAllows(
+        { ...base, maxAgents: 4, allowedOnDemandRoles: ["pm"] },
+        pm(),
+        check,
+        ROLE_TYPES,
+      ),
+    ).toBe(true);
   });
 });
 

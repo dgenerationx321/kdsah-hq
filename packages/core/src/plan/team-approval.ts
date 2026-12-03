@@ -18,6 +18,8 @@ export interface TeamContext {
   state: PlannerState & { agents: AgentsState };
   /** The role catalog (§1.10). */
   catalog: readonly string[];
+  /** Each catalog role's type from its role file: what Autopilot trusts, never the proposal's claim. */
+  roleTypes: Readonly<Record<string, "always-on" | "gate" | "on-demand">>;
   machineMax: number;
   accountMax?: Partial<Record<"claude" | "codex", number>>;
   dailyBudgetUsd?: number;
@@ -113,20 +115,21 @@ const describe = (ctx: TeamContext, proposal: ProposeTeamInput, check: TeamCheck
       .map((t) => `  - ${t.id} ${t.title} (${t.role}, ${t.size})`);
     return [`- ${id} ${title}${state.milestones[id] === undefined ? "" : " (approved)"}`, ...tasks];
   });
+  // The plan comes first, and is never cut: the caller refuses a proposal too long to show whole,
+  // so everything approval records is on the item.
   const lines = [
-    proposal.reason,
-    "",
-    `Team (at most ${String(proposal.parallelMax)} tasks at once):`,
-    ...team,
-    "",
     drafts.length === 0 && milestoneIds.length === 0
       ? "Plan: no changes."
       : `Plan to approve: ${String(milestoneIds.length)} milestones, ${String(drafts.length)} tasks.`,
     ...plan.flat(),
+    "",
+    `Team (at most ${String(proposal.parallelMax)} tasks at once):`,
+    ...team,
+    "",
+    `Why: ${proposal.reason}`,
     ...(check.notes.length === 0 ? [] : ["", "Notes:", ...check.notes.map((n) => `- ${n}`)]),
   ];
-  const text = lines.join("\n");
-  return text.length > BODY_MAX ? `${text.slice(0, BODY_MAX - 1)}…` : text;
+  return lines.join("\n");
 };
 
 /**
@@ -138,12 +141,14 @@ export const autopilotAllows = (
   limits: AutopilotLimits,
   proposal: ProposeTeamInput,
   check: TeamCheck,
+  roleTypes: TeamContext["roleTypes"],
 ): boolean => {
   if (limits.mode !== "autopilot" || limits.maxAgents === undefined) return false;
   const total = proposal.agents.reduce((sum, a) => sum + a.count, 0) + 1;
   if (total > limits.maxAgents) return false;
   if (check.customRoles.length > 0) return false;
-  const onDemand = proposal.agents.filter((a) => a.type === "on-demand");
+  // The role file says what a role is; the proposal's `type` is only a hint (a custom role has none).
+  const onDemand = proposal.agents.filter((a) => (roleTypes[a.role] ?? a.type) === "on-demand");
   if (onDemand.some((a) => !limits.allowedOnDemandRoles.includes(a.role))) return false;
   if (limits.dailyBudgetUsd !== undefined && limits.spentTodayUsd >= limits.dailyBudgetUsd) {
     return false;
@@ -175,10 +180,24 @@ export const proposeTeamOutcome = (
     };
   }
   const check = checkTeam(ctx, proposal);
-  if (check.problems.length > 0) {
+  const typeClashes = proposal.agents.flatMap((a) => {
+    const real = ctx.roleTypes[a.role];
+    return a.type !== undefined && real !== undefined && a.type !== real
+      ? [`${a.role}'s role file says ${real}, not ${a.type}; drop type or set it to ${real}`]
+      : [];
+  });
+  const problems = [...check.problems.map((p) => p.message), ...typeClashes];
+  if (problems.length > 0) {
     return {
-      refused: `The team cannot be proposed: ${listed(check.problems.map((p) => p.message))}`,
+      refused: `The team cannot be proposed: ${listed(problems)}`,
       fix: "Change the proposal and call propose_team again.",
+    };
+  }
+  const body = describe(ctx, proposal, check);
+  if (body.length > BODY_MAX) {
+    return {
+      refused: `The proposal is too long for the user to read in one item (${String(body.length)} characters; at most ${String(BODY_MAX)})`,
+      fix: "Approve fewer milestones now (plan the later ones after this one), or shorten the reason and the why lines.",
     };
   }
   const proposalId = ctx.ids.next();
@@ -193,11 +212,11 @@ export const proposeTeamOutcome = (
       actionId,
       kind: "team",
       title: changesPlan ? "Approve the team and the plan" : "Approve the team change",
-      body: describe(ctx, proposal, check),
+      body,
       ref: `proposal:${proposalId}`,
     },
   ];
-  const autoApproved = autopilotAllows(limits, proposal, check);
+  const autoApproved = autopilotAllows(limits, proposal, check, ctx.roleTypes);
   if (autoApproved) {
     const row: TeamProposalRow = {
       proposalId,

@@ -11,6 +11,7 @@ import {
 import { checkAccessDecision, parseAccessApproval, resolveAccess } from "../../actions/access.js";
 import { answerQuestion } from "../../actions/question.js";
 import {
+  decideTeam,
   parseTeamDecision,
   proposalOf,
   resolveTeam,
@@ -117,6 +118,16 @@ export const registerActionRoutes = (
       const run = prepare(runtime, action, decision, payload);
       if (run.kind === "merge" && supervisor?.isWired(project.id) !== true) {
         throw new HqError("CONFLICT", "No agents or git provider are connected for this project");
+      }
+      // A team decision HQ would refuse (an edit that breaks a rule, a plan with problems now) is
+      // refused before the passkey confirmation is spent; it is decided again after the check.
+      if (run.kind === "team") {
+        decideTeam(
+          runtime,
+          action,
+          run.decision,
+          teamContext(runtime, registry.config(project.id), machineMax()),
+        );
       }
       // Every approval point needs the user's passkey for exactly this decision, payload and (for a
       // merge) PR head (ADR 0011).

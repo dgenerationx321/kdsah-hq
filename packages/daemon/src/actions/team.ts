@@ -10,18 +10,22 @@ import {
   SendBackPayloadSchema,
   TeamEditPayloadSchema,
   type ActionRow,
+  type HqEvent,
   type IdGen,
   type ProjectJson,
   type ResolveDecision,
   type TeamEditPayload,
   type TeamProposalRow,
 } from "@kdsah-hq/shared";
-import { V1_ROLES } from "@kdsah-hq/skills";
+import { loadRole, V1_ROLES } from "@kdsah-hq/skills";
 import { budgetStatus } from "../cost/status.js";
 import { newOpaqueId } from "../crypto.js";
 import type { ProjectRuntime } from "../projects/runtime.js";
 
 const ids: IdGen = { next: () => newOpaqueId("hq") };
+
+/** Each catalog role's type from its role file (§1.10): Autopilot's on-demand limit reads this. */
+const ROLE_TYPES = Object.fromEntries(V1_ROLES.map((id) => [id, loadRole(id).type]));
 
 /** The plan, the team and the limits a proposal is checked against (§1.9, ADR 0035). */
 export const teamContext = (
@@ -42,6 +46,7 @@ export const teamContext = (
       agents: engine.state("agents"),
     },
     catalog: V1_ROLES,
+    roleTypes: ROLE_TYPES,
     machineMax,
     ...(dailyBudgetUsd === undefined ? {} : { dailyBudgetUsd }),
     ids,
@@ -108,15 +113,15 @@ export const proposalOf = (runtime: ProjectRuntime, action: ActionRow): TeamProp
 };
 
 /**
- * Resolves approval 2 (§1.9; ADR 0035): approve or edit records the team and the plan; send back gives
- * the lead the comment. Deciding and recording run without a pause. The caller wakes the lead.
+ * The events a team decision records, or the refusal (as an error). Pure over the current state, so the
+ * route also runs it before the passkey confirmation is spent: an edit HQ would refuse never uses it up.
  */
-export const resolveTeam = (
+export const decideTeam = (
   runtime: ProjectRuntime,
   action: ActionRow,
   decision: TeamDecision,
   ctx: TeamContext,
-): void => {
+): HqEvent[] => {
   const row = proposalOf(runtime, action);
   const outcome =
     decision.decision === "deny"
@@ -134,5 +139,19 @@ export const resolveTeam = (
       outcome.fix === undefined ? {} : { fix: outcome.fix },
     );
   }
-  runtime.store.appendMany(outcome.events, { actor: "user" });
+  return outcome.events;
+};
+
+/**
+ * Resolves approval 2 (§1.9; ADR 0035): approve or edit records the team and the plan; send back gives
+ * the lead the comment. Deciding (on the state after the passkey check) and recording run without a
+ * pause. The caller wakes the lead.
+ */
+export const resolveTeam = (
+  runtime: ProjectRuntime,
+  action: ActionRow,
+  decision: TeamDecision,
+  ctx: TeamContext,
+): void => {
+  runtime.store.appendMany(decideTeam(runtime, action, decision, ctx), { actor: "user" });
 };

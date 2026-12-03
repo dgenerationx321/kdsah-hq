@@ -124,12 +124,18 @@ export const ProposedAgentSchema = z.object({
   cli: z.enum(["claude", "codex"]),
   modelTier: z.enum(["small", "medium", "large"]).optional(),
   joinAt: z.string().optional(),
-  why: z.string().min(10, { error: "must be at least 10 characters" }),
+  why: z
+    .string()
+    .min(10, { error: "must be at least 10 characters" })
+    .max(300, { error: "must be at most 300 characters" }),
 });
 export type ProposedAgent = z.infer<typeof ProposedAgentSchema>;
 
 export const proposeTeam = z.object({
-  reason: z.string().min(20, { error: "must be at least 20 characters" }),
+  reason: z
+    .string()
+    .min(20, { error: "must be at least 20 characters" })
+    .max(2000, { error: "must be at most 2000 characters" }),
   agents: z.array(ProposedAgentSchema).min(1, { error: "must propose at least one agent" }),
   parallelMax: z.number().int().min(1),
   estimate: z.object({
