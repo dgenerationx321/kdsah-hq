@@ -98,6 +98,33 @@ export const SpecApprovalPayloadSchema = z.strictObject({
 });
 export type SpecApprovalPayload = z.infer<typeof SpecApprovalPayloadSchema>;
 
+/**
+ * The payload of `decision: answer` on an escalation item (ADR 0041, OQ-22): send the PR back with a note
+ * (its gate rounds start again), merge it anyway (the merge item opens, recorded as overriding the gate),
+ * or abandon the task (cancelled, branch kept).
+ */
+export const EscalationPayloadSchema = z.discriminatedUnion("choice", [
+  z.strictObject({
+    choice: z.literal("send_back"),
+    note: z
+      .string()
+      .trim()
+      .min(1, { error: "must say what to change" })
+      .max(3000, { error: "must be at most 3000 characters" }),
+  }),
+  z.strictObject({ choice: z.literal("merge_anyway") }),
+  z.strictObject({
+    choice: z.literal("abandon"),
+    note: z
+      .string()
+      .trim()
+      .min(1)
+      .max(3000, { error: "must be at most 3000 characters" })
+      .optional(),
+  }),
+]);
+export type EscalationPayload = z.infer<typeof EscalationPayloadSchema>;
+
 /** An agent's display name, as `agent.hired` carries it. */
 const AgentNameSchema = z
   .string()

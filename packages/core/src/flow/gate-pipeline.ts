@@ -40,6 +40,29 @@ const KEEPS_RUN: ReadonlySet<AgentRow["status"]> = new Set([
 
 const gateOf = (agent: AgentRow): ReviewGate | undefined => GATE_OF_ROLE[agent.role];
 
+/**
+ * Whether the user already decided an escalation of this task and gate since its rounds were last reset
+ * (merge anyway or abandon end the task; a send-back resets the rounds), so no second item opens for the
+ * same rounds.
+ */
+const resolvedSinceReset = (
+  input: { actions: ActionsState; runs: GateRunsState },
+  ref: string,
+  prNumber: number,
+  gate: GateKind,
+): boolean => {
+  const lastReset = Object.values(input.runs)
+    .filter((r) => r.prNumber === prNumber && r.gate === gate && r.reset === true)
+    .reduce((latest, r) => (r.updatedAt > latest ? r.updatedAt : latest), "");
+  return Object.values(input.actions).some(
+    (a) =>
+      a.kind === "escalation" &&
+      a.ref === ref &&
+      a.status === "resolved" &&
+      (a.resolvedAt ?? "") > lastReset,
+  );
+};
+
 /** Still holds its run: available, being started, or paused for a rate limit (it resumes by itself). */
 const keepsRun = (agent: AgentRow): boolean =>
   KEEPS_RUN.has(agent.status) || (agent.status === "paused" && agent.reason === "rate_limit");
@@ -312,7 +335,8 @@ export const evaluateReport = (input: {
   // Failures of this gate for this task's PR, this one included.
   const failures =
     Object.values(input.runs).filter(
-      (r) => r.prNumber === pr.number && r.gate === gate && r.status === "failed",
+      (r) =>
+        r.prNumber === pr.number && r.gate === gate && r.status === "failed" && r.reset !== true,
     ).length + 1;
   if (failures === rules.maxRounds + 1) {
     events.push({
@@ -329,10 +353,15 @@ export const evaluateReport = (input: {
     });
   }
   const ref = `${task.id}:${gate}`;
+  // One open item per task and gate; after a send-back (rounds reset) a later item may open again.
   const escalated = Object.values(input.actions).some(
-    (a) => a.kind === "escalation" && a.ref === ref,
+    (a) => a.kind === "escalation" && a.ref === ref && a.status === "open",
   );
-  if (failures >= rules.maxRounds + 2 && !escalated) {
+  if (
+    failures >= rules.maxRounds + 2 &&
+    !escalated &&
+    !resolvedSinceReset(input, ref, pr.number, gate)
+  ) {
     events.push({
       type: "action.created",
       actionId: input.ids.next(),

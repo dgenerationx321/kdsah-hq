@@ -39,7 +39,7 @@ per gate, and what the escalation steps record.
    the project's `maxGateRounds`. When a gate has failed one time more than its limit, HQ sends the lead a
    `blocker` message with the task, the gate and the last findings; when it fails again after that, HQ
    opens an `escalation` item for the user (once per task and gate). The task keeps going back to its
-   author meanwhile. What the user can do with the item is OQ-22; until then it is informational.
+   author meanwhile. What the user can do with the item: ADR 0041 (send back, merge anyway, abandon).
 
 ## Consequences
 

@@ -114,7 +114,8 @@ export const HQ_PROJECTIONS: {
   // The lead's order for ready tasks (ADR 0027).
   priorities: { projection: prioritiesProjection, initial: {}, version: 1 },
   // Gate runs and their reports (ADR 0030).
-  gateRuns: { projection: gateRunsProjection, initial: {}, version: 1 },
+  // v2: failed runs can be reset (ADR 0041).
+  gateRuns: { projection: gateRunsProjection, initial: {}, version: 2 },
   // Each agent's last own activity and watchdog strike (ADR 0031).
   watchdog: { projection: watchdogProjection, initial: {}, version: 1 },
   // Tokens and spend, and where each transcript was read up to (ADR 0032).

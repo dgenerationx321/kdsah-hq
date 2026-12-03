@@ -40,4 +40,20 @@ export const GateStarted = defineEvent("gate.started", {
 export const GatePassed = defineEvent("gate.passed", { ...gateRun, report: GateReportSchema });
 export const GateFailed = defineEvent("gate.failed", { ...gateRun, report: GateReportSchema });
 
-export const prEvents = [PrOpened, PrMerged, GateStarted, GatePassed, GateFailed] as const;
+/**
+ * The user sent an escalated PR back (ADR 0041, OQ-22): the gate's failed rounds so far no longer count,
+ * so its rounds start again (the lead is told, then the user, at the same limits as before).
+ */
+export const GateReset = defineEvent("gate.reset", {
+  prNumber: PrNumberSchema,
+  gate: GateKindSchema,
+});
+
+export const prEvents = [
+  PrOpened,
+  PrMerged,
+  GateStarted,
+  GatePassed,
+  GateFailed,
+  GateReset,
+] as const;
