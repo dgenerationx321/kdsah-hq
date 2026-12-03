@@ -62,6 +62,20 @@ export const PlanCreated = defineEvent("plan.created", {
     .min(1),
 });
 
+/** Every task of an approved milestone is finished (one at least merged): the lead writes the review (ADR 0040). */
+export const MilestoneReady = defineEvent("milestone.ready", {
+  milestoneId: MilestoneIdSchema,
+});
+
+/** The lead's milestone review, stored in HQ's home, waiting for approval 4 (ADR 0040). */
+export const MilestoneReviewSubmitted = defineEvent("milestone.review.submitted", {
+  milestoneId: MilestoneIdSchema,
+  version: z.number().int().positive(),
+  path: RelPathSchema,
+  sha256: Sha256Schema,
+  actionId: OpaqueIdSchema,
+});
+
 export const MilestoneCompleted = defineEvent("milestone.completed", {
   milestoneId: MilestoneIdSchema,
   actionId: OpaqueIdSchema.optional(),
@@ -75,5 +89,7 @@ export const projectEvents = [
   SpecSubmitted,
   SpecApproved,
   PlanCreated,
+  MilestoneReady,
+  MilestoneReviewSubmitted,
   MilestoneCompleted,
 ] as const;

@@ -182,8 +182,23 @@ describe("scheduler tick edge cases (review of P2-05)", () => {
   it("never treats an unknown need as done; an unknown milestone sorts last", () => {
     expect(pairs(input([task("M1-T01", { needs: ["M9-T01"] })], [agent("ravi")]))).toEqual([]);
     const tasks = [task("M7-T01", { milestoneId: "M7" }), task("M2-T01")];
-    const one = { limits: { machineFree: 10, projectMaxParallel: 1 } };
+    // M1 is reviewed, so M2 is the current milestone (ADR 0040).
+    const reviewed = {
+      ...milestones,
+      M1: { ...milestones.M1, status: "completed" },
+    } as typeof milestones;
+    const one = { limits: { machineFree: 10, projectMaxParallel: 1 }, milestones: reviewed };
     expect(pairs(input(tasks, [agent("ravi")], one))).toEqual(["M2-T01→ravi"]);
+  });
+
+  it("holds a later milestone's tasks until every earlier milestone is reviewed (ADR 0040)", () => {
+    const tasks = [task("M2-T01")];
+    expect(pairs(input(tasks, [agent("ravi")]))).toEqual([]);
+    const reviewed = {
+      ...milestones,
+      M1: { ...milestones.M1, status: "completed" },
+    } as typeof milestones;
+    expect(pairs(input(tasks, [agent("ravi")], { milestones: reviewed }))).toEqual(["M2-T01→ravi"]);
   });
 
   it("an account with no known limit does not stop its agents", () => {

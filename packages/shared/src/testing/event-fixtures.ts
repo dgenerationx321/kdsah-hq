@@ -121,6 +121,15 @@ export const EVENT_FIXTURES: Readonly<Record<HqEventType, Record<string, unknown
     taskId: "M1-T01",
     reason: "Covered by M1-T02",
   },
+  "milestone.ready": { type: "milestone.ready", milestoneId: "M1" },
+  "milestone.review.submitted": {
+    type: "milestone.review.submitted",
+    milestoneId: "M1",
+    version: 1,
+    path: "input/review-M1-1.md",
+    sha256: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    actionId: "act_review_01",
+  },
   "spec.submitted": {
     type: "spec.submitted",
     version: 1,

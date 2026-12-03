@@ -1,3 +1,5 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { FastifyInstance } from "fastify";
 import { HqError, hqErrorFromZod, PrdUploadBodySchema } from "@kdsah-hq/shared";
 import { readSpec } from "../../actions/spec.js";
@@ -16,6 +18,7 @@ const UPLOAD_LIMIT = 16 * 1024 * 1024;
  *   project; Markdown, PDF or pasted text). Stored in HQ's home, recorded as `prd.ingested`; the next
  *   scheduler pass hires the lead if there is none, and a running lead is told.
  * - `GET /api/projects/:id/spec` — the inputs, the current spec (full text) and its questions.
+ * - `GET /api/projects/:id/milestones/:milestoneId/review` — a milestone review in full (ADR 0040).
  */
 export const registerInputRoutes = (
   app: FastifyInstance,
@@ -77,4 +80,22 @@ export const registerInputRoutes = (
     const spec = readSpec(home, project.id, registry.runtime(project.id));
     return reply.send(spec ?? { inputs: [], status: "none", version: 0, questions: [] });
   });
+
+  // The full text of a milestone review (the item shows at most 10 000 characters; ADR 0040).
+  app.get<{ Params: { id: string; milestoneId: string } }>(
+    "/api/projects/:id/milestones/:milestoneId/review",
+    async (request, reply) => {
+      const project = registry.get(request.params.id);
+      const row = registry.runtime(project.id).engine.state("milestoneReviews")[
+        request.params.milestoneId
+      ];
+      if (row?.path === undefined) {
+        throw new HqError("NOT_FOUND", `Milestone ${request.params.milestoneId} has no review yet`);
+      }
+      const file = join(home.projectDir(project.id), row.path);
+      if (!existsSync(file))
+        throw new HqError("NOT_FOUND", `The review file ${row.path} is missing from HQ's home`);
+      return reply.send({ ...row, markdown: readFileSync(file, "utf8") });
+    },
+  );
 };

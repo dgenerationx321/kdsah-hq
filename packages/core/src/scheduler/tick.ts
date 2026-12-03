@@ -1,3 +1,4 @@
+import { currentPosition } from "../plan/milestones.js";
 import {
   SIZE_WEIGHT,
   type AgentId,
@@ -96,11 +97,15 @@ export const tick = (input: SchedulerInput): Assignment[] => {
   const accountFree = new Map(Object.entries(input.limits.accountFree ?? {}));
   const position = (task: TaskRow): number =>
     input.milestones[task.milestoneId]?.position ?? Number.MAX_SAFE_INTEGER;
+  const upTo = currentPosition(input.milestones);
   const rank = (task: TaskRow): number =>
     input.priorities[task.id]?.rank ?? Number.MAX_SAFE_INTEGER;
 
   const ready = tasks
     .filter((t) => t.status === "todo" && input.held?.has(t.id) !== true)
+    // A later milestone waits until every earlier one is reviewed and approved (approval 4, ADR 0040).
+    // (A task whose milestone is unknown — older data — is not held; it sorts last.)
+    .filter((t) => position(t) <= upTo || input.milestones[t.milestoneId] === undefined)
     .filter((t) => t.needs.every((need) => input.tasks[need]?.status === "done"))
     .sort(
       (a, b) =>

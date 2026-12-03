@@ -57,6 +57,7 @@ import type { TerminalMirrors } from "../terminals/mirrors.js";
 import { provisionWorkspace } from "../workspace/plain.js";
 import { defaultMachineMax, scheduleProject } from "./scheduling.js";
 import { validateSessionEnv } from "./session-env.js";
+import { milestoneReadyEvents } from "../actions/milestone.js";
 import { hiringStep, leadPrompt, SANDBOX_NEEDED } from "./hiring.js";
 import { machineRunning } from "./scheduling.js";
 import { mintAgentToken } from "./tokens.js";
@@ -536,6 +537,32 @@ export const createAgentSupervisor = (deps: {
     await hireNow(projectId).catch((error: unknown) => {
       logger.warn({ err: error, projectId }, "hiring pass failed");
     });
+    // A milestone whose tasks are all finished: ask the lead for its review (ADR 0040).
+    const project = registry.runtime(projectId);
+    const ready = milestoneReadyEvents(project);
+    if (ready.length > 0) {
+      append(project, ready);
+      const lead = Object.values(project.engine.state("agents")).find(
+        (a) => a.role === "lead" && a.status !== "stopped",
+      );
+      if (lead !== undefined) {
+        const runtime = runtimeFor(projectId);
+        if (await runtime.sessionHost.isAlive(lead.id)) {
+          if (lead.status === "idle") runtime.sessionHost.write(lead.id, WAKE_NUDGE);
+        } else {
+          await startAgentNow(
+            projectId,
+            lead.id,
+            "Call check_inbox: HQ asked you for a milestone review.",
+          ).catch((error: unknown) => {
+            logger.warn(
+              { err: error, projectId, agentId: lead.id },
+              "could not start the lead for a review",
+            );
+          });
+        }
+      }
+    }
     const { assignments, events } = scheduleProject(projectId, {
       registry,
       machineMax,

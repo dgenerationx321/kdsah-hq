@@ -70,6 +70,9 @@ const ADR_0025_EVENT_TYPES = [
   "task.revised",
   // ADR 0039
   "spec.submitted",
+  // ADR 0040
+  "milestone.ready",
+  "milestone.review.submitted",
 ];
 
 const meta = { at: "2026-11-30T12:00:00.000Z", actor: "hq" as const };

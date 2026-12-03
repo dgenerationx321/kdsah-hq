@@ -345,3 +345,13 @@ export interface SpecRow {
   questions: { id: string; question: string; suggestedDefault: string }[];
 }
 export type SpecState = Readonly<Record<string, SpecRow>>;
+
+/** A milestone's review (ADR 0040): asked for when its tasks are done, then approved or sent back. */
+export interface MilestoneReviewRow {
+  milestoneId: MilestoneId;
+  status: "ready" | "waiting" | "sent_back" | "approved";
+  version: number;
+  path?: string;
+  actionId?: string;
+}
+export type MilestoneReviewsState = Readonly<Record<string, MilestoneReviewRow>>;

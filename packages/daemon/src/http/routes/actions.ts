@@ -10,6 +10,11 @@ import {
 } from "@kdsah-hq/shared";
 import { checkAccessDecision, parseAccessApproval, resolveAccess } from "../../actions/access.js";
 import { answerQuestion } from "../../actions/question.js";
+import {
+  parseMilestoneDecision,
+  resolveMilestone,
+  type MilestoneDecision,
+} from "../../actions/milestone.js";
 import { parseSpecDecision, resolveSpec, type SpecDecision } from "../../actions/spec.js";
 import {
   decideTeam,
@@ -41,7 +46,8 @@ type Prepared =
   | { kind: "question"; text: string }
   | { kind: "access"; decision: "approve" | "deny"; approval?: AccessApproval }
   | { kind: "team"; decision: TeamDecision }
-  | { kind: "spec"; decision: SpecDecision };
+  | { kind: "spec"; decision: SpecDecision }
+  | { kind: "milestone"; decision: MilestoneDecision };
 
 /** The decision checked against the item's kind, before any passkey confirmation is spent. */
 const prepare = (
@@ -76,6 +82,11 @@ const prepare = (
       if (decision === "deny") return { kind: "access", decision };
       return { kind: "access", decision, approval: parseAccessApproval(payload) };
     }
+    case "milestone":
+      return {
+        kind: "milestone",
+        decision: parseMilestoneDecision(runtime, action, decision, payload),
+      };
     case "spec":
       return { kind: "spec", decision: parseSpecDecision(runtime, action, decision, payload) };
     case "team":
@@ -94,6 +105,8 @@ const prepare = (
  * - merge (§1.9): approve merges the checked head through the provider; deny sends the task back to
  *   its author (ADR 0003). Runs in the project's work queue.
  * - question (`ask_user`, §1.8): answer with `{ text }`; the agent gets it as a message and is woken.
+ * - milestone (approval 4, ADR 0040): approve completes it and restarts the lead with a summary; send
+ *   back (`deny`, `{ comment }`) tells the lead.
  * - spec (approval 1, ADR 0039): approve with `{ answers }` or send back (`deny`, `{ comment }`); the lead
  *   is told and woken.
  * - team (approval 2, §1.9, ADR 0035): approve, edit `{ agents }` or send back (`deny`, `{ comment }`);
@@ -158,6 +171,23 @@ export const registerActionRoutes = (
         case "access": {
           const { agentId } = resolveAccess(runtime, action, run.decision, run.approval, clock);
           supervisor?.wake(project.id, agentId);
+          return reply.send(runtime.engine.state("actions")[action.id]);
+        }
+        case "milestone": {
+          const { summary } = resolveMilestone(runtime, action, run.decision);
+          const lead = Object.values(runtime.engine.state("agents")).find(
+            (a) => a.role === "lead" && a.status !== "stopped",
+          );
+          if (lead !== undefined) {
+            if (summary !== undefined && supervisor?.isWired(project.id) === true) {
+              // §1.9: the lead restarts for the next milestone with a summary built from events.
+              await supervisor.startAgent(project.id, lead.id, summary).catch(() => {
+                supervisor.wake(project.id, lead.id);
+              });
+            } else {
+              supervisor?.wake(project.id, lead.id);
+            }
+          }
           return reply.send(runtime.engine.state("actions")[action.id]);
         }
         case "spec": {

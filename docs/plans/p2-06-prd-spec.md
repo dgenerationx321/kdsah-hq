@@ -5,8 +5,8 @@ Goal: the user uploads a PRD, a design or a task list (Markdown, PDF, paste); HQ
 which writes the spec and sends it with `submit_spec`; the user approves it with answers or sends it back;
 planning waits for approval 1.
 Branch: `feat/p2-prd-spec`
-Status: In progress (autonomous mode)
-Stopped at / next step: PR, independent review, CI.
+Status: Done (PR #57 merged 2026-12-03)
+Stopped at / next step: done.
 
 ## Steps
 
