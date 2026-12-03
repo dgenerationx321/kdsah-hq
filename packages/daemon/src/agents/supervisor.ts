@@ -57,7 +57,9 @@ import type { TerminalMirrors } from "../terminals/mirrors.js";
 import { provisionWorkspace } from "../workspace/plain.js";
 import { defaultMachineMax, scheduleProject } from "./scheduling.js";
 import { validateSessionEnv } from "./session-env.js";
+import { hiringStep, SANDBOX_NEEDED } from "./hiring.js";
 import { mintAgentToken } from "./tokens.js";
+import { newOpaqueId } from "../crypto.js";
 
 /** What a project's agents run on: injected (fakes in tests, real CLIs and providers in Phase 1). */
 export interface AgentRuntime {
@@ -185,6 +187,8 @@ export const createAgentSupervisor = (deps: {
   mirrors?: TerminalMirrors;
   /** Skill delivery (§1.10.1); absent: workspaces get the role file only (tests of other parts). */
   skills?: SkillContext;
+  /** Connected AI accounts by CLI, for hiring (ADR 0037); absent: hires get no account. */
+  aiAccounts?: () => readonly { id: string; cli: "claude-code" | "codex" }[];
 }): AgentSupervisor => {
   const { home, registry, wiring, logger } = deps;
   const priceTable = createPriceTable(home.root, logger);
@@ -428,9 +432,71 @@ export const createAgentSupervisor = (deps: {
    * The scheduler (§2.5, ADR 0027): ready tasks to free agents, recorded with a message to each; an agent
    * whose session runs gets the wake nudge, one without a session is started with its task.
    */
+  /** Projects whose user was told hiring waits for a sandbox mode (once per daemon run). */
+  const sandboxTold = new Set<string>();
+
+  /**
+   * Hiring (P2-09, ADR 0037): the agents of the last approved team that are missing are hired and
+   * started; idle agents the team no longer needs are retired. Runs in the project's queue before the
+   * scheduler, so a new agent can take a task in the same pass once it is idle.
+   */
+  const hireNow = async (projectId: string): Promise<void> => {
+    if (registry.get(projectId).status !== "active") return;
+    const project = registry.runtime(projectId);
+    const step = hiringStep(project, home, deps.aiAccounts?.() ?? []);
+    if (step.unsupported.length > 0) {
+      logger.warn({ projectId, roles: step.unsupported }, "approved roles HQ cannot hire yet");
+    }
+    if (step.needsSandbox === true && !sandboxTold.has(projectId)) {
+      sandboxTold.add(projectId);
+      step.events.push({
+        type: "message.sent",
+        messageId: newOpaqueId("msg"),
+        threadId: newOpaqueId("thr"),
+        fromId: "hq",
+        toId: "user",
+        kind: "info",
+        body: SANDBOX_NEEDED,
+      });
+    }
+    if (step.events.length === 0) return;
+    append(project, step.events);
+    const runtime = runtimeFor(projectId);
+    for (const agentId of step.retire) {
+      unwatchOutput(projectId, agentId);
+      tokens.delete(key(projectId, agentId));
+      const row = project.engine.state("agents")[agentId];
+      if (row !== undefined)
+        await runtime
+          .sandboxFor?.({ ...row })
+          ?.stop({ ...row })
+          .catch(() => undefined);
+      await runtime.sessionHost.kill(agentId).catch((error: unknown) => {
+        logger.warn({ err: error, projectId, agentId }, "could not end a retired agent's session");
+      });
+      logger.info({ projectId, agentId }, "agent retired");
+    }
+    for (const hire of step.hires) {
+      try {
+        await startAgentNow(
+          projectId,
+          hire.agentId,
+          `You joined the team as ${hire.role}. Call check_inbox, then get_my_task; HQ assigns your tasks.`,
+        );
+        logger.info({ projectId, agentId: hire.agentId, role: hire.role }, "agent hired");
+      } catch (error) {
+        logger.warn(
+          { err: error, projectId, agentId: hire.agentId },
+          "could not start a hired agent",
+        );
+      }
+    }
+  };
+
   const assignNow = async (projectId: string): Promise<void> => {
     // Without a passkey no agent may start (ADR 0011): assigning now would only strand the task.
     if (deps.canStartAgents?.() === false) return;
+    await hireNow(projectId);
     const { assignments, events } = scheduleProject(projectId, {
       registry,
       machineMax,

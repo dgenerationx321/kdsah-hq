@@ -229,6 +229,7 @@ export const startDaemon = async (options: StartDaemonOptions): Promise<RunningD
             skills,
             canStartAgents: () => approvals.hasPasskey(),
             mirrors,
+            aiAccounts: () => accounts.aiAccounts(),
           });
     undo.push(() => supervisor?.stop());
     const terminals: TerminalStreams | undefined =

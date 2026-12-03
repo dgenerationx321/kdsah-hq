@@ -377,7 +377,7 @@ flowchart TD
 
 **Input.** The user gives a PRD — or a full project document with HLD and LLD (architecture, data model, contracts, algorithms). The lead is a senior expert in whatever the project is (web, mobile, backend, data and AI, infrastructure, security, or anything else); it first classifies its input and says so in the spec. With a design, the design is the source of truth: the lead maps it to milestones, asks only about real gaps or contradictions, and each task names the sections it implements. With a PRD only, the lead designs the architecture and the key contracts in the spec (ADR 0025).
 
-At project creation HQ starts only the lead. Every later agent comes from an approved team proposal, and the lead can re-propose mid-project (add a Security gate, retire an idle dev), which re-enters the approval step.
+At project creation HQ starts only the lead. Every later agent comes from an approved team proposal, and the lead can re-propose mid-project (add a Security gate, retire an idle dev), which re-enters the approval step. After approval HQ reconciles the agents with the approved team on every scheduler pass: missing agents are hired (the user's names, else HQ's; the least-loaded account of their CLI) and started, `joinAt` agents once their milestone starts, and idle agents the team no longer needs are retired. Agents run where the user chose on this machine (`npx kdsah-hq sandbox sbx|lite`); until then no one is hired (ADR 0037, OQ-24).
 
 **Team proposal** (sent by `propose_team`, validated before the user sees it):
 

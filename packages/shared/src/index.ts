@@ -11,6 +11,7 @@ export * from "./config/role.js";
 export * from "./config/skills.js";
 export * from "./config/stack-registry.js";
 export * from "./config/team-yaml.js";
+export * from "./config/settings-json.js";
 export * from "./errors.js";
 export * from "./events/index.js";
 export * from "./ids.js";

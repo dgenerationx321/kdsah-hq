@@ -1,4 +1,9 @@
-import type { Projection, StoredEvent, TeamProposalsState } from "@kdsah-hq/shared";
+import type {
+  ApprovedTeamState,
+  Projection,
+  StoredEvent,
+  TeamProposalsState,
+} from "@kdsah-hq/shared";
 import { illegal } from "./machines.js";
 
 export type { TeamProposalRow, TeamProposalsState } from "@kdsah-hq/shared";
@@ -35,5 +40,17 @@ export const teamProposalsProjection: Projection<TeamProposalsState> = {
       default:
         return state;
     }
+  },
+};
+
+export type { ApprovedTeamRow, ApprovedTeamState } from "@kdsah-hq/shared";
+
+/** The team as last approved (ADR 0037), under `current`: what hiring reconciles the agents with. */
+export const approvedTeamProjection: Projection<ApprovedTeamState> = {
+  name: "approvedTeam",
+  snapshotEvery: 500,
+  apply(state, e: StoredEvent) {
+    if (e.type !== "team.approved") return state;
+    return { current: { proposalId: e.proposalId, agents: e.agents, approvedAt: e.at } };
   },
 };

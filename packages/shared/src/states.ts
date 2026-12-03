@@ -40,6 +40,8 @@ export const AgentStateReasonSchema = z.enum([
   "ask_user",
   "watchdog",
   "session_lost",
+  /** Retired from the team by an approved team change (ADR 0037). */
+  "retired",
 ]);
 export type AgentStateReason = z.infer<typeof AgentStateReasonSchema>;
 

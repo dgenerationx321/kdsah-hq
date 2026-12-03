@@ -36,6 +36,8 @@ export interface AccountRepository {
   list(): Promise<AccountSummary[]>;
   /** Each account's kind, from global.db only (no keychain access). */
   kinds(): Record<string, AccountKind>;
+  /** AI accounts and the CLI they serve (Anthropic: Claude Code, OpenAI: Codex), for hiring. */
+  aiAccounts(): { id: string; cli: "claude-code" | "codex" }[];
   /** True if an account with this id exists. */
   exists(accountId: string): boolean;
   /** HQ-internal: an account's secret (credential helper, provider calls). Never for the UI. */
@@ -94,6 +96,14 @@ export const createAccountRepository = (deps: {
       );
     },
 
+    aiAccounts() {
+      const out: { id: string; cli: "claude-code" | "codex" }[] = [];
+      for (const row of rows()) {
+        if (row.provider === "anthropic") out.push({ id: row.id, cli: "claude-code" });
+        if (row.provider === "openai") out.push({ id: row.id, cli: "codex" });
+      }
+      return out;
+    },
     kinds() {
       const out: Record<string, AccountKind> = {};
       for (const row of rows()) out[row.id] = row.kind as AccountKind;
