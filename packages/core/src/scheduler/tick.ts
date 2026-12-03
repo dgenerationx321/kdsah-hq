@@ -103,6 +103,8 @@ export const tick = (input: SchedulerInput): Assignment[] => {
 
   const ready = tasks
     .filter((t) => t.status === "todo" && input.held?.has(t.id) !== true)
+    // A reverted task waits until its revert PR is merged (ADR 0042, OQ-23).
+    .filter((t) => t.revertPr === undefined)
     // A later milestone waits until every earlier one is reviewed and approved (approval 4, ADR 0040).
     // (A task whose milestone is unknown — older data — is not held; it sorts last.)
     .filter((t) => position(t) <= upTo || input.milestones[t.milestoneId] === undefined)

@@ -40,6 +40,8 @@ export interface TaskRow {
   implements?: string[];
   /** Why an L task stays whole (ADR 0025). */
   sizeReason?: string;
+  /** A reverted task waits for this revert PR to be merged before it is assigned again (ADR 0042). */
+  revertPr?: number;
   status: TaskStatus;
   /** Where a `blocked` task returns to. */
   blockedFrom?: TaskStatus;

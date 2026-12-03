@@ -722,6 +722,20 @@ describe("rate limits and revert (P2-14)", () => {
       prNumber: 1,
       revertPrNumber,
     });
+    // OQ-23 (ADR 0042): the revert PR waits in a merge item, and the task is held until it merges.
+    const revertItem = Object.values(s.runtime.engine.state("actions")).find(
+      (a) => a.kind === "merge" && a.status === "open" && a.prNumber === revertPrNumber,
+    );
+    expect(revertItem?.ref).toBe("revert:M1-T01");
+    await new Promise((r) => setTimeout(r, 600));
+    expect(task(s.daemon, s.projectId)).toMatchObject({ status: "todo", revertPr: revertPrNumber });
+    expect((await resolve(s, revertItem?.id ?? "", "approve")).status).toBe(200);
+    expect(s.runtime.engine.state("pullRequests")[String(revertPrNumber)]?.state).toBe("merged");
+    expect(task(s.daemon, s.projectId)?.revertPr).toBeUndefined();
+    // Released: the scheduler may start meera on it again; stop before the folders are removed.
+    s.daemon.registry.pause(s.projectId);
+    await s.daemon.supervisor?.reconcile(s.projectId).catch(() => undefined);
+    await new Promise((r) => setTimeout(r, 1000));
   });
 });
 

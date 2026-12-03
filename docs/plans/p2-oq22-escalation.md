@@ -4,8 +4,8 @@ Spec: full-project.md §1.9, §2.5; ADR 0030, ADR 0041; OQ-22 (answered).
 Goal: the user decides an escalation item: send back with a note (rounds start again), merge anyway, or
 abandon the task.
 Branch: `feat/p2-escalation`
-Status: In progress (autonomous mode)
-Stopped at / next step: PR, independent review, CI.
+Status: Done (PR #59 merged 2026-12-03)
+Stopped at / next step: done.
 
 ## Steps
 

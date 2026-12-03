@@ -101,7 +101,23 @@ export const tasksProjection: Projection<TasksState> = {
         if (row.status !== "done") {
           throw illegal(`Task ${e.taskId} is ${row.status}; only a done task can be reverted`);
         }
-        return put(state, { ...row, status: "reverted", updatedAt: e.at });
+        return put(state, {
+          ...row,
+          status: "reverted",
+          revertPr: e.revertPrNumber,
+          updatedAt: e.at,
+        });
+      }
+      case "task.released": {
+        const row = existing(state, e.taskId);
+        return put(state, { ...without(row, "revertPr"), updatedAt: e.at });
+      }
+      case "pr.merged": {
+        // A merged revert ends its task's hold (ADR 0042).
+        const held = Object.values(state).find((t) => t.revertPr === e.prNumber);
+        return held === undefined
+          ? state
+          : put(state, { ...without(held, "revertPr"), updatedAt: e.at });
       }
       case "pr.opened": {
         if (e.taskId === undefined) return state;

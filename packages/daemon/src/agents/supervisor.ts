@@ -905,6 +905,9 @@ export const createAgentSupervisor = (deps: {
     if (action.kind !== "merge" || action.taskId === undefined || action.prNumber === undefined) {
       throw new HqError("CONFLICT", `Inbox items of kind ${action.kind} are not handled yet`);
     }
+    if (action.ref?.startsWith("revert:") === true) {
+      return resolveRevertMergeNow(projectId, action, decision, expectedHead);
+    }
     const task = project.engine.state("tasks")[action.taskId];
     if (task?.status !== "ready_to_merge") {
       throw new HqError("CONFLICT", `Task ${action.taskId} is not ready to merge any more`, {
@@ -976,6 +979,85 @@ export const createAgentSupervisor = (deps: {
     const resolved = project.engine.state("actions")[actionId];
     if (resolved === undefined) throw new HqError("INTERNAL", `Inbox item ${actionId} vanished`);
     return resolved;
+  };
+
+  /**
+   * A revert's merge item (ADR 0042, OQ-23): approve merges the revert PR at the head the user confirmed
+   * (it restores code that was already checked and merged, so HQ's checks do not run on it) and the task's
+   * hold ends with `pr.merged`; decline leaves the revert PR open and releases the task, and the lead is
+   * told so it can re-plan with the user.
+   */
+  const resolveRevertMergeNow = async (
+    projectId: string,
+    action: ActionRow,
+    decision: "approve" | "deny",
+    expectedHead: string | undefined,
+  ): Promise<ActionRow> => {
+    const project = registry.runtime(projectId);
+    const prNumber = action.prNumber;
+    const taskId = action.taskId;
+    if (prNumber === undefined || taskId === undefined) {
+      throw new HqError("INTERNAL", `Revert item ${action.id} has no PR or task`);
+    }
+    const resolved = (resolution: "approved" | "denied"): void => {
+      if (project.engine.state("actions")[action.id]?.status === "open") {
+        append(project, [{ type: "action.resolved", actionId: action.id, resolution, by: "user" }]);
+      }
+    };
+    if (decision === "deny") {
+      const events: HqEvent[] = [
+        { type: "action.resolved", actionId: action.id, resolution: "denied", by: "user" },
+        {
+          type: "message.sent",
+          messageId: newOpaqueId("msg"),
+          threadId: newOpaqueId("thr"),
+          fromId: "user",
+          toId: "lead",
+          kind: "decision",
+          body: `The user did not merge the revert of ${taskId} (PR #${String(prNumber)}); the task is back in the queue with its change still on the default branch. Agree with the user (ask_user) what to do with it.`,
+        },
+      ];
+      if (project.engine.state("tasks")[taskId]?.revertPr === prNumber) {
+        events.splice(1, 0, {
+          type: "task.released",
+          taskId: taskId,
+          reason: "the revert was not merged",
+        });
+      }
+      append(project, events);
+    } else {
+      const head = project.engine.state("pullRequests")[String(prNumber)]?.headSha;
+      if (expectedHead !== undefined && head !== expectedHead) {
+        throw new HqError(
+          "CONFLICT",
+          `Pull request #${String(prNumber)} changed after you confirmed it`,
+          {
+            fix: "Confirm the merge again; your passkey covers only the head you saw.",
+          },
+        );
+      }
+      const runtime = runtimeFor(projectId);
+      const provider = runtime.provider.forUserAction?.() ?? runtime.provider;
+      const live = (await provider.listPullRequests()).find((p) => p.number === prNumber);
+      if (live?.state === "open" && live.headSha !== head) {
+        throw new HqError(
+          "CONFLICT",
+          `Pull request #${String(prNumber)} changed after it was opened`,
+          {
+            fix: "Its new commits need a look first; revert again or merge it on the provider.",
+          },
+        );
+      }
+      if (live?.state !== "merged") await provider.merge(prNumber, head);
+      try {
+        await reconcileNow(projectId); // records pr.merged, which ends the task's hold
+      } finally {
+        resolved("approved");
+      }
+    }
+    const row = project.engine.state("actions")[action.id];
+    if (row === undefined) throw new HqError("INTERNAL", `Inbox item ${action.id} vanished`);
+    return row;
   };
 
   const stopProjectNow = async (projectId: string): Promise<void> => {
@@ -1439,6 +1521,24 @@ export const createAgentSupervisor = (deps: {
         from: "reverted",
         to: "todo",
         reason: "reverted by the user",
+      },
+      // The revert PR reaches the default branch like any other: the user merges it (approval 3), and
+      // the task is not assigned again until then (ADR 0042, OQ-23).
+      {
+        type: "pr.opened",
+        prNumber: revert.number,
+        branch: revert.branch,
+        title: revert.title,
+        headSha: revert.headSha,
+      },
+      {
+        type: "action.created",
+        actionId: newOpaqueId("act"),
+        kind: "merge",
+        title: `Merge the revert of [${current.id}] ${current.title}`.slice(0, 200),
+        taskId: current.id,
+        prNumber: revert.number,
+        ref: `revert:${current.id}`,
       },
     ]);
     return { revertPrNumber: revert.number };

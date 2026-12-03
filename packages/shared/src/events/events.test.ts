@@ -76,6 +76,8 @@ const ADR_0025_EVENT_TYPES = [
   // ADR 0041
   "gate.reset",
   "gate.cancelled",
+  // ADR 0042
+  "task.released",
 ];
 
 const meta = { at: "2026-11-30T12:00:00.000Z", actor: "hq" as const };

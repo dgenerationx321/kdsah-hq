@@ -87,8 +87,8 @@ export const HQ_PROJECTIONS: {
   spec: ProjectionRegistration<SpecState>;
   milestoneReviews: ProjectionRegistration<MilestoneReviewsState>;
 } = {
-  // v2: rows carry implements and sizeReason (ADR 0036).
-  tasks: { projection: tasksProjection, initial: {}, version: 2 },
+  // v2: rows carry implements and sizeReason (ADR 0036); v3: revertPr (ADR 0042).
+  tasks: { projection: tasksProjection, initial: {}, version: 3 },
   agents: { projection: agentsProjection, initial: {}, version: 1 },
   // v2: rows carry checkedSha.
   pullRequests: { projection: pullRequestsProjection, initial: {}, version: 2 },
