@@ -189,4 +189,25 @@ describe("reconcileTeam", () => {
     });
     expect(plan.hires).toEqual([]);
   });
+
+  it("hires the lead once the project has an input, on the first account's CLI (ADR 0039)", () => {
+    const plan = reconcileTeam({
+      ...base,
+      team: undefined,
+      agents: {},
+      leadWanted: true,
+      accounts: [{ id: "acc_o", cli: "codex" }],
+    });
+    expect(plan.hires).toEqual([
+      { agentId: "leela", name: "Leela", role: "lead", cli: "codex", accountId: "acc_o" },
+    ]);
+    // Never a second lead, and a lead whose start failed is started again.
+    const again = reconcileTeam({
+      ...base,
+      team: undefined,
+      agents: { leela: agent("leela", "lead", { status: "offline", reason: "session_lost" }) },
+      leadWanted: true,
+    });
+    expect(again).toMatchObject({ hires: [], restart: ["leela"] });
+  });
 });

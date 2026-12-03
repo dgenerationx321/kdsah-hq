@@ -19,6 +19,7 @@ import { registerEmergencyRoutes } from "./routes/emergency.js";
 import { registerTaskRoutes } from "./routes/tasks.js";
 import { registerGitCredentialRoute } from "./routes/git-credential.js";
 import { registerActionRoutes } from "./routes/actions.js";
+import { registerInputRoutes } from "./routes/input.js";
 import { registerApprovalRoutes } from "./routes/approvals.js";
 import { registerPasskeyPage } from "./routes/passkey-page.js";
 import { registerDaemonRoutes } from "./routes/daemon.js";
@@ -100,6 +101,7 @@ export const buildServer = async (deps: ServerDeps): Promise<FastifyInstance> =>
       supervisor?.wake(projectId, agentId);
     },
     machineMax,
+    deps.home,
   );
   registerActionRoutes(
     app,
@@ -116,6 +118,7 @@ export const buildServer = async (deps: ServerDeps): Promise<FastifyInstance> =>
   });
   registerEmergencyRoutes(app, deps.registry, deps.supervisor);
   registerTaskRoutes(app, deps.registry, deps.supervisor);
+  registerInputRoutes(app, deps.registry, deps.home, deps.supervisor);
   registerAccountRoutes(app, deps.accounts, deps.registry);
   registerGitCredentialRoute(app, deps.registry, deps.accounts);
   await registerWsHub(app, deps.registry, deps.ws, deps.terminals);

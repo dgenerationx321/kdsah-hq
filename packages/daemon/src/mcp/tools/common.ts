@@ -2,6 +2,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { z } from "zod";
 import { hqErrorFromZod, isHqError, type ProjectJson } from "@kdsah-hq/shared";
 import type { AgentCaller } from "../../agents/identify.js";
+import type { HqHome } from "../../home.js";
 import { mayCall, type TeamTool } from "../acl.js";
 
 /** What every tool gets: the caller (from its own token) and a way to wake another agent. */
@@ -13,6 +14,8 @@ export interface ToolContext {
   config?: () => ProjectJson | undefined;
   /** How many agents this machine runs at once (team proposals, §1.9); absent in some tests. */
   machineMax?: () => number;
+  /** HQ's home (the spec is stored there, ADR 0039); absent in some tests. */
+  home?: HqHome;
 }
 
 /** `text` cut to at most `max` characters, with an ellipsis when it was cut. */

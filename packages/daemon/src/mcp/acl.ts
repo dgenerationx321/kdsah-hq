@@ -35,6 +35,7 @@ export const TOOL_ACL = {
   update_task: LEAD,
   propose_team: LEAD,
   set_priority: LEAD,
+  submit_spec: LEAD,
   submit_gate_report: GATE_ROLES,
 } as const satisfies Record<string, readonly RoleId[]>;
 

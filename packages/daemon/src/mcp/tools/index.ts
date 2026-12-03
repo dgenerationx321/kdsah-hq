@@ -6,6 +6,7 @@ import { guard, type ToolContext } from "./common.js";
 import { registerMessagingTools } from "./messaging.js";
 import { registerPlanTools } from "./plan.js";
 import { registerTaskTools } from "./task.js";
+import { registerSpecTools } from "./spec.js";
 import { registerTeamTools } from "./team.js";
 
 export type { ToolContext } from "./common.js";
@@ -23,6 +24,7 @@ export const buildTeamMcpServer = (ctx: ToolContext): McpServer => {
   registerPlanTools(server, ctx, guarded);
   registerGateTools(server, ctx, guarded);
   registerTeamTools(server, ctx, guarded);
+  registerSpecTools(server, ctx, guarded);
   return server;
 };
 
@@ -42,5 +44,6 @@ export const REGISTERED_TOOLS: readonly TeamTool[] = [
   "update_task",
   "set_priority",
   "propose_team",
+  "submit_spec",
   "submit_gate_report",
 ];

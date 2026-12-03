@@ -30,6 +30,8 @@ export interface HiringInput {
   gateRuns?: GateRunsState;
   /** Connected AI accounts by CLI; each hire goes to the one with the fewest active agents. */
   accounts?: readonly { id: string; cli: "claude-code" | "codex" }[];
+  /** The project has an input (ADR 0039): it needs a lead, hired before any team. */
+  leadWanted?: boolean;
 }
 
 export interface HiringPlan {
@@ -116,12 +118,11 @@ const started = (milestones: MilestonesState, id: string): boolean => {
  * one. A line with `joinAt` counts only once its milestone has started. Agents are never swapped: a
  * role short of its count gets new agents (the user's names first, then HQ's), and a role over its count
  * (or dropped) retires idle agents with no task, newest first — busy ones stay until they are idle. The
- * lead is never hired or retired here.
+ * lead is hired once the project has an input (ADR 0039) and is never retired here.
  */
 export const reconcileTeam = (input: HiringInput): HiringPlan => {
   const plan: HiringPlan = { hires: [], retire: [], unsupported: [], restart: [] };
   const team = input.team;
-  if (team === undefined) return plan;
   const all = Object.values(input.agents);
   const takenIds = new Set<string>(all.map((a) => a.id));
   const takenNames = new Set<string>(all.map((a) => a.name.toLowerCase()));
@@ -159,6 +160,36 @@ export const reconcileTeam = (input: HiringInput): HiringPlan => {
     }
   };
 
+  /** The connected account of a CLI with the fewest active agents (counted as it is chosen). */
+  const accountFor = (cli: "claude-code" | "codex"): string | undefined => {
+    const account = (input.accounts ?? [])
+      .filter((acc) => acc.cli === cli)
+      .sort((a, b) => (load.get(a.id) ?? 0) - (load.get(b.id) ?? 0) || a.id.localeCompare(b.id))[0];
+    if (account !== undefined) load.set(account.id, (load.get(account.id) ?? 0) + 1);
+    return account?.id;
+  };
+
+  // The lead (ADR 0039): hired once the project has an input, on the CLI of the first connected AI
+  // account (Claude Code when none); a lead whose start failed is started again.
+  const lead = all.find((a) => a.role === "lead" && ACTIVE(a));
+  if (lead === undefined && input.leadWanted === true) {
+    const cli = input.accounts?.[0]?.cli ?? "claude-code";
+    const name = nextName("Leela");
+    const agentId = idFor(name);
+    takenNames.add(name.toLowerCase());
+    takenIds.add(agentId);
+    const accountId = accountFor(cli);
+    plan.hires.push({
+      agentId,
+      name,
+      role: "lead",
+      cli,
+      ...(accountId === undefined ? {} : { accountId }),
+    });
+  }
+  if (lead !== undefined && failedStart(lead)) plan.restart.push(lead.id);
+  if (team === undefined) return plan;
+
   const wantedByRole = new Map<string, number>();
   for (const line of team.agents) {
     const role = RoleIdSchema.safeParse(line.role);
@@ -176,19 +207,14 @@ export const reconcileTeam = (input: HiringInput): HiringPlan => {
       const agentId = idFor(name);
       takenNames.add(name.toLowerCase());
       takenIds.add(agentId);
-      const account = (input.accounts ?? [])
-        .filter((acc) => acc.cli === cli)
-        .sort(
-          (a, b) => (load.get(a.id) ?? 0) - (load.get(b.id) ?? 0) || a.id.localeCompare(b.id),
-        )[0];
-      if (account !== undefined) load.set(account.id, (load.get(account.id) ?? 0) + 1);
+      const accountId = accountFor(cli);
       plan.hires.push({
         agentId,
         name,
         role: role.data,
         cli,
         ...(line.modelTier === undefined ? {} : { modelTier: line.modelTier }),
-        ...(account === undefined ? {} : { accountId: account.id }),
+        ...(accountId === undefined ? {} : { accountId }),
       });
     }
   }

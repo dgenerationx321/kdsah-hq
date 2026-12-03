@@ -13,6 +13,7 @@ import type {
   TasksState,
   TeamProposalsState,
   PlanChangesState,
+  SpecState,
   UpdateTaskInput,
 } from "@kdsah-hq/shared";
 
@@ -27,7 +28,25 @@ export interface PlannerState {
   teamProposals: TeamProposalsState;
   /** Changes to approved todo tasks waiting for approval (ADR 0036). */
   planChanges: PlanChangesState;
+  /** The project's input and spec (ADR 0039): with an input, planning waits for approval 1. */
+  spec?: SpecState;
 }
+
+/** Why the lead cannot plan yet: the user gave an input and has not approved its spec. */
+export const specPending = (
+  state: Pick<PlannerState, "spec">,
+): { refused: string; fix: string } | undefined => {
+  const spec = state.spec?.current;
+  if (spec === undefined || spec.inputs.length === 0 || spec.status === "approved")
+    return undefined;
+  return {
+    refused: "The spec is not approved yet, so the plan cannot start",
+    fix:
+      spec.status === "waiting"
+        ? "Wait for the user to approve the spec (approval 1); their answers come as a message."
+        : "Write the spec from the input and send it with submit_spec.",
+  };
+};
 
 /**
  * Work on a task has started when it left `todo`, or when it is `todo` again with a branch, a PR or gate
@@ -39,14 +58,15 @@ export const hasStarted = (task: TaskRow): boolean =>
   task.prNumber !== undefined ||
   task.rounds > 0;
 
-/** Why the draft cannot change now, if a team proposal waits for the user. */
+/** Why the draft cannot change now: the spec is not approved, or a team proposal waits for the user. */
 const frozen = (state: PlannerState): { refused: string; fix: string } | undefined =>
-  Object.values(state.teamProposals).some((p) => p.status === "open")
+  specPending(state) ??
+  (Object.values(state.teamProposals).some((p) => p.status === "open")
     ? {
         refused: "The plan is waiting for the user's approval, so it cannot change now",
         fix: "Wait for the decision; if the user sends it back, change the plan and call propose_team again.",
       }
-    : undefined;
+    : undefined);
 
 /** A planner call's result: the events to record, or why nothing is recorded (a plain sentence). */
 export type PlannerOutcome =

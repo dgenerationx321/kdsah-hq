@@ -333,3 +333,15 @@ export interface ApprovedTeamRow {
   approvedAt: string;
 }
 export type ApprovedTeamState = Readonly<Record<string, ApprovedTeamRow>>;
+
+/** The project's input and spec (ADR 0039), under `current`. */
+export interface SpecRow {
+  /** Documents the user gave, in HQ's home (relative to the project's folder there). */
+  inputs: { path: string; source: "pdf" | "markdown" | "paste"; sha256: string }[];
+  status: "none" | "waiting" | "approved" | "sent_back";
+  version: number;
+  path?: string;
+  actionId?: string;
+  questions: { id: string; question: string; suggestedDefault: string }[];
+}
+export type SpecState = Readonly<Record<string, SpecRow>>;

@@ -36,6 +36,8 @@ const SPEC_TOOLS = [
   "propose_team",
   "set_priority",
   "submit_gate_report",
+  // ADR 0039 (OQ-19)
+  "submit_spec",
 ];
 
 interface Sent {

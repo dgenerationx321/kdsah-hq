@@ -9,7 +9,7 @@ import {
   type TeamEditPayload,
   type TeamProposalRow,
 } from "@kdsah-hq/shared";
-import { hasStarted, type PlannerState } from "./planner.js";
+import { hasStarted, specPending, type PlannerState } from "./planner.js";
 import { validatePlan } from "./validate-plan.js";
 import { validateTeam, type TeamCheck } from "./validate-team.js";
 
@@ -183,6 +183,8 @@ export const proposeTeamOutcome = (
   proposal: ProposeTeamInput,
   limits: AutopilotLimits,
 ): ProposeOutcome => {
+  const noSpec = specPending(ctx.state);
+  if (noSpec !== undefined) return noSpec;
   if (Object.values(ctx.state.teamProposals).some((p) => p.status === "open")) {
     return {
       refused: "A team proposal is already waiting for the user's decision",
