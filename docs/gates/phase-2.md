@@ -4,7 +4,7 @@ Gate (full-project.md Part 3, Phase 2): a sample e-commerce PRD goes from upload
 with exactly the four approval points, in both Copilot and Autopilot.
 
 **Status: passed 2026-12-03 (declared by the user).** The automated half passed in Copilot and Autopilot
-(CI on PR #61; macOS run on master, ADR 0013). The real-agent run waits for the Phase 3 Inbox (OQ-17:
+(CI on PR #61; macOS run 47159140067 on master passed, ADR 0013). The real-agent run waits for the Phase 3 Inbox (OQ-17:
 the automated gate closes Phase 2, the real run happens once the Inbox lands, alongside the deferred
 Phase 1 runs, OQ-16).
 
