@@ -596,7 +596,7 @@ The system assumes laptops sleep, sessions die and agents collide, and every one
 | Rate limit or provider outage             | Agent moves to `paused`; UI shows the reset time; auto-resume on reset; no task is failed for it                                               |
 | Agent stuck or looping                    | Watchdog: no progress events for a configurable window → nudge, then stop and escalate to lead, then to the user                               |
 | Something going wrong fast                | Emergency stop: one button and hotkey stop every agent in the project (or all projects) at once                                                |
-| Bad change already merged                 | Revert task: one click opens a revert PR/MR and puts the task back to todo                                                                     |
+| Bad change already merged                 | Revert task: one click opens a revert PR/MR (merged through an ordinary merge item) and puts the task back to todo, held until the revert is merged (ADR 0042) |
 | Two agents touching the same shared files | Locks on `package.json`, lockfiles, migrations, route indexes and any path the lead marks shared; the scheduler never runs two holders at once |
 | Migration order clashes                   | Timestamp-named migrations enforced by the Backend role and checked by the Reviewer gate                                                       |
 | Dev ↔ gate ping-pong                      | Max rounds per gate (default 3) → lead → user                                                                                                  |

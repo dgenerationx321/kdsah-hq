@@ -33,7 +33,7 @@ what the revert records.
 4. **Revert.** `POST /api/projects/:id/tasks/:taskId/revert` (a done task with a merged PR): HQ asks the
    provider to revert the PR (with the user's rate reserve), records `task.reverted` (PR and revert PR),
    and moves the task to `todo`, so the scheduler picks it up again. No passkey: a revert opens a PR and
-   merges nothing. How the revert PR reaches the default branch before the task is rebuilt is OQ-23.
+   merges nothing. How the revert PR reaches the default branch before the task is rebuilt is OQ-23 (answered: ADR 0042 — the revert PR is a merge item and the task waits for it).
 
 ## Consequences
 

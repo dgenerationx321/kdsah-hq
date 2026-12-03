@@ -905,6 +905,9 @@ export const createAgentSupervisor = (deps: {
     if (action.kind !== "merge" || action.taskId === undefined || action.prNumber === undefined) {
       throw new HqError("CONFLICT", `Inbox items of kind ${action.kind} are not handled yet`);
     }
+    if (action.ref?.startsWith("revert:") === true) {
+      return resolveRevertMergeNow(projectId, action, decision, expectedHead);
+    }
     const task = project.engine.state("tasks")[action.taskId];
     if (task?.status !== "ready_to_merge") {
       throw new HqError("CONFLICT", `Task ${action.taskId} is not ready to merge any more`, {
@@ -976,6 +979,101 @@ export const createAgentSupervisor = (deps: {
     const resolved = project.engine.state("actions")[actionId];
     if (resolved === undefined) throw new HqError("INTERNAL", `Inbox item ${actionId} vanished`);
     return resolved;
+  };
+
+  /**
+   * A revert's merge item (ADR 0042, OQ-23): approve merges the revert PR at the head the user confirmed
+   * as it was opened (it restores code that was already checked and merged, so HQ's checks do not run on
+   * it; commits pushed since are refused) and the task's hold ends with `pr.merged`; decline leaves the
+   * revert PR open and the task held, and the lead is told to change or cancel it with the user (OQ-26).
+   */
+  const resolveRevertMergeNow = async (
+    projectId: string,
+    action: ActionRow,
+    decision: "approve" | "deny",
+    expectedHead: string | undefined,
+  ): Promise<ActionRow> => {
+    const project = registry.runtime(projectId);
+    const prNumber = action.prNumber;
+    const taskId = action.taskId;
+    if (prNumber === undefined || taskId === undefined) {
+      throw new HqError("INTERNAL", `Revert item ${action.id} has no PR or task`);
+    }
+    if (decision === "deny") {
+      // The task stays held: rebuilding it now would duplicate a change still on the default branch.
+      // The lead changes it through a plan change (which ends the hold) or cancels it (OQ-26).
+      project.store.appendMany(
+        [
+          { type: "action.resolved", actionId: action.id, resolution: "denied", by: "user" },
+          {
+            type: "message.sent",
+            messageId: newOpaqueId("msg"),
+            threadId: newOpaqueId("thr"),
+            fromId: "user",
+            toId: "lead",
+            kind: "decision",
+            body: `The user did not merge the revert of ${taskId} (PR #${String(prNumber)}); its change stays on the default branch and the task stays held. Agree with the user (ask_user) whether to change the task (update_task, then propose_team: an approved change ends the hold) or cancel it.`,
+          },
+        ],
+        { actor: "user" },
+      );
+      const lead = Object.values(project.engine.state("agents")).find(
+        (a) => a.role === "lead" && a.status === "idle",
+      );
+      const host = runtimeFor(projectId).sessionHost;
+      if (lead !== undefined && (await host.isAlive(lead.id))) host.write(lead.id, WAKE_NUDGE);
+    } else {
+      // Only the head the revert was opened with: it restores checked code; anything pushed since was
+      // never checked (ADR 0029 §4, ADR 0042).
+      const original = action.ref?.split(":")[2];
+      const head = project.engine.state("pullRequests")[String(prNumber)]?.headSha;
+      const pushedAfter = new HqError(
+        "CONFLICT",
+        `The revert PR #${String(prNumber)} has commits pushed after HQ opened it`,
+        {
+          fix: "Those commits were never checked: decline this item and revert again, or merge it on the provider yourself.",
+        },
+      );
+      if (original === undefined || (expectedHead !== undefined && expectedHead !== original)) {
+        throw pushedAfter;
+      }
+      if (expectedHead !== undefined && head !== expectedHead) {
+        throw new HqError(
+          "CONFLICT",
+          `Pull request #${String(prNumber)} changed after you confirmed it`,
+          { fix: "Confirm the merge again; your passkey covers only the head you saw." },
+        );
+      }
+      const runtime = runtimeFor(projectId);
+      const provider = runtime.provider.forUserAction?.() ?? runtime.provider;
+      const live = (await provider.listPullRequests()).find((p) => p.number === prNumber);
+      if (live?.state === "closed") {
+        throw new HqError(
+          "CONFLICT",
+          `The revert PR #${String(prNumber)} was closed on the provider`,
+          {
+            fix: "Decline this item; the lead then changes or cancels the task with you.",
+          },
+        );
+      }
+      if (head !== original || (live?.state === "open" && live.headSha !== original)) {
+        throw pushedAfter;
+      }
+      if (live?.state !== "merged") await provider.merge(prNumber, original);
+      try {
+        await reconcileNow(projectId); // records pr.merged, which ends the task's hold
+      } finally {
+        if (project.engine.state("actions")[action.id]?.status === "open") {
+          project.store.append(
+            { type: "action.resolved", actionId: action.id, resolution: "approved", by: "user" },
+            { actor: "user" },
+          );
+        }
+      }
+    }
+    const row = project.engine.state("actions")[action.id];
+    if (row === undefined) throw new HqError("INTERNAL", `Inbox item ${action.id} vanished`);
+    return row;
   };
 
   const stopProjectNow = async (projectId: string): Promise<void> => {
@@ -1439,6 +1537,25 @@ export const createAgentSupervisor = (deps: {
         from: "reverted",
         to: "todo",
         reason: "reverted by the user",
+      },
+      // The revert PR reaches the default branch like any other: the user merges it (approval 3), and
+      // the task is not assigned again until then (ADR 0042, OQ-23).
+      {
+        type: "pr.opened",
+        prNumber: revert.number,
+        branch: revert.branch,
+        title: revert.title,
+        headSha: revert.headSha,
+      },
+      {
+        type: "action.created",
+        actionId: newOpaqueId("act"),
+        kind: "merge",
+        title: `Merge the revert of [${current.id}] ${current.title}`.slice(0, 200),
+        taskId: current.id,
+        prNumber: revert.number,
+        // The head the revert was opened with: only that is merged (ADR 0042).
+        ref: `revert:${current.id}:${revert.headSha}`,
       },
     ]);
     return { revertPrNumber: revert.number };

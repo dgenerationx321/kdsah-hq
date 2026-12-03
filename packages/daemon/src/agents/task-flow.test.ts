@@ -722,6 +722,62 @@ describe("rate limits and revert (P2-14)", () => {
       prNumber: 1,
       revertPrNumber,
     });
+    // OQ-23 (ADR 0042): the revert PR waits in a merge item, and the task is held until it merges.
+    const revertItem = Object.values(s.runtime.engine.state("actions")).find(
+      (a) => a.kind === "merge" && a.status === "open" && a.prNumber === revertPrNumber,
+    );
+    expect(revertItem?.ref).toMatch(/^revert:M1-T01:[0-9a-f]{40}$/u);
+    await new Promise((r) => setTimeout(r, 600));
+    expect(task(s.daemon, s.projectId)).toMatchObject({ status: "todo", revertPr: revertPrNumber });
+    // Paused first, so the released task is not assigned again while the test ends (no new session).
+    s.daemon.registry.pause(s.projectId);
+    await s.daemon.supervisor?.reconcile(s.projectId).catch(() => undefined);
+    expect((await resolve(s, revertItem?.id ?? "", "approve")).status).toBe(200);
+    expect(s.runtime.engine.state("pullRequests")[String(revertPrNumber)]?.state).toBe("merged");
+    expect(task(s.daemon, s.projectId)?.revertPr).toBeUndefined();
+  });
+  it("refuses a revert merge after a push to it, and keeps the task held when declined (OQ-23, OQ-26)", async () => {
+    const s2 = await setup();
+    const item = await toReady(s2);
+    expect((await resolve(s2, item.id, "approve")).status).toBe(200);
+    const reverted = await h.api(s2.daemon, `/api/projects/${s2.projectId}/tasks/M1-T01/revert`, {
+      method: "POST",
+    });
+    const { revertPrNumber } = (await reverted.json()) as { revertPrNumber: number };
+    const revertItem = Object.values(s2.runtime.engine.state("actions")).find(
+      (a) => a.kind === "merge" && a.status === "open" && a.prNumber === revertPrNumber,
+    );
+    const pr = s2.runtime.engine.state("pullRequests")[String(revertPrNumber)];
+    // HQ sees a new push to the revert PR: its head is no longer the one the revert was opened with.
+    s2.runtime.store.append(
+      {
+        type: "pr.opened",
+        prNumber: revertPrNumber,
+        branch: pr?.branch ?? "revert",
+        title: pr?.title ?? "Revert",
+        headSha: "7".repeat(40),
+      },
+      { actor: "hq" },
+    );
+    // Refused either way: by the head check (409), or by the passkey when a reconcile moved the head
+    // back between the challenge and the decision (403). Nothing is merged.
+    const refused = await resolve(s2, revertItem?.id ?? "", "approve");
+    expect([403, 409]).toContain(refused.status);
+    if (refused.status === 409) {
+      expect(((await refused.json()) as { message: string }).message).toMatch(
+        /pushed after HQ opened it/u,
+      );
+    }
+    expect(s2.runtime.engine.state("pullRequests")[String(revertPrNumber)]?.state).toBe("open");
+    expect((await resolve(s2, revertItem?.id ?? "", "deny")).status).toBe(200);
+    expect(task(s2.daemon, s2.projectId)).toMatchObject({
+      status: "todo",
+      revertPr: revertPrNumber,
+    });
+    const told = Object.values(s2.runtime.engine.state("messages")).filter(
+      (m) => m.toId === "lead",
+    );
+    expect(told.map((m) => m.body)).toContainEqual(expect.stringContaining("the task stays held"));
   });
 });
 
