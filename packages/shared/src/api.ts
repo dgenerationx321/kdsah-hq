@@ -118,7 +118,7 @@ export const EscalationPayloadSchema = z.discriminatedUnion("choice", [
     note: z
       .string()
       .trim()
-      .min(1)
+      .min(1, { error: "must not be empty" })
       .max(3000, { error: "must be at most 3000 characters" })
       .optional(),
   }),

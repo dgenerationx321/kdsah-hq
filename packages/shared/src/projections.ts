@@ -237,7 +237,7 @@ export interface GateRunRow {
   agentId?: AgentId;
   /** The PR head it is about (review gates). */
   headSha?: string;
-  status: "running" | "passed" | "failed";
+  status: "running" | "passed" | "failed" | "cancelled";
   report?: GateReport;
   /** A failed run that no longer counts toward the gate's rounds: the user sent the PR back (ADR 0041). */
   reset?: true;

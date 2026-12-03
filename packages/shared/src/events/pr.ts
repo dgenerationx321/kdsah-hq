@@ -49,6 +49,14 @@ export const GateReset = defineEvent("gate.reset", {
   gate: GateKindSchema,
 });
 
+/**
+ * The user decided a PR's escalation (merge anyway or abandon): its review runs still open are ended,
+ * so no gate agent keeps a review it can no longer submit (ADR 0041).
+ */
+export const GateCancelled = defineEvent("gate.cancelled", {
+  prNumber: PrNumberSchema,
+});
+
 export const prEvents = [
   PrOpened,
   PrMerged,
@@ -56,4 +64,5 @@ export const prEvents = [
   GatePassed,
   GateFailed,
   GateReset,
+  GateCancelled,
 ] as const;

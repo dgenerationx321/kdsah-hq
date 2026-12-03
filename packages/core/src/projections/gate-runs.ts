@@ -47,6 +47,14 @@ export const gateRunsProjection: Projection<GateRunsState> = {
           },
         };
       }
+      case "gate.cancelled":
+        return Object.fromEntries(
+          Object.entries(state).map(([id, run]) =>
+            run.prNumber === e.prNumber && run.status === "running"
+              ? [id, { ...run, status: "cancelled" as const, updatedAt: e.at }]
+              : [id, run],
+          ),
+        );
       case "gate.reset":
         return Object.fromEntries(
           Object.entries(state).map(([id, run]) =>

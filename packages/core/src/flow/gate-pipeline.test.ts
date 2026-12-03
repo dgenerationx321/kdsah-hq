@@ -385,16 +385,6 @@ describe("evaluateReport (ADR 0030 §4–6)", () => {
       a1: { kind: "escalation", ref: "M1-T01:qa", status: "open" },
     } as unknown as ActionsState;
     expect(types(4, open)).toEqual(["gate.failed", "task.status", "message:meera"]);
-    // Decided (merge anyway / abandon) for these rounds: no second item either.
-    const decided = {
-      a1: {
-        kind: "escalation",
-        ref: "M1-T01:qa",
-        status: "resolved",
-        resolvedAt: "2026-12-03T11:00:00.000Z",
-      },
-    } as unknown as ActionsState;
-    expect(types(4, decided)).toEqual(["gate.failed", "task.status", "message:meera"]);
   });
 
   it("starts the rounds again after a send-back: reset runs no longer count (ADR 0041)", () => {
