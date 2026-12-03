@@ -127,6 +127,66 @@ describe("reconcileTeam", () => {
       hires: [],
       retire: [],
       unsupported: [],
+      restart: [],
     });
+  });
+
+  it("keeps any name but never gives an invalid or reserved id", () => {
+    const plan = reconcileTeam({
+      ...base,
+      team: team([{ role: "frontend-dev", count: 3, names: ["Lead", "मीरा", "Renée"] }]),
+      agents: {},
+    });
+    expect(plan.hires.map((h) => [h.name, h.agentId])).toEqual([
+      ["Lead", "agent-1"],
+      ["मीरा", "agent-2"],
+      ["Renée", "renee"],
+    ]);
+  });
+
+  it("restarts a team agent whose start failed, or retires it first when over the count", () => {
+    const lost = agent("asha", "frontend-dev", { status: "offline", reason: "session_lost" });
+    const kept = reconcileTeam({
+      ...base,
+      team: team([{ role: "frontend-dev", count: 1 }]),
+      agents: { asha: lost },
+    });
+    expect(kept).toMatchObject({ hires: [], retire: [], restart: ["asha"] });
+    const over = reconcileTeam({
+      ...base,
+      team: team([{ role: "frontend-dev", count: 1 }]),
+      agents: { asha: lost, meera: agent("meera", "frontend-dev") },
+    });
+    expect(over).toMatchObject({ retire: ["asha"], restart: [] });
+  });
+
+  it("never retires a gate agent holding a running review", () => {
+    const plan = reconcileTeam({
+      ...base,
+      team: team([{ role: "frontend-dev" }]),
+      agents: { meera: agent("meera", "frontend-dev"), quinn: agent("quinn", "qa") },
+      gateRuns: {
+        run_1: {
+          runId: "run_1",
+          prNumber: 1,
+          gate: "qa",
+          round: 1,
+          agentId: "quinn",
+          status: "running",
+        } as never,
+      },
+    });
+    expect(plan.retire).toEqual([]);
+  });
+
+  it("does not start a joinAt milestone while an earlier one is not approved yet", () => {
+    const plan = reconcileTeam({
+      ...base,
+      team: team([{ role: "security-engineer", type: "gate", joinAt: "M3" }]),
+      agents: {},
+      // M2 (position 1) is still a draft: M3 has not started even though M1 is done.
+      milestones: { M1: milestone("M1", 0, "completed"), M3: milestone("M3", 2) },
+    });
+    expect(plan.hires).toEqual([]);
   });
 });

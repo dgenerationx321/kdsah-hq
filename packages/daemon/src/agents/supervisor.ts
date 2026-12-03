@@ -58,6 +58,7 @@ import { provisionWorkspace } from "../workspace/plain.js";
 import { defaultMachineMax, scheduleProject } from "./scheduling.js";
 import { validateSessionEnv } from "./session-env.js";
 import { hiringStep, SANDBOX_NEEDED } from "./hiring.js";
+import { machineRunning } from "./scheduling.js";
 import { mintAgentToken } from "./tokens.js";
 import { newOpaqueId } from "../crypto.js";
 
@@ -428,12 +429,10 @@ export const createAgentSupervisor = (deps: {
 
   const machineMax = wiring.machineMax ?? defaultMachineMax();
 
-  /**
-   * The scheduler (§2.5, ADR 0027): ready tasks to free agents, recorded with a message to each; an agent
-   * whose session runs gets the wake nudge, one without a session is started with its task.
-   */
   /** Projects whose user was told hiring waits for a sandbox mode (once per daemon run). */
   const sandboxTold = new Set<string>();
+  /** When a team agent whose start failed may be tried again, and how many tries so far. */
+  const restartAt = new Map<string, { at: number; tries: number }>();
 
   /**
    * Hiring (P2-09, ADR 0037): the agents of the last approved team that are missing are hired and
@@ -456,11 +455,25 @@ export const createAgentSupervisor = (deps: {
         fromId: "hq",
         toId: "user",
         kind: "info",
-        body: SANDBOX_NEEDED,
+        body:
+          step.settingsError === undefined
+            ? SANDBOX_NEEDED
+            : `HQ cannot hire the approved team: ~/.kdsah-hq/settings.json is not valid (${step.settingsError.slice(0, 300)}). Run \`kdsah-hq sandbox sbx\` or \`kdsah-hq sandbox lite\` to write it again.`,
       });
     }
-    if (step.events.length === 0) return;
-    append(project, step.events);
+    // Team agents whose start failed are started again, with back-off (1, 2, 4 … 30 minutes).
+    const now = Date.now();
+    const due = step.restart.filter(
+      (agentId) => (restartAt.get(`${projectId}/${agentId}`)?.at ?? 0) <= now,
+    );
+    // Starts stay within the machine's free agents (§1.4): only as many hires are recorded as can start
+    // now (the rest are hired by a later pass), and restarts take what is left.
+    let free = Math.max(0, machineMax - machineRunning(registry, wiredProjects()));
+    const hires = step.hires.slice(0, free);
+    const skipped = new Set(step.hires.slice(free).map((h) => h.agentId));
+    const events = step.events.filter((e) => e.type !== "agent.hired" || !skipped.has(e.agentId));
+    if (events.length === 0 && due.length === 0) return;
+    if (events.length > 0) append(project, events);
     const runtime = runtimeFor(projectId);
     for (const agentId of step.retire) {
       unwatchOutput(projectId, agentId);
@@ -476,27 +489,48 @@ export const createAgentSupervisor = (deps: {
       });
       logger.info({ projectId, agentId }, "agent retired");
     }
-    for (const hire of step.hires) {
+    const starts = [
+      ...hires.map((h) => ({ agentId: h.agentId, role: h.role })),
+      ...due.map((agentId) => ({
+        agentId,
+        role: project.engine.state("agents")[agentId]?.role ?? "agent",
+      })),
+    ];
+    for (const start of starts) {
+      if (free <= 0) break;
+      free -= 1;
+      const backoffKey = `${projectId}/${start.agentId}`;
       try {
         await startAgentNow(
           projectId,
-          hire.agentId,
-          `You joined the team as ${hire.role}. Call check_inbox, then get_my_task; HQ assigns your tasks.`,
+          start.agentId,
+          `You joined the team as ${start.role}. Call check_inbox, then get_my_task; HQ assigns your tasks.`,
         );
-        logger.info({ projectId, agentId: hire.agentId, role: hire.role }, "agent hired");
+        restartAt.delete(backoffKey);
+        logger.info({ projectId, agentId: start.agentId, role: start.role }, "team agent started");
       } catch (error) {
+        const tries = (restartAt.get(backoffKey)?.tries ?? 0) + 1;
+        const waitMs = Math.min(30, 2 ** (tries - 1)) * 60_000;
+        restartAt.set(backoffKey, { at: Date.now() + waitMs, tries });
         logger.warn(
-          { err: error, projectId, agentId: hire.agentId },
-          "could not start a hired agent",
+          { err: error, projectId, agentId: start.agentId, retryInMs: waitMs },
+          "could not start a team agent; trying again later",
         );
       }
     }
   };
 
+  /**
+   * The scheduler (§2.5, ADR 0027): ready tasks to free agents, recorded with a message to each; an agent
+   * whose session runs gets the wake nudge, one without a session is started with its task.
+   */
   const assignNow = async (projectId: string): Promise<void> => {
     // Without a passkey no agent may start (ADR 0011): assigning now would only strand the task.
     if (deps.canStartAgents?.() === false) return;
-    await hireNow(projectId);
+    // Hiring can never stop assignment: a failure is logged and the next pass tries again.
+    await hireNow(projectId).catch((error: unknown) => {
+      logger.warn({ err: error, projectId }, "hiring pass failed");
+    });
     const { assignments, events } = scheduleProject(projectId, {
       registry,
       machineMax,

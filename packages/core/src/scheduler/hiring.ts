@@ -1,5 +1,7 @@
 import {
+  AgentIdSchema,
   RoleIdSchema,
+  type GateRunsState,
   type AgentRow,
   type AgentsState,
   type ApprovedTeamRow,
@@ -24,6 +26,8 @@ export interface HiringInput {
   agents: AgentsState;
   tasks: TasksState;
   milestones: MilestonesState;
+  /** Gate runs: an agent holding a running review is busy, never retired mid-review. */
+  gateRuns?: GateRunsState;
   /** Connected AI accounts by CLI; each hire goes to the one with the fewest active agents. */
   accounts?: readonly { id: string; cli: "claude-code" | "codex" }[];
 }
@@ -34,6 +38,8 @@ export interface HiringPlan {
   retire: string[];
   /** Approved roles HQ cannot hire yet (not in the role catalog). */
   unsupported: string[];
+  /** Team agents whose start failed (offline, no task): the daemon restarts them with back-off. */
+  restart: string[];
 }
 
 /**
@@ -73,27 +79,36 @@ export const AGENT_NAMES: readonly string[] = [
   "Pooja",
 ];
 
-/** `Meera Shah` → `meera-shah`: an agent id (2–32 lowercase letters, digits or dashes, a letter first). */
-const slug = (name: string): string => {
+/**
+ * `Meera Shah` → `meera-shah`, `Renée` → `renee`: the id HQ would like for a name, or undefined when the
+ * name gives none (another script, a reserved id like `lead`). The display name is kept either way.
+ */
+const slug = (name: string): string | undefined => {
   const base = name
-    .toLowerCase()
     .normalize("NFKD")
+    .replaceAll(/\p{M}/gu, "")
+    .toLowerCase()
     .replaceAll(/[^a-z0-9]+/gu, "-")
     .replaceAll(/^-+|-+$/gu, "")
     .slice(0, 28)
     .replace(/-+$/u, "");
-  return /^[a-z][a-z0-9-]+$/u.test(base) ? base : `agent-${base}`.slice(0, 28).replace(/-+$/u, "");
+  return AgentIdSchema.safeParse(base).success ? base : undefined;
 };
 
 const ACTIVE = (a: AgentRow): boolean => a.status !== "stopped";
 
-/** A milestone has started when it is approved and every milestone before it is completed. */
+/** A start that failed: the agent never ran (or lost its session) and holds no task. */
+const failedStart = (a: AgentRow): boolean => a.status === "offline" && a.reason === "session_lost";
+
+/**
+ * A milestone has started when it is approved and every milestone before it in the plan is approved and
+ * completed (`position` counts from 0, so any gap is an earlier milestone not approved yet).
+ */
 const started = (milestones: MilestonesState, id: string): boolean => {
   const m = milestones[id];
   if (m === undefined) return false;
-  return Object.values(milestones).every(
-    (o) => o.position >= m.position || o.status === "completed",
-  );
+  const earlier = Object.values(milestones).filter((o) => o.position < m.position);
+  return earlier.length === m.position && earlier.every((o) => o.status === "completed");
 };
 
 /**
@@ -104,30 +119,43 @@ const started = (milestones: MilestonesState, id: string): boolean => {
  * lead is never hired or retired here.
  */
 export const reconcileTeam = (input: HiringInput): HiringPlan => {
-  const plan: HiringPlan = { hires: [], retire: [], unsupported: [] };
+  const plan: HiringPlan = { hires: [], retire: [], unsupported: [], restart: [] };
   const team = input.team;
   if (team === undefined) return plan;
   const all = Object.values(input.agents);
   const takenIds = new Set<string>(all.map((a) => a.id));
   const takenNames = new Set<string>(all.map((a) => a.name.toLowerCase()));
-  const busy = new Set(
-    Object.values(input.tasks)
+  const busy = new Set([
+    ...Object.values(input.tasks)
       .filter((t) => t.assignee !== undefined && HOLDING.has(t.status))
       .map((t) => t.assignee as string),
-  );
+    ...Object.values(input.gateRuns ?? {})
+      .filter((r) => r.status === "running" && r.agentId !== undefined)
+      .map((r) => r.agentId as string),
+  ]);
   const load = new Map<string, number>();
   for (const a of all.filter(ACTIVE)) {
     if (a.accountId !== undefined) load.set(a.accountId, (load.get(a.accountId) ?? 0) + 1);
   }
 
+  /** A free id: the name's own slug when it gives a valid, unused one, else `agent-<n>`. */
+  const idFor = (name: string): string => {
+    const own = slug(name);
+    if (own !== undefined && !takenIds.has(own)) return own;
+    for (let i = 1; ; i += 1) {
+      const id = `agent-${String(i)}`;
+      if (!takenIds.has(id)) return id;
+    }
+  };
+  /** The user's name when it is free (any script), else the first free name of HQ's list. */
   const nextName = (wanted: string | undefined): string => {
-    const candidates = wanted === undefined ? AGENT_NAMES : [wanted, ...AGENT_NAMES];
-    for (const name of candidates) {
-      if (!takenNames.has(name.toLowerCase()) && !takenIds.has(slug(name))) return name;
+    if (wanted !== undefined && !takenNames.has(wanted.toLowerCase())) return wanted;
+    for (const name of AGENT_NAMES) {
+      if (!takenNames.has(name.toLowerCase())) return name;
     }
     for (let i = 2; ; i += 1) {
       const name = `${AGENT_NAMES[0] ?? "Agent"} ${String(i)}`;
-      if (!takenNames.has(name.toLowerCase()) && !takenIds.has(slug(name))) return name;
+      if (!takenNames.has(name.toLowerCase())) return name;
     }
   };
 
@@ -145,7 +173,7 @@ export const reconcileTeam = (input: HiringInput): HiringPlan => {
     const cli = line.cli === "codex" ? "codex" : "claude-code";
     for (let i = active; i < target; i += 1) {
       const name = nextName(line.names?.[i]);
-      const agentId = slug(name);
+      const agentId = idFor(name);
       takenNames.add(name.toLowerCase());
       takenIds.add(agentId);
       const account = (input.accounts ?? [])
@@ -165,18 +193,31 @@ export const reconcileTeam = (input: HiringInput): HiringPlan => {
     }
   }
 
-  // Over the count (or a role the team no longer has): retire idle agents with no task, newest first.
+  // Over the count (or a role the team no longer has): retire agents with no task and no review,
+  // those whose start failed first, then idle ones, newest first. Busy ones stay until a later pass.
   const byRole = new Map<string, AgentRow[]>();
   for (const a of all.filter((x) => ACTIVE(x) && x.role !== "lead")) {
     byRole.set(a.role, [...(byRole.get(a.role) ?? []), a]);
   }
   for (const [role, agents] of byRole) {
     const excess = agents.length - (wantedByRole.get(role) ?? 0);
-    if (excess <= 0) continue;
-    const idle = agents
-      .filter((a) => a.status === "idle" && !busy.has(a.id))
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
-    plan.retire.push(...idle.slice(0, excess).map((a) => a.id));
+    const free = agents.filter((a) => !busy.has(a.id) && (a.status === "idle" || failedStart(a)));
+    const retired = new Set(
+      excess <= 0
+        ? []
+        : free
+            .sort(
+              (a, b) =>
+                Number(failedStart(b)) - Number(failedStart(a)) ||
+                b.createdAt.localeCompare(a.createdAt) ||
+                b.id.localeCompare(a.id),
+            )
+            .slice(0, excess)
+            .map((a) => a.id),
+    );
+    plan.retire.push(...retired);
+    // Kept agents whose start failed are started again (the daemon backs off between tries).
+    plan.restart.push(...free.filter((a) => failedStart(a) && !retired.has(a.id)).map((a) => a.id));
   }
   return plan;
 };

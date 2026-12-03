@@ -98,7 +98,8 @@ export const createAccountRepository = (deps: {
 
     aiAccounts() {
       const out: { id: string; cli: "claude-code" | "codex" }[] = [];
-      for (const row of rows()) {
+      // An API-key account without its key cannot serve an agent; subscriptions sign in themselves.
+      for (const row of rows().filter((r) => r.kind !== "api_key" || r.secretRef !== null)) {
         if (row.provider === "anthropic") out.push({ id: row.id, cli: "claude-code" });
         if (row.provider === "openai") out.push({ id: row.id, cli: "codex" });
       }

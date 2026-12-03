@@ -162,7 +162,9 @@ export const runCli = async (argv: readonly string[], deps: CliDeps): Promise<nu
         return 0;
       }
       case "sandbox": {
-        const mode = args.sandboxMode ?? "lite";
+        const mode = args.sandboxMode;
+        if (mode === undefined)
+          throw new UsageError("Use: npx kdsah-hq sandbox sbx, or npx kdsah-hq sandbox lite");
         writeSandboxMode(deps.home, mode);
         io.out(
           mode === "sbx"

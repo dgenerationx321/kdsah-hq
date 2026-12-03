@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { HqHome } from "@kdsah-hq/daemon";
 import {
@@ -19,5 +19,8 @@ export const writeSandboxMode = (home: HqHome, mode: "sbx" | "lite"): void => {
     : { version: SETTINGS_JSON_VERSION };
   mkdirSync(home.root, { recursive: true, mode: 0o700 });
   const next = SettingsJsonSchema.parse({ ...current, sandboxMode: mode });
-  writeFileSync(path, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 });
+  // Written beside it and renamed over it, so a running daemon never reads half a file.
+  const temp = `${path}.${String(process.pid)}.tmp`;
+  writeFileSync(temp, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 });
+  renameSync(temp, path);
 };

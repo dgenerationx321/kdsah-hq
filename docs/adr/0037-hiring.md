@@ -15,22 +15,30 @@ comes from before the setup wizard (OQ-24).
 
 1. **Reconcile, not replay.** An `approvedTeam` projection keeps the last approved team. Each scheduler
    pass (§2.5, in the project's queue) first runs a pure `reconcileTeam`: per role, the approved count
-   (0 while its `joinAt` milestone has not started — approved and every earlier milestone completed) minus
+   (0 while its `joinAt` milestone has not started — approved, and every earlier position approved and
+   completed) minus
    the active agents of that role is hired; a role over its count, or no longer in the team, retires idle
-   agents with no task (newest first); busy agents stay until a later pass finds them idle. The lead is
+   agents with no task and no running gate review — agents whose start failed first, then idle ones,
+   newest first; busy agents stay until a later pass finds them idle. The lead is
    never hired or retired here; existing agents are never swapped (a CLI change applies to new hires).
-2. **Names and ids:** the user's names from the edit first, then the first unused name from a built-in
-   list of short distinct names (numbered past its end); the id is the name's slug. Names and ids are
+2. **Names and ids:** the user's names from the edit first (any script), then the first unused name from
+   a built-in list of short distinct names (numbered past its end). The id is the name's slug (accents
+   stripped) when that is a valid, unused, non-reserved agent id, else `agent-<n>`. Names and ids are
    never reused, stopped agents included.
 3. **CLI and account:** `claude` → Claude Code, `codex` → Codex. Each hire gets the connected AI account
-   of its CLI (Anthropic → Claude Code, OpenAI → Codex) with the fewest active agents; with none, no
+   of its CLI (Anthropic → Claude Code, OpenAI → Codex; an API-key account only with its key stored)
+   with the fewest active agents in the project; with none, no
    account (the agent signs in through the Phase 1 sign-in queue).
 4. **Sandbox mode (OQ-24):** this machine's `~/.kdsah-hq/settings.json` (`version`, `sandboxMode`),
-   written by `npx kdsah-hq sandbox sbx|lite` (owner-only file) and later by the wizard. Until it is set
-   HQ hires no one and messages the user once per daemon run; retirements still happen. No default.
+   written atomically by `npx kdsah-hq sandbox sbx|lite` (owner-only file) and later by the wizard.
+   Until it is set — or while it cannot be read — HQ hires no one and messages the user once per daemon
+   run (with the parse error); retirements still happen. No default. A failing hiring pass is logged and
+   never stops assignment.
 5. **Recording and start:** `agent.hired` (status provisioning, a placeholder token hash — every start
    mints the real token), then `startAgent` (workspace, role file, skills, sandbox, session) with a short
-   first prompt; a failed start is logged and the agent is retried by recovery as any offline agent.
+   first prompt. Only as many hires are recorded per pass as the machine has free agents (§1.4); the
+   rest are hired later. A failed start leaves the agent offline (`session_lost`); the next passes start
+   it again with back-off (1, 2, 4 … 30 minutes), or retire it first if the team shrank.
    Retiring records `agent.state stopped` with the new reason `retired`, ends the session and the Lite
    proxy, and drops the token.
 6. **Not hired:** roles outside the role catalog (custom roles) are logged and wait for project role

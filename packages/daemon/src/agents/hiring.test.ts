@@ -174,4 +174,13 @@ describe("hiring (ADR 0037)", () => {
     const step = hiringStep(s.runtime, s.home, []);
     expect(step).toMatchObject({ hires: [], needsSandbox: true });
   });
+
+  it("treats an unreadable settings.json as no choice, and says why", async () => {
+    const s = await setup();
+    writeFileSync(join(s.home.root, "settings.json"), "{ not json");
+    s.runtime.store.append(approve([{ role: "frontend-dev" }]), { actor: "user" });
+    const step = hiringStep(s.runtime, s.home, []);
+    expect(step).toMatchObject({ hires: [], needsSandbox: true });
+    expect(step.settingsError).toBeDefined();
+  });
 });

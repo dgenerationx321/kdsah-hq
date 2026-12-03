@@ -1,16 +1,23 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { reconcileTeam, type Hire } from "@kdsah-hq/core";
-import { parseSettingsJson, type HqEvent, type SandboxMode } from "@kdsah-hq/shared";
+import { AgentIdSchema, parseSettingsJson, type HqEvent, type SandboxMode } from "@kdsah-hq/shared";
 import type { HqHome } from "../home.js";
 import type { ProjectRuntime } from "../projects/runtime.js";
 import { mintAgentToken } from "./tokens.js";
 
-/** This machine's sandbox mode from `~/.kdsah-hq/settings.json`; undefined until the user chooses. */
-export const sandboxModeOf = (home: HqHome): SandboxMode | undefined => {
+/**
+ * This machine's sandbox mode from `~/.kdsah-hq/settings.json`: undefined until the user chooses, and
+ * `{ error }` when the file cannot be read or is not valid (hiring then waits; nothing else stops).
+ */
+export const sandboxModeOf = (home: HqHome): SandboxMode | undefined | { error: string } => {
   const path = join(home.root, "settings.json");
   if (!existsSync(path)) return undefined;
-  return parseSettingsJson(readFileSync(path, "utf8")).sandboxMode;
+  try {
+    return parseSettingsJson(readFileSync(path, "utf8")).sandboxMode;
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : String(error) };
+  }
 };
 
 /** The words HQ sends the user once while hiring waits for a sandbox mode. */
@@ -22,8 +29,11 @@ export interface HiringStep {
   hires: Hire[];
   retire: string[];
   unsupported: string[];
-  /** Hires wait: no sandbox mode is chosen yet (the caller tells the user once). */
+  /** Team agents whose start failed, to start again (with back-off). */
+  restart: string[];
+  /** Hires wait: no sandbox mode is chosen yet, or settings.json is not valid (the caller tells the user once). */
   needsSandbox?: true;
+  settingsError?: string;
 }
 
 /**
@@ -41,24 +51,30 @@ export const hiringStep = (
     agents: engine.state("agents"),
     tasks: engine.state("tasks"),
     milestones: engine.state("milestones"),
+    gateRuns: engine.state("gateRuns"),
     accounts,
   });
   const events: HqEvent[] = plan.retire.map((agentId) => ({
     type: "agent.state",
-    agentId: agentId as never,
+    agentId: AgentIdSchema.parse(agentId),
     status: "stopped",
     reason: "retired",
   }));
-  const done = { hires: [], retire: plan.retire, unsupported: plan.unsupported };
+  const done = {
+    hires: [],
+    retire: plan.retire,
+    unsupported: plan.unsupported,
+    restart: plan.restart,
+  };
   if (plan.hires.length === 0) return { events, ...done };
   const mode = sandboxModeOf(home);
-  if (mode === undefined) {
-    return { events, ...done, needsSandbox: true };
-  }
+  if (mode === undefined) return { events, ...done, needsSandbox: true };
+  if (typeof mode === "object")
+    return { events, ...done, needsSandbox: true, settingsError: mode.error };
   for (const hire of plan.hires) {
     events.push({
       type: "agent.hired",
-      agentId: hire.agentId as never,
+      agentId: AgentIdSchema.parse(hire.agentId),
       name: hire.name,
       role: hire.role,
       cli: hire.cli,
@@ -69,5 +85,5 @@ export const hiringStep = (
       tokenHash: mintAgentToken().tokenHash,
     });
   }
-  return { events, hires: plan.hires, retire: plan.retire, unsupported: plan.unsupported };
+  return { events, ...done, hires: plan.hires };
 };
