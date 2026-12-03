@@ -20,13 +20,46 @@ import { MessageKindSchema, SizeSchema } from "./states.js";
  * not spell out (§1.8's other tools) follow at the end (ADR 0007).
  */
 
-/** `create_milestone` (lead; P2-01, ADR 0025): a milestone of the draft plan; again = revise it. */
-export const createMilestone = z.object({
-  milestoneId: MilestoneIdSchema,
-  title: MilestoneTitleSchema,
-  goal: MilestoneGoalSchema,
-  acceptance: AcceptanceSchema,
-});
+/** The milestone fields `create_milestone` needs unless it removes the milestone. */
+const MILESTONE_FIELDS = ["title", "goal", "acceptance"] as const;
+
+/**
+ * `create_milestone` (lead; P2-01, ADR 0025): a milestone of the draft plan; again = revise it. With
+ * `remove` and a `reason` it takes a draft milestone with no draft tasks out of the plan (ADR 0034).
+ */
+export const createMilestone = z
+  .object({
+    milestoneId: MilestoneIdSchema,
+    title: MilestoneTitleSchema.optional(),
+    goal: MilestoneGoalSchema.optional(),
+    acceptance: AcceptanceSchema.optional(),
+    remove: z.boolean().default(false),
+    reason: ChangeReasonSchema.optional(),
+  })
+  .superRefine((input, ctx) => {
+    for (const key of MILESTONE_FIELDS) {
+      if (input.remove && input[key] !== undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: [key],
+          message: "must be left out when remove is true",
+        });
+      }
+      if (!input.remove && input[key] === undefined) {
+        ctx.addIssue({ code: "custom", path: [key], message: "is required" });
+      }
+    }
+    if (input.remove && input.reason === undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["reason"],
+        message: "must say why the milestone goes",
+      });
+    }
+    if (!input.remove && input.reason !== undefined) {
+      ctx.addIssue({ code: "custom", path: ["reason"], message: "is only for remove" });
+    }
+  });
 export type CreateMilestoneInput = z.infer<typeof createMilestone>;
 
 export const createTask = z.object({

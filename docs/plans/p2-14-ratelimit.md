@@ -4,8 +4,8 @@ Spec: full-project.md §1.8 (Notification), §1.12, §2.3 (revert route); ADR 00
 Goal: rate-limited agents pause with the reset time and resume by themselves, no task failed; a done
 task can be reverted (revert PR opened, task back to `todo`).
 Branch: `feat/p2-ratelimit`
-Status: In progress (autonomous mode)
-Stopped at / next step: PR, independent review, CI.
+Status: Done (PR #49 merged 2026-12-03)
+Stopped at / next step: done.
 
 ## Design (ADR 0033)
 

@@ -24,10 +24,7 @@ export const buildTeamMcpServer = (ctx: ToolContext): McpServer => {
   return server;
 };
 
-/**
- * Tools served today. The planner tools (`create_milestone`, `create_task`, `update_task`,
- * `propose_team`, `set_priority`) have ACL rows but arrive with P2-07 and P2-08.
- */
+/** Tools served today. `propose_team` has its ACL row but arrives with P2-08. */
 export const REGISTERED_TOOLS: readonly TeamTool[] = [
   "get_my_task",
   "set_my_status",
@@ -38,5 +35,9 @@ export const REGISTERED_TOOLS: readonly TeamTool[] = [
   "request_access",
   "read_plan",
   "list_workers",
+  "create_milestone",
+  "create_task",
+  "update_task",
+  "set_priority",
   "submit_gate_report",
 ];

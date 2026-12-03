@@ -26,6 +26,7 @@ import {
 } from "./plan-draft.js";
 import { signinsProjection, type SigninsState } from "./signins.js";
 import { pullRequestsProjection, type PullRequestsState } from "./pull-requests.js";
+import { taskNumbersProjection, type TaskNumbersState } from "./task-numbers.js";
 import { tasksProjection, type TasksState } from "./tasks.js";
 
 export * from "./access.js";
@@ -38,6 +39,7 @@ export * from "./milestones.js";
 export * from "./priorities.js";
 export * from "./gate-runs.js";
 export * from "./watchdog.js";
+export * from "./task-numbers.js";
 export * from "./costs.js";
 export * from "./plan-draft.js";
 export * from "./signins.js";
@@ -65,6 +67,7 @@ export const HQ_PROJECTIONS: {
   watchdog: ProjectionRegistration<WatchdogState>;
   costs: ProjectionRegistration<CostsState>;
   usageOffsets: ProjectionRegistration<UsageOffsetsState>;
+  taskNumbers: ProjectionRegistration<TaskNumbersState>;
 } = {
   tasks: { projection: tasksProjection, initial: {}, version: 1 },
   agents: { projection: agentsProjection, initial: {}, version: 1 },
@@ -98,6 +101,8 @@ export const HQ_PROJECTIONS: {
   // Tokens and spend, and where each transcript was read up to (ADR 0032).
   costs: { projection: costsProjection, initial: {}, version: 1 },
   usageOffsets: { projection: usageOffsetsProjection, initial: {}, version: 1 },
+  // The highest task number per milestone, so planner ids are never reused (ADR 0025).
+  taskNumbers: { projection: taskNumbersProjection, initial: {}, version: 1 },
 };
 
 export type HqProjections = typeof HQ_PROJECTIONS;

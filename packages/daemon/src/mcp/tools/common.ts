@@ -1,5 +1,6 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { isHqError, type ProjectJson } from "@kdsah-hq/shared";
+import type { z } from "zod";
+import { hqErrorFromZod, isHqError, type ProjectJson } from "@kdsah-hq/shared";
 import type { AgentCaller } from "../../agents/identify.js";
 import { mayCall, type TeamTool } from "../acl.js";
 
@@ -15,6 +16,21 @@ export interface ToolContext {
 /** `text` cut to at most `max` characters, with an ellipsis when it was cut. */
 export const shorten = (text: string, max: number): string =>
   text.length > max ? `${text.slice(0, max - 1)}…` : text;
+
+/**
+ * A tool input checked against its full schema: the MCP server checks only the fields, so rules across
+ * fields (refinements) are checked here and a failure becomes a plain refusal (§2.4).
+ */
+export const parseInput = <S extends z.ZodType>(
+  schema: S,
+  args: unknown,
+  tool: string,
+): z.output<S> => {
+  const parsed = schema.safeParse(args);
+  if (!parsed.success)
+    throw hqErrorFromZod("VALIDATION_FAILED", `${tool} input is not valid`, parsed.error);
+  return parsed.data;
+};
 
 export const ok = (data: unknown): CallToolResult => ({
   content: [{ type: "text", text: JSON.stringify(data) }],
