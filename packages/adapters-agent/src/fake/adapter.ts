@@ -109,6 +109,7 @@ export const createFakeAgentAdapter = (options: FakeAgentAdapterOptions): AgentA
 
   isAuthError: (signal) => signalText(signal).includes(AUTH_MARKER),
 
+  limitsInOutput: true,
   isRateLimited: (signal) => {
     const match = RATE_LIMIT_MARKER.exec(signalText(signal));
     if (match === null) return null;

@@ -240,6 +240,12 @@ export interface AgentAdapter {
   parseUsage(transcriptPath: string, sinceOffset: number): { usage: Usage[]; nextOffset: number };
   isAuthError(signal: HookEvent | string): boolean;
   isRateLimited(signal: HookEvent | string): RateLimitInfo | null;
+  /**
+   * The CLI reports usage limits only in its terminal (Codex): HQ then checks the last lines of each
+   * turn's output too (ADR 0033). Others are read from their hooks only — code and test output shown
+   * in the terminal must never pause anyone.
+   */
+  readonly limitsInOutput?: boolean;
 }
 
 export interface SandboxAdapter {

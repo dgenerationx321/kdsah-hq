@@ -225,6 +225,21 @@ describe("planGates (§2.5)", () => {
     expect(plan).toMatchObject({ events: [], dispatch: [], waiting: [], unavailable: [] });
   });
 
+  it("keeps a run whose reviewer is paused for a rate limit: no second dispatch, no notice", () => {
+    const plan = planGates({
+      task: task(),
+      pr: pr(),
+      agents: team(
+        agent("quinn", "qa", { status: "paused", reason: "rate_limit" }),
+        agent("q2", "qa"),
+      ),
+      runs: runs(run("r1", {})),
+      gates: ["qa"],
+      ids,
+    });
+    expect(plan).toMatchObject({ events: [], dispatch: [], waiting: [], unavailable: [] });
+  });
+
   it("sends a gate again when the agent it went to went offline", () => {
     const plan = planGates({
       task: task(),

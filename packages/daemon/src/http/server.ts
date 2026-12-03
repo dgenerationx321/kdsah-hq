@@ -15,6 +15,7 @@ import { registerAuth, type DaemonTokens } from "./auth.js";
 import { registerErrorHandling } from "./errors.js";
 import { registerAccountRoutes } from "./routes/accounts.js";
 import { registerEmergencyRoutes } from "./routes/emergency.js";
+import { registerTaskRoutes } from "./routes/tasks.js";
 import { registerGitCredentialRoute } from "./routes/git-credential.js";
 import { registerActionRoutes } from "./routes/actions.js";
 import { registerApprovalRoutes } from "./routes/approvals.js";
@@ -80,6 +81,9 @@ export const buildServer = async (deps: ServerDeps): Promise<FastifyInstance> =>
     home: deps.home,
     port: deps.port,
     ...(deps.network === undefined ? {} : { network: deps.network }),
+    detectRateLimit: (projectId, agentId, hook, payload) => {
+      deps.supervisor?.detectRateLimit(projectId, agentId, hook, payload);
+    },
     recordUsage: (projectId, agentId, transcriptPath, sessionId) => {
       deps.supervisor?.recordUsage(projectId, agentId, transcriptPath, sessionId);
     },
@@ -101,6 +105,7 @@ export const buildServer = async (deps: ServerDeps): Promise<FastifyInstance> =>
     supervisor: deps.supervisor,
   });
   registerEmergencyRoutes(app, deps.registry, deps.supervisor);
+  registerTaskRoutes(app, deps.registry, deps.supervisor);
   registerAccountRoutes(app, deps.accounts, deps.registry);
   registerGitCredentialRoute(app, deps.registry, deps.accounts);
   await registerWsHub(app, deps.registry, deps.ws, deps.terminals);

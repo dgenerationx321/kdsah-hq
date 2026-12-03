@@ -173,5 +173,6 @@ export const createCodexAdapter = (options: CodexAdapterOptions): AgentAdapter =
     parseUsage: parseCodexUsage,
     isAuthError: isCodexAuthError,
     isRateLimited: (signal) => isCodexRateLimited(signal),
+    limitsInOutput: true,
   };
 };

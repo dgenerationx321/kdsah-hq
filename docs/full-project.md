@@ -598,6 +598,8 @@ The system assumes laptops sleep, sessions die and agents collide, and every one
 | Dev ↔ gate ping-pong                      | Max rounds per gate (default 3) → lead → user                                                                                                  |
 | Lead context bloat                        | Lead restarts each milestone with a summary generated from events (plan, decisions, open issues)                                               |
 
+Rate limits and revert (ADR 0033): a `Notification` or `Stop` hook (and, on `Stop`, the turn's terminal output) goes through the adapter's `isRateLimited`; the agent and its project's other agents on the same account pause (`ratelimit.paused`, `paused` with `resetAt`; 15 minutes when the CLI gives no time) and resume on the 60 s pass once the reset has passed (nudge, or a start with the resume prompt). A revert asks the provider for a revert PR, records `task.reverted` and moves the task to `todo`; how the revert PR is merged first is OQ-23.
+
 **Handoff packet.** Written by `write_handoff` when a task moves to a gate, attached to the PR/MR:
 
 ```yaml

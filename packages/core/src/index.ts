@@ -63,3 +63,9 @@ export {
   type BudgetDecision,
   type BudgetScope,
 } from "./cost/budget.js";
+export {
+  DEFAULT_RATE_LIMIT_WAIT_MS,
+  rateLimitPauses,
+  rateLimitResumes,
+  type RateLimitPause,
+} from "./recovery/ratelimit.js";

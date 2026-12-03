@@ -40,6 +40,10 @@ const KEEPS_RUN: ReadonlySet<AgentRow["status"]> = new Set([
 
 const gateOf = (agent: AgentRow): ReviewGate | undefined => GATE_OF_ROLE[agent.role];
 
+/** Still holds its run: available, being started, or paused for a rate limit (it resumes by itself). */
+const keepsRun = (agent: AgentRow): boolean =>
+  KEEPS_RUN.has(agent.status) || (agent.status === "paused" && agent.reason === "rate_limit");
+
 /** The gates every PR needs (ADR 0030 §1): each gate role the team has, in a fixed order. */
 export const requiredGates = (agents: AgentsState): ReviewGate[] => {
   const present = new Set(
@@ -147,11 +151,12 @@ export const planGates = (input: {
     // one whose agent is being started for it stays with that agent.
     const statusOf = (r: GateRunRow) =>
       r.agentId === undefined ? undefined : input.agents[r.agentId]?.status;
+    const holds = (r: GateRunRow): boolean => {
+      const who = r.agentId === undefined ? undefined : input.agents[r.agentId];
+      return who !== undefined && keepsRun(who);
+    };
     if (mine.some((r) => r.status === "failed")) continue;
-    const open = mine.find((r) => {
-      const status = statusOf(r);
-      return r.status === "running" && status !== undefined && KEEPS_RUN.has(status);
-    });
+    const open = mine.find((r) => r.status === "running" && holds(r));
     if (open?.agentId !== undefined) {
       const status = statusOf(open);
       // While it is starting there is nothing to do; once it runs, make sure it has the request.
@@ -168,9 +173,7 @@ export const planGates = (input: {
     if (agent === undefined) {
       // Dispatched once an agent of the role is available; only when none is even starting is the gate
       // reported as one nobody can take.
-      const starting = Object.values(input.agents).some(
-        (a) => gateOf(a) === gate && KEEPS_RUN.has(a.status),
-      );
+      const starting = Object.values(input.agents).some((a) => gateOf(a) === gate && keepsRun(a));
       if (!starting) plan.unavailable.push(gate);
       continue;
     }

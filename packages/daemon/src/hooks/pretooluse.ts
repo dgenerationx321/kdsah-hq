@@ -28,6 +28,13 @@ export interface GuardEnv {
   port: () => number;
   /** Each agent's effective allowlist (§1.7); absent: the base layer only (tests of the guard). */
   network?: NetworkService;
+  /** Checks a Notification or Stop for a rate limit (ADR 0033); absent when no agents run here. */
+  detectRateLimit?: (
+    projectId: string,
+    agentId: string,
+    hook: "Notification" | "Stop",
+    payload: unknown,
+  ) => void;
   /** Records usage from a Stop hook's transcript (§1.14); absent when no agents run here. */
   recordUsage?: (
     projectId: string,

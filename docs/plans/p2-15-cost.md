@@ -5,8 +5,8 @@ Goal: every agent's token usage is read from its transcript on each Stop, priced
 shown per agent, task, milestone and day; API-mode spend is held to the project's daily and total
 budgets (80 % warning, 100 % pause).
 Branch: `feat/p2-cost`
-Status: In progress (autonomous mode)
-Stopped at / next step: PR, independent review, CI.
+Status: Done (PR #48 merged 2026-12-03)
+Stopped at / next step: — (next: P2-14).
 
 ## Design (ADR 0032)
 
