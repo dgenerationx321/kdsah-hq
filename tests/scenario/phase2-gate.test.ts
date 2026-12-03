@@ -213,6 +213,18 @@ const runFlow = async (mode: "copilot" | "autopilot"): Promise<void> => {
     expect(
       (await w.upload([{ name: "PRD.md", kind: "markdown", content: SAMPLE_PRD }])).status,
     ).toBe(200);
+    // The fake lead's session ends after its script; approving while it is still finishing would hand
+    // the decision to a session about to exit (a real CLI would act on it). Wait for the lead to stop.
+    await w.until(() => w.openAction("spec") !== undefined, "the spec item", 90_000);
+    await w.until(
+      () =>
+        Object.values(w.runtime.engine.state("agents")).some(
+          (a) => a.role === "lead" && a.status === "idle",
+        ),
+      "the lead to finish its spec session",
+      30_000,
+    );
+    await new Promise((done) => setTimeout(done, 1500));
     await approveNext(w, "spec", "the spec item", { answers: { Q1: "Yes, plain text" } });
     // HQ reaches the lead (its spec session has ended): it is started and plans (ADR 0039).
     await w.until(
