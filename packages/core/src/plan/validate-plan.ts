@@ -19,7 +19,8 @@ export interface PlanProblem {
     | "size-l"
     | "overlap"
     | "overlap-running"
-    | "empty-milestone";
+    | "empty-milestone"
+    | "completed-milestone";
   taskId?: string;
   milestoneId?: string;
   message: string;
@@ -70,6 +71,13 @@ export const validatePlan = (input: PlanInput): PlanProblem[] => {
   const known = (id: string): boolean => nodes.has(id) || input.tasks[id] !== undefined;
 
   for (const task of drafts) {
+    if (input.milestones[task.milestoneId]?.status === "completed") {
+      problems.push({
+        code: "completed-milestone",
+        taskId: task.id,
+        message: `Task ${task.id} is in milestone ${task.milestoneId}, which is completed; remove it and create it in an open milestone`,
+      });
+    }
     if (!positions.has(task.milestoneId)) {
       problems.push({
         code: "unknown-milestone",

@@ -135,6 +135,29 @@ describe("MCP tool inputs not spelled out in §2.4 (ADR 0007)", () => {
       "acceptance must have at least one criterion",
     ]);
     expect(createMilestone.safeParse({ ...ok, milestoneId: "first" }).success).toBe(false);
+    expect(
+      reasons(createMilestone.safeParse({ milestoneId: "M1", title: "Walking skeleton" })),
+    ).toEqual(["goal is required", "acceptance is required"]);
+  });
+
+  it("create_milestone removes with a reason and nothing else (ADR 0034)", () => {
+    expect(
+      createMilestone.safeParse({ milestoneId: "M3", remove: true, reason: "Merged into M2" })
+        .success,
+    ).toBe(true);
+    expect(reasons(createMilestone.safeParse({ milestoneId: "M3", remove: true }))).toEqual([
+      "reason must say why the milestone goes",
+    ]);
+    expect(
+      reasons(
+        createMilestone.safeParse({
+          milestoneId: "M3",
+          remove: true,
+          reason: "Merged into M2",
+          title: "Extra",
+        }),
+      ),
+    ).toEqual(["title must be left out when remove is true"]);
   });
 
   it("create_task accepts the design sections it implements and a reason for an L task", () => {

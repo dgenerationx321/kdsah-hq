@@ -273,3 +273,13 @@ export interface UsageOffsetRow {
   offset: number;
 }
 export type UsageOffsetsState = Readonly<Record<string, UsageOffsetRow>>;
+
+/**
+ * The highest task number ever drafted or created per milestone (ADR 0025 numbering): the next task is
+ * one more, so a removed draft's id never comes back.
+ */
+export interface TaskNumberRow {
+  milestoneId: MilestoneId;
+  highest: number;
+}
+export type TaskNumbersState = Readonly<Record<string, TaskNumberRow>>;

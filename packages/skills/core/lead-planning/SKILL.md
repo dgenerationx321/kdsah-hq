@@ -27,6 +27,7 @@ description: Use when turning an approved spec into milestones and tasks, or re-
 
 1. Read `docs/prd/spec.md`, the user's design documents if any, and `knowledge/architecture.md`.
 2. Draft milestones with `create_milestone`: each one ends in something the user can see and review.
+   The same id again revises it; `remove` with a reason drops an empty draft milestone.
 3. For the current milestone only, draft tasks with `create_task` using the template below.
 4. Check the list: no cycles in `needs`, no two parallel tasks with overlapping `files`, every acceptance
    criterion testable, every design section the milestone needs is covered by a task.

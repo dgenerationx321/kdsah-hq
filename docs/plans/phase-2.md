@@ -157,6 +157,10 @@ CLAUDE.md loop (PR → independent review → three CI jobs green → merge).
   edit (count, CLI, model, names, remove a role) or send back with a comment (re-enters the lead).
 - Copilot asks at every plan/team change; Autopilot auto-approves inside the user's limits (max agents,
   daily budget, allowed on-demand roles) and only notifies; outside them it still waits (§1.9).
+- Approval records `plan.created` + `task.created` from the draft only while `validatePlan` reports no
+  problems (carried over from P2-07, ADR 0034 §3).
+- Changing an approved `todo` task goes through the plan-change approval and is recorded as
+  `task.revised` (ADR 0025 §5, ADR 0034 §4).
 
 ### P2-09 Hiring
 
