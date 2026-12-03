@@ -6,3 +6,8 @@ reference/
 .env
 .env.*
 .tsbuild/
+
+# Playwright output (screenshots are CI artifacts)
+test-results/
+playwright-report/
+tests/e2e/screenshots/

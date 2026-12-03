@@ -110,6 +110,12 @@ const uiRules = {
   },
 };
 
+/** Playwright loads its global setup by default export. */
+const playwrightSetup = {
+  files: ["tests/e2e/global-setup.ts"],
+  rules: { "import-x/no-default-export": "off" },
+};
+
 export default tseslint.config(
   {
     ignores: [
@@ -142,9 +148,10 @@ export default tseslint.config(
   },
   corePurity,
   uiRules,
+  playwrightSetup,
   {
     // Root tool config files are not part of any package tsconfig and must default-export.
-    files: ["*.js", "*.ts", "packages/ui/vite.config.ts"],
+    files: ["*.js", "*.ts", "packages/ui/vite.config.ts", "tests/e2e/playwright.config.ts"],
     ...tseslint.configs.disableTypeChecked,
     rules: {
       ...tseslint.configs.disableTypeChecked.rules,

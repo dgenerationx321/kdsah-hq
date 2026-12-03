@@ -91,6 +91,7 @@
 }
 
 @theme inline {
+  --color-*: initial;
   --color-bg: var(--bg);
   --color-surface: var(--surface);
   --color-raised: var(--raised);
@@ -116,7 +117,6 @@
 }
 
 @theme static {
-  --color-*: initial;
   --font-display: "Silkscreen", "Noto Sans Devanagari", ui-monospace, monospace;
   --font-ui: "Geist Variable", "Noto Sans Devanagari", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
