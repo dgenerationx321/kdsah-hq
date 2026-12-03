@@ -7,7 +7,7 @@
     "node": ">=22.12"
   },
   "scripts": {
-    "build": "tsc -b",
+    "build": "tsc -b && pnpm --filter @kdsah-hq/ui build",
     "dev": "tsc -b --watch",
     "typecheck": "tsc -b",
     "lint": "eslint . && prettier --check .",

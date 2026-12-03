@@ -1,0 +1,27 @@
+import "@fontsource/silkscreen/400.css";
+import "@fontsource-variable/geist";
+import "@fontsource/jetbrains-mono/400.css";
+import "@fontsource/noto-sans-devanagari/400.css";
+import "@fontsource/noto-sans-devanagari/600.css";
+import "./index.css";
+import { setNonce } from "get-nonce";
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import { App } from "./app/App.js";
+import { applyPrefs, PrefsProvider } from "./app/prefs.js";
+
+// The CSP allows one style element per page, by nonce: Radix's scroll lock adds it (ADR 0046).
+const nonce = document.querySelector<HTMLMetaElement>('meta[name="csp-nonce"]')?.content;
+if (nonce !== undefined && nonce !== "") setNonce(nonce);
+// Theme, language and motion before the first paint (no flash of the other theme).
+applyPrefs();
+
+const root = document.getElementById("root");
+if (root === null) throw new Error("index.html has no #root");
+createRoot(root).render(
+  <StrictMode>
+    <PrefsProvider>
+      <App />
+    </PrefsProvider>
+  </StrictMode>,
+);

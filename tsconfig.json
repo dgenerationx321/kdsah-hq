@@ -20,6 +20,9 @@
       "path": "packages/daemon"
     },
     {
+      "path": "packages/ui"
+    },
+    {
       "path": "packages/cli"
     },
     {

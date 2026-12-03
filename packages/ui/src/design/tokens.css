@@ -1,0 +1,138 @@
+/* Generated from src/design/tokens.ts by src/design/css.ts. Do not edit; it is rewritten by every UI build (pnpm build). */
+
+:root {
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+  --dur-fast: 150ms;
+  --dur-base: 200ms;
+  --dur-slow: 250ms;
+  --ease-enter: cubic-bezier(0.2, 0, 0, 1);
+  --ease-exit: cubic-bezier(0.3, 0, 1, 1);
+  --hud-bg: var(--raised);
+  --hud-edge: var(--border-input);
+  --hud-shadow: var(--shadow);
+  --panel-bg: var(--surface);
+  --panel-edge: var(--border);
+  --focus-ring: var(--accent);
+  --focus-outline: var(--shadow);
+  --needs-you: var(--accent);
+  color-scheme: dark;
+  --bg: #0E1424;
+  --surface: #151C30;
+  --raised: #1D2742;
+  --border: #2C3758;
+  --border-input: #64709A;
+  --text: #F4EFE6;
+  --text-muted: #B8B0A3;
+  --accent: #F2A53A;
+  --on-accent: #0E1424;
+  --ok: #5ED3A5;
+  --danger: #F2735B;
+  --on-danger: #0E1424;
+  --info: #86B6E8;
+  --shadow: #000000;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #FBF7F0;
+  --surface: #FFFFFF;
+  --raised: #F3ECE0;
+  --border: #D9CEBC;
+  --border-input: #857A68;
+  --text: #141B2F;
+  --text-muted: #585E6E;
+  --accent: #9A5800;
+  --on-accent: #FFFFFF;
+  --ok: #1A7350;
+  --danger: #B33A25;
+  --on-danger: #FFFFFF;
+  --info: #2A5F95;
+  --shadow: #141B2F;
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    color-scheme: light;
+    --bg: #FBF7F0;
+    --surface: #FFFFFF;
+    --raised: #F3ECE0;
+    --border: #D9CEBC;
+    --border-input: #857A68;
+    --text: #141B2F;
+    --text-muted: #585E6E;
+    --accent: #9A5800;
+    --on-accent: #FFFFFF;
+    --ok: #1A7350;
+    --danger: #B33A25;
+    --on-danger: #FFFFFF;
+    --info: #2A5F95;
+    --shadow: #141B2F;
+  }
+}
+
+:root[data-motion="reduced"] {
+  --dur-fast: 0ms;
+  --dur-base: 0ms;
+  --dur-slow: 0ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) {
+    --dur-fast: 0ms;
+    --dur-base: 0ms;
+    --dur-slow: 0ms;
+  }
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-raised: var(--raised);
+  --color-border: var(--border);
+  --color-border-input: var(--border-input);
+  --color-text: var(--text);
+  --color-text-muted: var(--text-muted);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-ok: var(--ok);
+  --color-danger: var(--danger);
+  --color-on-danger: var(--on-danger);
+  --color-info: var(--info);
+  --color-shadow: var(--shadow);
+  --color-hud-bg: var(--hud-bg);
+  --color-hud-edge: var(--hud-edge);
+  --color-hud-shadow: var(--hud-shadow);
+  --color-panel-bg: var(--panel-bg);
+  --color-panel-edge: var(--panel-edge);
+  --color-focus-ring: var(--focus-ring);
+  --color-focus-outline: var(--focus-outline);
+  --color-needs-you: var(--needs-you);
+}
+
+@theme static {
+  --color-*: initial;
+  --font-display: "Silkscreen", "Noto Sans Devanagari", ui-monospace, monospace;
+  --font-ui: "Geist Variable", "Noto Sans Devanagari", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  --font-devanagari: "Noto Sans Devanagari", "Geist Variable", system-ui, sans-serif;
+  --radius-sm: 2px;
+  --radius-md: 4px;
+  --text-xs: 12px;
+  --text-xs--line-height: 1.5;
+  --text-sm: 14px;
+  --text-sm--line-height: 1.5;
+  --text-md: 16px;
+  --text-md--line-height: 1.5;
+  --text-lg: 20px;
+  --text-lg--line-height: 1.2;
+  --text-xl: 24px;
+  --text-xl--line-height: 1.2;
+  --text-xxl: 32px;
+  --text-xxl--line-height: 1.2;
+}

@@ -1,0 +1,128 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
+import { en, type MessageKey } from "../i18n/en.js";
+import { hi } from "../i18n/hi.js";
+
+export type Lang = "en" | "hi";
+export type ThemePref = "system" | "light" | "dark";
+/** "system": follow the OS; otherwise the user's own choice in this browser. */
+export type MotionPref = "system" | "reduced" | "full";
+
+const MESSAGES = { en, hi } as const;
+
+/** Per-browser conveniences only; storage can be missing or refuse (private windows): never required. */
+const read = (key: string): string | null => {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+};
+const write = (key: string, value: string): void => {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // The choice lasts for this page only.
+  }
+};
+
+const savedLang = (): Lang => {
+  const saved = read("hq.lang");
+  if (saved === "en" || saved === "hi") return saved;
+  return navigator.language.toLowerCase().startsWith("hi") ? "hi" : "en";
+};
+const savedTheme = (): ThemePref => {
+  const saved = read("hq.theme");
+  return saved === "light" || saved === "dark" ? saved : "system";
+};
+const savedMotion = (): MotionPref => {
+  const saved = read("hq.motion");
+  return saved === "reduced" || saved === "full" ? saved : "system";
+};
+
+/** Reflects the preferences on `<html>`: `lang`, `data-theme`, `data-motion` (absent = the OS's). */
+const reflect = (lang: Lang, theme: ThemePref, motion: MotionPref): void => {
+  const root = document.documentElement;
+  root.lang = lang;
+  if (theme === "system") delete root.dataset.theme;
+  else root.dataset.theme = theme;
+  if (motion === "system") delete root.dataset.motion;
+  else root.dataset.motion = motion;
+};
+
+/** Applies the saved preferences before React renders, so the first paint is already right. */
+export const applyPrefs = (): void => {
+  reflect(savedLang(), savedTheme(), savedMotion());
+};
+
+const osReducesMotion = (): boolean =>
+  typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+interface Prefs {
+  lang: Lang;
+  setLang: (lang: Lang) => void;
+  theme: ThemePref;
+  setTheme: (theme: ThemePref) => void;
+  /** Whether motion is reduced right now: the user's choice, else the OS setting. */
+  reducedMotion: boolean;
+  /** The user's choice; it overrides the OS setting from then on. */
+  setReducedMotion: (on: boolean) => void;
+  t: (key: MessageKey) => string;
+}
+
+const PrefsContext = createContext<Prefs | null>(null);
+
+/** Language, theme and motion, kept on `<html>` and in this browser's storage. */
+export const PrefsProvider = ({ children }: { children: ReactNode }) => {
+  const [lang, setLangState] = useState<Lang>(savedLang);
+  const [theme, setThemeState] = useState<ThemePref>(savedTheme);
+  const [motion, setMotionState] = useState<MotionPref>(savedMotion);
+
+  useEffect(() => {
+    reflect(lang, theme, motion);
+  }, [lang, theme, motion]);
+
+  const setLang = useCallback((next: Lang) => {
+    setLangState(next);
+    write("hq.lang", next);
+  }, []);
+  const setTheme = useCallback((next: ThemePref) => {
+    setThemeState(next);
+    write("hq.theme", next);
+  }, []);
+  const setReducedMotion = useCallback((on: boolean) => {
+    const next: MotionPref = on ? "reduced" : "full";
+    setMotionState(next);
+    write("hq.motion", next);
+  }, []);
+
+  const value = useMemo<Prefs>(
+    () => ({
+      lang,
+      setLang,
+      theme,
+      setTheme,
+      reducedMotion: motion === "system" ? osReducesMotion() : motion === "reduced",
+      setReducedMotion,
+      t: (key) => MESSAGES[lang][key],
+    }),
+    [lang, setLang, theme, setTheme, motion, setReducedMotion],
+  );
+  return <PrefsContext.Provider value={value}>{children}</PrefsContext.Provider>;
+};
+
+export const usePrefs = (): Prefs => {
+  const prefs = useContext(PrefsContext);
+  if (prefs === null) throw new Error("usePrefs needs a PrefsProvider");
+  return prefs;
+};
+
+/** The current language's string for a key. */
+export const useT = (): Prefs["t"] => usePrefs().t;

@@ -6,3 +6,6 @@ coverage/
 reference/
 .changeset/*.md
 .tsbuild/
+
+# Generated from packages/ui/src/design/tokens.ts (a test keeps it in step).
+packages/ui/src/design/tokens.css

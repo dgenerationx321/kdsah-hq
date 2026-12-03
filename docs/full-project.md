@@ -1098,6 +1098,7 @@ The daemon binds to 127.0.0.1 only; browser calls carry the per-start browser to
 
 | Method | Path                                     | Caller            | Purpose                                               |
 | ------ | ---------------------------------------- | ----------------- | ----------------------------------------------------- |
+| GET    | `/`, `/p/*`, `/setup`, `/passkeys`, `/assets/*` | Browser    | The web UI (no token; host check; strict CSP; the token arrives in the URL fragment, ADR 0024, ADR 0046) |
 | GET    | `/api/projects`                          | UI, CLI           | List projects with status and their Lobby line (ADR 0045) |
 | POST   | `/api/projects`                          | CLI               | Register a folder or repo URL                         |
 | POST   | `/api/projects/:id/pause` / `resume`     | UI, CLI, Telegram | Stop or start a project's agents                      |

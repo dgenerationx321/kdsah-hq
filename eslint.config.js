@@ -60,6 +60,56 @@ const corePurity = {
   },
 };
 
+/**
+ * packages/ui: colours only from the design tokens, visible text only from the string files (Hindi and
+ * English from day one, §1.15; docs/plans/phase-3.md §2.6).
+ */
+const uiRules = {
+  files: ["packages/ui/src/**/*.{ts,tsx}"],
+  ignores: ["packages/ui/src/design/tokens.ts", "**/*.test.ts"],
+  rules: {
+    "no-restricted-syntax": [
+      "error",
+      // Colours: a hex value anywhere but a link target, or a CSS colour function.
+      {
+        selector:
+          "Literal[value=/#[0-9a-fA-F]{3,8}\\b/]:not(JSXAttribute[name.name='href'] > Literal)",
+        message: "Colours come from src/design/tokens.ts (use a semantic token).",
+      },
+      {
+        selector: "TemplateElement[value.raw=/#[0-9a-fA-F]{3,8}\\b/]",
+        message: "Colours come from src/design/tokens.ts (use a semantic token).",
+      },
+      {
+        selector: "Literal[value=/\\b(rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\\(/]",
+        message: "Colours come from src/design/tokens.ts (use a semantic token).",
+      },
+      {
+        selector: "TemplateElement[value.raw=/\\b(rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\\(/]",
+        message: "Colours come from src/design/tokens.ts (use a semantic token).",
+      },
+      // Visible text: element children and text props, written directly or as an expression.
+      {
+        selector: "JSXText[value=/[A-Za-z\\u0900-\\u097F]/]",
+        message:
+          "Visible text comes from the string files (useT), so it exists in Hindi and English.",
+      },
+      {
+        selector:
+          "JSXElement > JSXExpressionContainer > :matches(Literal[value=/[A-Za-z\\u0900-\\u097F]/], TemplateLiteral)",
+        message:
+          "Visible text comes from the string files (useT), so it exists in Hindi and English.",
+      },
+      {
+        selector:
+          "JSXAttribute[name.name=/^(aria-label|title|alt|placeholder|label|description|text)$/] > Literal, JSXAttribute[name.name=/^(aria-label|title|alt|placeholder|label|description|text)$/] > JSXExpressionContainer > :matches(Literal, TemplateLiteral)",
+        message:
+          "Visible text comes from the string files (useT), so it exists in Hindi and English.",
+      },
+    ],
+  },
+};
+
 export default tseslint.config(
   {
     ignores: [
@@ -67,7 +117,7 @@ export default tseslint.config(
       "**/coverage/**",
       "**/node_modules/**",
       "reference/**",
-      ".tsbuild/**",
+      "**/.tsbuild/**",
       // Lint fixtures are linted only by packages/core/src/purity.test.ts (with ignore: false).
       "packages/core/test-fixtures/**",
     ],
@@ -91,9 +141,10 @@ export default tseslint.config(
     },
   },
   corePurity,
+  uiRules,
   {
     // Root tool config files are not part of any package tsconfig and must default-export.
-    files: ["*.js", "*.ts"],
+    files: ["*.js", "*.ts", "packages/ui/vite.config.ts"],
     ...tseslint.configs.disableTypeChecked,
     rules: {
       ...tseslint.configs.disableTypeChecked.rules,

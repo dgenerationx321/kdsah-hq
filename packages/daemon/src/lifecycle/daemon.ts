@@ -58,6 +58,8 @@ export interface StartDaemonOptions {
   secretStore?: SecretStore;
   /** The machine's agent limit when no agents run here (tests); the supervisor's own otherwise. */
   machineMax?: number;
+  /** The web UI's built files (tests); the installed `@kdsah-hq/ui` package's by default. */
+  uiDist?: string;
 }
 
 export interface RunningDaemon {
@@ -265,6 +267,7 @@ export const startDaemon = async (options: StartDaemonOptions): Promise<RunningD
       ...(supervisor === undefined ? {} : { supervisor }),
       ...(terminals === undefined ? {} : { terminals }),
       ...(options.machineMax === undefined ? {} : { machineMax: options.machineMax }),
+      ...(options.uiDist === undefined ? {} : { uiDist: options.uiDist }),
       network,
       clock,
     });
