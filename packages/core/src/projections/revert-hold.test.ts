@@ -61,8 +61,20 @@ describe("revert hold (ADR 0042)", () => {
     expect(merged["M1-T01"]?.revertPr).toBeUndefined();
   });
 
-  it("releases the task when the user declines the revert", () => {
-    const released = tasksAfter([...done, ev("task.released", { taskId: "M1-T01" })]);
-    expect(released["M1-T01"]?.revertPr).toBeUndefined();
+  it("ends the hold with an approved change to the task, never with an unrelated merge", () => {
+    const revised = tasksAfter([
+      ...done,
+      ev("task.revised", {
+        taskId: "M1-T01",
+        changes: { size: "M" },
+        reason: "Rebuild it smaller",
+      }),
+    ]);
+    expect(revised["M1-T01"]?.revertPr).toBeUndefined();
+    const unrelated = tasksAfter([
+      ...done,
+      ev("pr.merged", { prNumber: 9, mergeSha: "8".repeat(40) }),
+    ]);
+    expect(unrelated["M1-T01"]?.revertPr).toBe(2);
   });
 });

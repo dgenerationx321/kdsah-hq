@@ -69,7 +69,8 @@ export const tasksProjection: Projection<TasksState> = {
         const changes = Object.fromEntries(
           Object.entries(e.changes).filter(([, value]) => value !== undefined),
         ) as Partial<TaskRow>;
-        return put(state, { ...row, ...changes, updatedAt: e.at });
+        // An approved change to a held reverted task ends its hold (ADR 0042, OQ-26).
+        return put(state, { ...without(row, "revertPr"), ...changes, updatedAt: e.at });
       }
       case "task.assigned": {
         const row = existing(state, e.taskId);
@@ -77,7 +78,7 @@ export const tasksProjection: Projection<TasksState> = {
           throw illegal(`Task ${e.taskId} is ${row.status}; only a todo task can be assigned`);
         }
         return put(state, {
-          ...row,
+          ...without(row, "revertPr"),
           status: "assigned",
           assignee: e.agentId,
           branch: e.branch,
@@ -107,10 +108,6 @@ export const tasksProjection: Projection<TasksState> = {
           revertPr: e.revertPrNumber,
           updatedAt: e.at,
         });
-      }
-      case "task.released": {
-        const row = existing(state, e.taskId);
-        return put(state, { ...without(row, "revertPr"), updatedAt: e.at });
       }
       case "pr.merged": {
         // A merged revert ends its task's hold (ADR 0042).

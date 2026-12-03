@@ -123,7 +123,6 @@ export const EVENT_FIXTURES: Readonly<Record<HqEventType, Record<string, unknown
   },
   "gate.reset": { type: "gate.reset", prNumber: 1, gate: "qa" },
   "gate.cancelled": { type: "gate.cancelled", prNumber: 1 },
-  "task.released": { type: "task.released", taskId: "M1-T01", reason: "The revert was not merged" },
   "milestone.ready": { type: "milestone.ready", milestoneId: "M1" },
   "milestone.review.submitted": {
     type: "milestone.review.submitted",

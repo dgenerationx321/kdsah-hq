@@ -44,15 +44,6 @@ export const TaskStatusChanged = defineEvent("task.status", {
   reason: z.string().min(1).max(500).optional(),
 });
 
-/**
- * A reverted task's hold ends without its revert being merged: the user declined the revert's merge item
- * (ADR 0042, OQ-23). Merging the revert ends the hold through `pr.merged`.
- */
-export const TaskReleased = defineEvent("task.released", {
-  taskId: TaskIdSchema,
-  reason: z.string().min(1).max(500),
-});
-
 /** An approved `todo` task changed through the plan-change approval (ADR 0025 §5, ADR 0036). */
 export const TaskRevised = defineEvent("task.revised", {
   taskId: TaskIdSchema,
@@ -113,7 +104,6 @@ export const taskEvents = [
   TaskStatusChanged,
   TaskReverted,
   TaskRevised,
-  TaskReleased,
   MessageSent,
   MessageDelivered,
   HandoffWritten,
