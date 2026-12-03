@@ -760,11 +760,16 @@ describe("rate limits and revert (P2-14)", () => {
       },
       { actor: "hq" },
     );
+    // Refused either way: by the head check (409), or by the passkey when a reconcile moved the head
+    // back between the challenge and the decision (403). Nothing is merged.
     const refused = await resolve(s2, revertItem?.id ?? "", "approve");
-    expect(refused.status).toBe(409);
-    expect(((await refused.json()) as { message: string }).message).toMatch(
-      /pushed after HQ opened it/u,
-    );
+    expect([403, 409]).toContain(refused.status);
+    if (refused.status === 409) {
+      expect(((await refused.json()) as { message: string }).message).toMatch(
+        /pushed after HQ opened it/u,
+      );
+    }
+    expect(s2.runtime.engine.state("pullRequests")[String(revertPrNumber)]?.state).toBe("open");
     expect((await resolve(s2, revertItem?.id ?? "", "deny")).status).toBe(200);
     expect(task(s2.daemon, s2.projectId)).toMatchObject({
       status: "todo",
