@@ -99,6 +99,26 @@ describe("required gates (ADR 0030 §1)", () => {
     ).toEqual(["qa", "review"]);
     expect(requiredGates(team(agent("meera", "frontend-dev")))).toEqual([]);
   });
+
+  it("keep the gate of an agent the user stopped since the team was approved (ADR 0044)", () => {
+    const approvedAt = "2026-12-03T10:00:00Z";
+    const quinn = (over: Partial<AgentRow>) =>
+      agent("quinn", "qa", { status: "stopped", reason: "user", ...over });
+    // Stopped by the user after the approval: the gate stays, waiting for an agent.
+    expect(requiredGates(team(quinn({ stoppedAt: "2026-12-03T11:00:00Z" })), approvedAt)).toEqual([
+      "qa",
+    ]);
+    // Before the approval, or retired by a team change: the team no longer has the role.
+    expect(requiredGates(team(quinn({ stoppedAt: "2026-12-03T09:00:00Z" })), approvedAt)).toEqual(
+      [],
+    );
+    expect(
+      requiredGates(
+        team(quinn({ reason: "retired", stoppedAt: "2026-12-03T11:00:00Z" })),
+        approvedAt,
+      ),
+    ).toEqual([]);
+  });
 });
 
 describe("planGates (§2.5)", () => {

@@ -4,21 +4,14 @@ import {
   HqError,
   hqErrorFromZod,
   RegisterProjectBodySchema,
-  type AgentRow,
   type AgentView,
   type ProjectSnapshot,
   type RegisterProjectConflict,
   type RegisterProjectResult,
 } from "@kdsah-hq/shared";
+import { toAgentView } from "../../agents/view.js";
 import { budgetStatus } from "../../cost/status.js";
 import type { ProjectRegistry } from "../../projects/registry.js";
-
-/** The token hash stays inside the daemon (§1.13); clients get everything else. */
-const toView = (row: AgentRow): AgentView => {
-  const view: Partial<AgentRow> = { ...row };
-  delete view.tokenHash;
-  return view as AgentView;
-};
 
 interface IdParams {
   id: string;
@@ -73,7 +66,9 @@ export const registerProjectRoutes = (
       throw new HqError(
         "CONFLICT",
         spent === "daily" ? "Today's budget is spent (UTC day)" : "The project budget is spent",
-        { fix: "Raise the limit in .kdsah-hq/project.json, then resume the project." },
+        {
+          fix: "Raise the limit in Settings (PUT /api/projects/:id/settings), then resume the project.",
+        },
       );
     }
     return reply.send(registry.resume(id));
@@ -84,7 +79,7 @@ export const registerProjectRoutes = (
     const runtime = registry.runtime(project.id);
     const agents: Record<string, AgentView> = {};
     for (const [id, row] of Object.entries(runtime.engine.state("agents"))) {
-      agents[id] = toView(row);
+      agents[id] = toAgentView(row);
     }
     const body: ProjectSnapshot = {
       project,

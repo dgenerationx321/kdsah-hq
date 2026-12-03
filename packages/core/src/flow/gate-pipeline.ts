@@ -44,11 +44,22 @@ const gateOf = (agent: AgentRow): ReviewGate | undefined => GATE_OF_ROLE[agent.r
 const keepsRun = (agent: AgentRow): boolean =>
   KEEPS_RUN.has(agent.status) || (agent.status === "paused" && agent.reason === "rate_limit");
 
-/** The gates every PR needs (ADR 0030 §1): each gate role the team has, in a fixed order. */
-export const requiredGates = (agents: AgentsState): ReviewGate[] => {
+/**
+ * The gates every PR needs (ADR 0030 §1): each gate role the team has, in a fixed order. An agent the user
+ * stopped since the team was last approved (`approvedAt`) still counts (ADR 0044): stopping the only QA
+ * agent leaves its gate waiting (unavailable), never skipped.
+ */
+export const requiredGates = (agents: AgentsState, approvedAt?: string): ReviewGate[] => {
   const present = new Set(
     Object.values(agents)
-      .filter((a) => a.status !== "stopped")
+      .filter(
+        (a) =>
+          a.status !== "stopped" ||
+          (approvedAt !== undefined &&
+            a.reason === "user" &&
+            a.stoppedAt !== undefined &&
+            a.stoppedAt >= approvedAt),
+      )
       .map(gateOf)
       .filter((g): g is ReviewGate => g !== undefined),
   );

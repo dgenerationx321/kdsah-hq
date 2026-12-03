@@ -26,7 +26,7 @@ import { createChecksRunner } from "../checks/runner.js";
 import { passThroughGateRunner } from "../flow/pass-through-gates.js";
 import type { HqHome } from "../home.js";
 import type { RunningDaemon } from "../lifecycle/daemon.js";
-import { addPasskey, resolveAction } from "../testing/approvals-kit.js";
+import { addPasskey, putSettings, resolveAction } from "../testing/approvals-kit.js";
 import { createHarness } from "../testing/harness.js";
 import { mintAgentToken } from "./tokens.js";
 import type { AgentWiring } from "./supervisor.js";
@@ -586,13 +586,19 @@ describe("cost (P2-15)", () => {
   it("pauses at the budget, refuses to resume until the limit is raised, and pauses again past it", async () => {
     const root = folder("b");
     const s = await setup({ wiring: { transcriptRoots: [root] }, billing: "api" });
-    const config = join(s.repo, ".kdsah-hq", "project.json");
-    const setLimit = (usd: number) => {
-      const json = JSON.parse(readFileSync(config, "utf8")) as { limits: Record<string, unknown> };
-      json.limits.dailyBudgetUsd = usd;
-      writeFileSync(config, JSON.stringify(json));
+    // The budget is a setting (ADR 0043): setting one narrows (no passkey); raising it needs the passkey.
+    const setLimit = async (usd: number, withPasskey: boolean) => {
+      const current = s.daemon.registry.settings(s.projectId);
+      const res = await putSettings(
+        h,
+        s.daemon,
+        s.projectId,
+        { ...current, limits: { ...current?.limits, dailyBudgetUsd: usd } },
+        withPasskey ? s.passkey : undefined,
+      );
+      return res.status;
     };
-    setLimit(5);
+    expect(await setLimit(5, false)).toBe(200);
     await s.daemon.supervisor?.startAgent(s.projectId, "meera");
     await until(() => s.sessions.isAlive("meera"), "the agent to start");
     // Named after the session the agent started (SessionStart).
@@ -618,7 +624,8 @@ describe("cost (P2-15)", () => {
     });
     expect(refused.status).toBe(409);
     // Raised, resumed, and spent again past the new limit: paused again.
-    setLimit(10);
+    expect(await setLimit(10, false)).toBe(403);
+    expect(await setLimit(10, true)).toBe(200);
     const resumed = await h.api(s.daemon, `/api/projects/${s.projectId}/resume`, {
       method: "POST",
     });
@@ -984,5 +991,79 @@ describe("review of PR #13", () => {
     expect((error as Error).message).toMatch(/changed after it was checked/);
     await expect(runGit(["show", "main:src/unchecked.txt"], { cwd: s.bare })).rejects.toThrow();
     expect(runtime.engine.state("actions")[item.id]?.status).toBe("open");
+  });
+});
+
+describe("stopping one agent (OQ-30, ADR 0044)", () => {
+  it("removes the agent from the team, returns its task to todo with the branch kept, tells the lead and hires no one", async () => {
+    const killed: string[] = [];
+    const s = await setup({
+      wrapHost: (host) => ({
+        ...host,
+        kill: async (id: string) => {
+          killed.push(id);
+          await host.kill(id);
+        },
+      }),
+    });
+    // HQ reaches the lead after the stop (it starts it): every session ends before the folders go.
+    h.defer(async () => {
+      s.daemon.registry.pause(s.projectId);
+      await s.daemon.supervisor?.stopAll();
+    });
+    s.runtime.store.append(
+      ev("agent.hired", {
+        agentId: "leela",
+        name: "Leela",
+        role: "lead",
+        tokenHash: mintAgentToken().tokenHash,
+      }),
+      { actor: "hq" },
+    );
+    // A team that wants one frontend dev: stopping meera must not hire a replacement.
+    s.runtime.store.appendMany(
+      [
+        ev("team.proposed"),
+        ev("team.approved", {
+          agents: [{ role: "frontend-dev", count: 1, cli: "claude", why: "Builds the UI" }],
+        }),
+      ],
+      { actor: "user" },
+    );
+    const stop = (agentId: string) =>
+      h.api(s.daemon, `/api/projects/${s.projectId}/agents/${agentId}/stop`, { method: "POST" });
+
+    const res = await stop("meera");
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await res.json()).toMatchObject({ id: "meera", status: "stopped", reason: "user" });
+    expect(JSON.stringify(await (await stop("meera")).json())).not.toContain("tokenHash");
+    const row = task(s.daemon, s.projectId);
+    expect(row?.status).toBe("todo");
+    expect(row?.assignee).toBeUndefined();
+    expect(row?.branch).toBe(BRANCH);
+    expect(killed).toContain("meera");
+    const told = [...s.runtime.store.since(0)].filter(
+      (e) => e.type === "message.sent" && e.toId === "lead" && e.body.includes("stopped Meera"),
+    );
+    expect(told).toHaveLength(1);
+    // Hiring runs on every pass: the stopped agent's slot stays empty until the next approved team.
+    await s.daemon.supervisor?.reconcile(s.projectId);
+    const frontend = Object.values(s.runtime.engine.state("agents")).filter(
+      (a) => a.role === "frontend-dev" && a.status !== "stopped",
+    );
+    expect(frontend).toEqual([]);
+    // Again: the same row, nothing new recorded.
+    const before = s.runtime.lastEventId();
+    expect((await stop("meera")).status).toBe(200);
+    expect(s.runtime.lastEventId()).toBe(before);
+    // The lead runs the project: pausing it is the way to stop the lead.
+    const lead = await stop("leela");
+    expect(lead.status).toBe(409);
+    expect(await lead.text()).toMatch(/Pause the project/u);
+    expect((await stop("nobody")).status).toBe(404);
+    // Ids are checked before any lookup: a built-in object name never reaches the projections.
+    expect((await stop("constructor")).status).toBe(400);
+    expect((await stop("Not_An_Id")).status).toBe(400);
+    expect(s.runtime.engine.state("agents")).not.toHaveProperty("constructor");
   });
 });

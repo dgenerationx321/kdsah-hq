@@ -7,6 +7,7 @@ export * from "./config/network-yaml.js";
 export * from "./config/parse.js";
 export * from "./config/prices.js";
 export * from "./config/project-json.js";
+export * from "./config/project-settings.js";
 export * from "./config/role.js";
 export * from "./config/skills.js";
 export * from "./config/stack-registry.js";

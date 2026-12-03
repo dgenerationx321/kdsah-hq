@@ -99,6 +99,13 @@ const slug = (name: string): string | undefined => {
 
 const ACTIVE = (a: AgentRow): boolean => a.status !== "stopped";
 
+/** Stopped by the user (not retired by a team change) after the team was approved. */
+const stoppedByUser = (a: AgentRow, approvedAt: string): boolean =>
+  a.status === "stopped" &&
+  a.reason === "user" &&
+  a.stoppedAt !== undefined &&
+  a.stoppedAt >= approvedAt;
+
 /** A start that failed: the agent never ran (or lost its session) and holds no task. */
 const failedStart = (a: AgentRow): boolean => a.status === "offline" && a.reason === "session_lost";
 
@@ -200,7 +207,11 @@ export const reconcileTeam = (input: HiringInput): HiringPlan => {
     const target =
       line.joinAt === undefined || started(input.milestones, line.joinAt) ? line.count : 0;
     wantedByRole.set(role.data, (wantedByRole.get(role.data) ?? 0) + target);
-    const active = all.filter((a) => a.role === role.data && ACTIVE(a)).length;
+    // An agent the user stopped since this team was approved keeps its slot empty (OQ-30, ADR 0044):
+    // hiring a replacement would undo the stop; the next approved team change fills it again.
+    const active = all.filter(
+      (a) => a.role === role.data && (ACTIVE(a) || stoppedByUser(a, team.approvedAt)),
+    ).length;
     const cli = line.cli === "codex" ? "codex" : "claude-code";
     for (let i = active; i < target; i += 1) {
       const name = nextName(line.names?.[i]);

@@ -37,6 +37,16 @@ export const EVENT_FIXTURES: Readonly<Record<HqEventType, Record<string, unknown
     milestoneId: "M1",
     actionId: "act_mile01",
   },
+  "settings.changed": {
+    type: "settings.changed",
+    settings: {
+      mode: "copilot",
+      limits: { maxParallel: 3, maxGateRounds: 3, allowedOnDemandRoles: [] },
+      network: { preset: "balanced", project: ["docs.example.com"] },
+    },
+    source: "file",
+    fileHash: "a".repeat(64),
+  },
   "team.proposed": {
     type: "team.proposed",
     proposalId: "prop_0001",

@@ -33,7 +33,9 @@ export type ApprovalBinding =
       payloadHash: string;
       head?: string;
     }
-  | { kind: "add-passkey" };
+  | { kind: "add-passkey" }
+  /** A settings change that widens what HQ may do (ADR 0043): from exactly these settings to those. */
+  | { kind: "settings"; projectId: string; fromHash: string; toHash: string };
 
 export type { ApprovalProof };
 
@@ -75,10 +77,18 @@ export interface ApprovalService {
   reset(): void;
 }
 
-const bindingKey = (b: ApprovalBinding): string =>
-  b.kind === "add-passkey"
-    ? "add-passkey"
-    : ["action", b.projectId, b.actionId, b.decision, b.payloadHash, b.head ?? ""].join("\u0000");
+const bindingKey = (b: ApprovalBinding): string => {
+  switch (b.kind) {
+    case "add-passkey":
+      return "add-passkey";
+    case "settings":
+      return ["settings", b.projectId, b.fromHash, b.toHash].join("\u0000");
+    case "action":
+      return ["action", b.projectId, b.actionId, b.decision, b.payloadHash, b.head ?? ""].join(
+        "\u0000",
+      );
+  }
+};
 
 const required = (what: string): HqError =>
   new HqError("APPROVAL_REQUIRED", `${what} needs a passkey confirmation`, {
@@ -315,7 +325,12 @@ export const createApprovalService = (deps: {
     },
 
     async verify(proof, binding) {
-      const what = binding.kind === "action" ? "This decision" : "Adding a passkey";
+      const what =
+        binding.kind === "action"
+          ? "This decision"
+          : binding.kind === "settings"
+            ? "This settings change"
+            : "Adding a passkey";
       if (service.tampered()) throw tamperError();
       if (proof === undefined) throw required(what);
       const entry = pending.get(proof.challengeId);

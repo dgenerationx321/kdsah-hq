@@ -28,6 +28,7 @@ import {
   HqError,
   WAKE_NUDGE,
   type ActionRow,
+  type AgentView,
   type Agent,
   type AgentRow,
   type AgentId,
@@ -62,6 +63,7 @@ import { leadStartPrompt, milestoneReadyEvents } from "../actions/milestone.js";
 import { hiringStep, SANDBOX_NEEDED } from "./hiring.js";
 import { machineRunning } from "./scheduling.js";
 import { mintAgentToken } from "./tokens.js";
+import { toAgentView } from "./view.js";
 import { newOpaqueId } from "../crypto.js";
 
 /** What a project's agents run on: injected (fakes in tests, real CLIs and providers in Phase 1). */
@@ -163,6 +165,12 @@ export interface AgentSupervisor {
     hook: "Notification" | "Stop",
     payload: unknown,
   ): void;
+  /**
+   * The user stops one agent (§2.3, OQ-30, ADR 0044): it leaves the team for good, its assigned or
+   * in-progress tasks go back to todo with their branches kept, and the lead is told. The lead itself is
+   * refused (pause the project instead). Stopping a stopped agent returns it unchanged.
+   */
+  stopAgent(projectId: string, agentId: string): Promise<AgentView>;
   /** Reverts a done task: a revert PR is opened and the task goes back to todo (§1.12, ADR 0033). */
   revertTask(projectId: string, taskId: string): Promise<{ revertPrNumber: number }>;
   /** Records an agent's new usage from the transcript its Stop hook names (§1.14, ADR 0032). */
@@ -723,7 +731,10 @@ export const createAgentSupervisor = (deps: {
     // The team's gate roles (ADR 0030 §1); a wiring may fix them (tests).
     const gates =
       runtime.requiredGates?.filter((g): g is ReviewGate => g !== "checks") ??
-      requiredGates(project.engine.state("agents"));
+      requiredGates(
+        project.engine.state("agents"),
+        project.engine.state("approvedTeam").current?.approvedAt,
+      );
     if (task.status === "gates" && gates.length > 0) {
       const pr =
         task.prNumber === undefined
@@ -885,6 +896,18 @@ export const createAgentSupervisor = (deps: {
     const alive = new Map<string, boolean>();
     for (const agent of Object.values(agents)) {
       let isAlive = await runtime.sessionHost.isAlive(agent.id);
+      // A stopped agent whose session outlived its stop (a failed kill, a crash between the stop and
+      // the kill) is ended now; its token was already revoked (ADR 0044).
+      if (isAlive && agent.status === "stopped") {
+        await runtime.sessionHost.kill(agent.id).catch((error: unknown) => {
+          logger.warn(
+            { err: error, projectId, agentId: agent.id },
+            "could not end a stopped agent",
+          );
+        });
+        alive.set(agent.id, false);
+        continue;
+      }
       // A session that outlived the daemon needs its sandbox back as it was (a Lite agent still points
       // at its old proxy port); if that cannot be, it restarts with a new one (ADR 0018).
       const sandbox = runtime.sandboxFor?.(agent);
@@ -1399,7 +1422,7 @@ export const createAgentSupervisor = (deps: {
           title: d.level === 100 ? `${what} is spent: agents paused` : `80 % of ${what} is spent`,
           body:
             d.level === 100
-              ? `${spent} spent. The project is paused and its agents stopped. Raise the limit in .kdsah-hq/project.json, then resume the project.`
+              ? `${spent} spent. The project is paused and its agents stopped. Raise the limit in Settings (PUT /api/projects/:id/settings), then resume the project.`
               : `${spent} spent. Agents pause at 100 %.`,
           ref: d.ref,
         },
@@ -1532,6 +1555,94 @@ export const createAgentSupervisor = (deps: {
     }
   };
 
+  /** Stopping one agent (ADR 0044); see `AgentSupervisor.stopAgent`. */
+  const stopAgentNow = async (projectId: string, agentId: string): Promise<AgentView> => {
+    const project = registry.runtime(projectId);
+    const agents = project.engine.state("agents");
+    const agent = Object.hasOwn(agents, agentId) ? agents[agentId] : undefined;
+    if (agent === undefined) {
+      throw new HqError("NOT_FOUND", `No agent ${agentId} in this project`);
+    }
+    if (agent.status === "stopped") return toAgentView(agent);
+    if (agent.role === "lead") {
+      throw new HqError("CONFLICT", "The lead runs the project and cannot be stopped on its own", {
+        fix: "Pause the project instead; resuming it starts the lead again.",
+      });
+    }
+    // Recorded first, with a fresh token hash: from here on the agent's token is refused everywhere.
+    tokens.delete(key(projectId, agentId));
+    const returned = Object.values(project.engine.state("tasks")).filter(
+      (t) => t.assignee === agentId && (t.status === "assigned" || t.status === "in_progress"),
+    );
+    append(project, [
+      {
+        type: "agent.state",
+        agentId: agent.id,
+        status: "stopped",
+        reason: "user",
+        tokenHash: mintAgentToken().tokenHash,
+      },
+      ...returned.map((t): HqEvent => ({
+        type: "task.status",
+        taskId: t.id,
+        from: t.status,
+        to: "todo",
+        reason: "agent stopped by the user",
+      })),
+      {
+        type: "message.sent",
+        messageId: newOpaqueId("msg"),
+        threadId: newOpaqueId("thr"),
+        fromId: "hq",
+        toId: "lead",
+        kind: "info",
+        body: `The user stopped ${agent.name} (${agent.role}); it has left the team and HQ will not hire a replacement on its own.${
+          returned.length === 0
+            ? ""
+            : ` Back to todo with their branches kept: ${returned.map((t) => t.id).join(", ")}.`
+        } If the plan still needs the role, propose the team again (propose_team) for the user to approve.`,
+      },
+    ]);
+    unwatchOutput(projectId, agentId);
+    const runtime = runtimeFor(projectId);
+    await runtime
+      .sandboxFor?.({ ...agent })
+      ?.stop({ ...agent })
+      .catch((error: unknown) => {
+        logger.warn({ err: error, projectId, agentId }, "could not stop a stopped agent's sandbox");
+      });
+    await runtime.sessionHost.kill(agentId).catch((error: unknown) => {
+      logger.warn({ err: error, projectId, agentId }, "could not end a stopped agent's session");
+    });
+    logger.info({ projectId, agentId }, "agent stopped by the user");
+    const row = project.engine.state("agents")[agentId];
+    if (row === undefined) throw new HqError("INTERNAL", `Agent ${agentId} vanished`);
+    return toAgentView(row);
+  };
+
+  /** `reachLead` (ADR 0039), queued; never throws (a failure is logged). */
+  const reachLeadQueued = (projectId: string): Promise<void> =>
+    queued(projectId, async () => {
+      if (stopping || lookup(projectId) === undefined) return;
+      if (registry.get(projectId).status !== "active") return;
+      const project = registry.runtime(projectId);
+      const lead = Object.values(project.engine.state("agents")).find(
+        (a) => a.role === "lead" && a.status !== "stopped",
+      );
+      if (lead === undefined) return;
+      const runtime = runtimeFor(projectId);
+      if (await runtime.sessionHost.isAlive(lead.id)) {
+        // A busy lead reads its messages at its next stop.
+        if (lead.status === "idle") runtime.sessionHost.write(lead.id, WAKE_NUDGE);
+        return;
+      }
+      if (deps.canStartAgents?.() === false) return;
+      if (machineMax - machineRunning(registry, wiredProjects()) <= 0) return;
+      await startAgentNow(projectId, lead.id, leadStartPrompt(project));
+    }).catch((error: unknown) => {
+      logger.warn({ err: error, projectId }, "could not reach the lead");
+    });
+
   /**
    * Reverts a done task (§1.12 "Revert task", ADR 0033 §4): the provider opens a revert PR for its merged
    * PR (with the user's rate reserve), and the task goes back to `todo`.
@@ -1618,27 +1729,12 @@ export const createAgentSupervisor = (deps: {
           logger.warn({ err: error, projectId, agentId }, "could not wake agent");
         });
     },
-    reachLead: (projectId) =>
-      queued(projectId, async () => {
-        if (stopping || lookup(projectId) === undefined) return;
-        if (registry.get(projectId).status !== "active") return;
-        const project = registry.runtime(projectId);
-        const lead = Object.values(project.engine.state("agents")).find(
-          (a) => a.role === "lead" && a.status !== "stopped",
-        );
-        if (lead === undefined) return;
-        const runtime = runtimeFor(projectId);
-        if (await runtime.sessionHost.isAlive(lead.id)) {
-          // A busy lead reads its messages at its next stop.
-          if (lead.status === "idle") runtime.sessionHost.write(lead.id, WAKE_NUDGE);
-          return;
-        }
-        if (deps.canStartAgents?.() === false) return;
-        if (machineMax - machineRunning(registry, wiredProjects()) <= 0) return;
-        await startAgentNow(projectId, lead.id, leadStartPrompt(project));
-      }).catch((error: unknown) => {
-        logger.warn({ err: error, projectId }, "could not reach the lead");
-      }),
+    reachLead: (projectId) => reachLeadQueued(projectId),
+    stopAgent: async (projectId, agentId) => {
+      const view = await queued(projectId, () => stopAgentNow(projectId, agentId));
+      await reachLeadQueued(projectId);
+      return view;
+    },
     reconcile: (projectId) => queued(projectId, () => reconcileNow(projectId)),
     recover: (projectId) => queued(projectId, () => runRecovery(projectId)),
     resolveMerge: (projectId, actionId, decision, expectedHead) =>

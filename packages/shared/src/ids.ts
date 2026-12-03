@@ -21,6 +21,8 @@ export const AgentIdSchema = z
   .refine((id) => !(RESERVED_AGENT_IDS as readonly string[]).includes(id), {
     error: `must not be one of ${RESERVED_AGENT_IDS.join(", ")}`,
   })
+  // Ids are keys of plain objects in projections: never a name every object already has.
+  .refine((id) => !(id in Object.prototype), { error: "must not be a built-in object name" })
   .brand<"AgentId">();
 export type AgentId = z.infer<typeof AgentIdSchema>;
 

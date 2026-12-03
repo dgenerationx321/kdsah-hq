@@ -95,11 +95,15 @@ describe("POST /api/projects", () => {
       mode: "copilot",
     });
     const events = [...daemon.registry.runtime(project.id).store.since(0)];
-    expect(events.map((e) => [e.type, e.actor])).toEqual([["project.created", "user"]]);
+    expect(events.map((e) => [e.type, e.actor])).toEqual([
+      ["project.created", "user"],
+      // The settings, seeded from the files just written (ADR 0043).
+      ["settings.changed", "hq"],
+    ]);
     expect(JSON.stringify(events)).not.toContain("tok@");
   });
 
-  it("config() follows project.json's content; a broken file reads as defaults", async () => {
+  it("config() follows project.json for identity and checks; mode and limits come from the settings (ADR 0043)", async () => {
     const daemon = await h.daemon(h.home());
     const repo = await h.repo("cfg");
     const { project } = (await (
@@ -109,16 +113,49 @@ describe("POST /api/projects", () => {
     const good = readFileSync(path, "utf8");
     expect(daemon.registry.config(project.id)?.limits.maxParallel).toBe(3);
     const config = readConfig(repo);
+    // A later edit of the committed file is not applied by itself (OQ-28): Settings shows it instead.
     writeFileSync(
       path,
-      JSON.stringify({ ...config, limits: { ...config.limits, maxParallel: 5 } }),
+      JSON.stringify({
+        ...config,
+        checks: { test: "npm run unit" },
+        limits: { ...config.limits, maxParallel: 5 },
+      }),
     );
-    expect(daemon.registry.config(project.id)?.limits.maxParallel).toBe(5);
+    expect(daemon.registry.config(project.id)?.limits.maxParallel).toBe(3);
+    expect(daemon.registry.config(project.id)?.checks).toEqual({ test: "npm run unit" });
+    // A broken file keeps the settings (a damaged file never drops a limit); identity from the registry.
     writeFileSync(path, "{ not json");
-    expect(daemon.registry.config(project.id)).toBeUndefined();
-    expect(daemon.registry.config(project.id)).toBeUndefined();
+    expect(daemon.registry.config(project.id)).toMatchObject({
+      id: project.id,
+      checks: {},
+      limits: { maxParallel: 3 },
+    });
     writeFileSync(path, good);
     expect(daemon.registry.config(project.id)?.limits.maxParallel).toBe(3);
+  });
+
+  it("seeds the settings from the files exactly once", async () => {
+    const home = h.home();
+    const daemon = await h.daemon(home);
+    const repo = await h.repo("old");
+    const { project } = (await (
+      await h.api(daemon, "/api/projects", { body: { path: repo } })
+    ).json()) as RegisterProjectResult;
+    expect(daemon.registry.settings(project.id)?.mode).toBe("copilot");
+    expect(
+      [...daemon.registry.runtime(project.id).store.since(0)].filter(
+        (e) => e.type === "settings.changed",
+      ),
+    ).toHaveLength(1);
+    // Asking again never seeds twice.
+    daemon.registry.settings(project.id);
+    daemon.registry.config(project.id);
+    expect(
+      [...daemon.registry.runtime(project.id).store.since(0)].filter(
+        (e) => e.type === "settings.changed",
+      ),
+    ).toHaveLength(1);
   });
 
   it("returns the same project when the same folder registers again", async () => {
@@ -249,7 +286,12 @@ describe("pause, resume and snapshot", () => {
     await h.api(daemon, `/api/projects/${project.id}/resume`, { method: "POST" });
     await h.api(daemon, `/api/projects/${project.id}/resume`, { method: "POST" });
     const types = [...daemon.registry.runtime(project.id).store.since(0)].map((e) => e.type);
-    expect(types).toEqual(["project.created", "project.paused", "project.resumed"]);
+    expect(types).toEqual([
+      "project.created",
+      "settings.changed",
+      "project.paused",
+      "project.resumed",
+    ]);
   });
 
   it("answers 404 for an unknown project", async () => {
@@ -295,7 +337,7 @@ describe("pause, resume and snapshot", () => {
     const snapshot = (await (
       await h.api(daemon, `/api/projects/${project.id}/snapshot`)
     ).json()) as ProjectSnapshot;
-    expect(snapshot.lastEventId).toBe(3);
+    expect(snapshot.lastEventId).toBe(4);
     expect(Object.keys(snapshot.tasks)).toEqual(["M1-T01"]);
     expect(snapshot.agents.meera).toMatchObject({ status: "provisioning" });
     expect(JSON.stringify(snapshot)).not.toContain("tokenHash");

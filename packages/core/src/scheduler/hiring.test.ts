@@ -63,6 +63,37 @@ describe("reconcileTeam", () => {
     expect(plan.hires.map((h) => h.agentId)).toEqual(["asha"]);
   });
 
+  it("keeps the slot of an agent the user stopped empty until the next approved team (ADR 0044)", () => {
+    const stopped = (at: string) =>
+      agent("meera", "frontend-dev", { status: "stopped", reason: "user", stoppedAt: at });
+    const after = reconcileTeam({
+      ...base,
+      team: team([{ role: "frontend-dev" }]),
+      agents: { meera: stopped("2026-12-03T11:00:00.000Z") },
+    });
+    expect(after.hires).toEqual([]);
+    // Stopped before this team was approved: the approval asked for the agent again.
+    const before = reconcileTeam({
+      ...base,
+      team: team([{ role: "frontend-dev" }]),
+      agents: { meera: stopped("2026-12-03T09:00:00.000Z") },
+    });
+    expect(before.hires.map((h) => h.role)).toEqual(["frontend-dev"]);
+    // Retired by a team change (not the user): the slot is filled as usual.
+    const retired = reconcileTeam({
+      ...base,
+      team: team([{ role: "frontend-dev" }]),
+      agents: {
+        meera: agent("meera", "frontend-dev", {
+          status: "stopped",
+          reason: "retired",
+          stoppedAt: "2026-12-03T11:00:00.000Z",
+        }),
+      },
+    });
+    expect(retired.hires.map((h) => h.role)).toEqual(["frontend-dev"]);
+  });
+
   it("hires a joinAt line only once its milestone has started", () => {
     const security = team([
       { role: "frontend-dev" },

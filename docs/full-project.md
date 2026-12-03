@@ -1109,11 +1109,11 @@ The daemon binds to 127.0.0.1 only; browser calls carry the per-start browser to
 | POST   | `/api/approvals/options`                 | UI                | A passkey challenge bound to one decision, its payload and the PR head (ADR 0011) |
 | GET/POST | `/api/passkeys`, `/api/passkeys/options` | UI              | List / register passkeys (ADR 0011)                   |
 | POST   | `/api/passkeys/reset`                    | CLI (local token) | Stop every agent, then remove every passkey (ADR 0011) |
-| POST   | `/api/projects/:id/agents/:agentId/stop` | UI                | Stop one agent                                        |
+| POST   | `/api/projects/:id/agents/:agentId/stop` | UI                | Stop one agent: it leaves the team, its task returns to todo with the branch kept, no replacement until the next approved team; not the lead (ADR 0044) |
 | POST   | `/api/projects/:id/emergency-stop`       | UI, Telegram, CLI | Stop all agents in the project (and pause it, ADR 0031) |
 | POST   | `/api/emergency-stop`                    | UI, Telegram, CLI | Stop all agents in every project (ADR 0031)           |
 | POST   | `/api/projects/:id/tasks/:taskId/revert` | UI                | Open a revert PR/MR                                   |
-| PUT    | `/api/projects/:id/settings`             | UI                | Budgets, limits, modes, network, notifications        |
+| GET/PUT | `/api/projects/:id/settings`            | UI                | Mode, limits, budgets, network preset and project list; seeded from the committed files, then kept in the event log; widening changes need a passkey (ADR 0043) |
 | POST   | `/api/accounts`                          | UI                | Connect an account (secret goes to SecretStore; body in ADR 0007) |
 | GET    | `/api/accounts`                          | UI                | List accounts (never secrets; ADR 0010)               |
 | GET    | `/api/projects/:id/signin-queue`         | UI                | Agents still to sign in to their CLI (ADR 0010)       |
@@ -1292,9 +1292,9 @@ Committed config lives in `<repo>/.kdsah-hq/`; machine and secret state lives in
 
 | File                                   | Committed | Holds                                                                            |
 | -------------------------------------- | --------- | -------------------------------------------------------------------------------- |
-| `.kdsah-hq/project.json`               | Yes       | Project id, name, provider (optional until connected, ADR 0005), default branch, check commands, control mode, limits |
+| `.kdsah-hq/project.json`               | Yes       | Project id, name, provider (optional until connected, ADR 0005), default branch, check commands, control mode, limits (mode and limits seed the project's settings; later edits apply only when the user accepts them in Settings, ADR 0043) |
 | `.kdsah-hq/team.yaml`                  | Yes       | Approved team: agents, roles, CLI, model tier, account label (no secrets)        |
-| `.kdsah-hq/network.yaml`               | Yes       | Network preset and project/role/agent allowlists                                 |
+| `.kdsah-hq/network.yaml`               | Yes       | Network preset and project/role/agent allowlists (preset and project list seed the settings, ADR 0043) |
 | `.kdsah-hq/skills-lock.json`           | Yes       | Third-party skills: source, skill, commit SHA, content hash                      |
 | `.kdsah-hq/skills/`                    | Yes       | Project skills                                                                   |
 | `.kdsah-hq/registry/`                  | Yes       | Project-confirmed stack registry entries                                         |

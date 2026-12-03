@@ -1,8 +1,11 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { RegistrationResponseJSON } from "@simplewebauthn/server";
+import { wideningChanges } from "@kdsah-hq/core";
 import {
   ApprovalProofSchema,
+  HqError,
+  ProjectSettingsSchema,
   hqErrorFromZod,
   JsonValueSchema,
   ResolveDecisionSchema,
@@ -11,6 +14,7 @@ import type { ApprovalService } from "../../approvals/approval-service.js";
 import { actionBinding, openAction } from "../../approvals/binding.js";
 import type { AgentSupervisor } from "../../agents/supervisor.js";
 import type { ProjectRegistry } from "../../projects/registry.js";
+import { currentSettings, settingsBinding } from "./settings.js";
 
 const PasskeyOptionsBody = z.strictObject({ approval: ApprovalProofSchema.optional() });
 const b64url = z
@@ -47,6 +51,12 @@ const ApprovalOptionsBody = z.union([
     payload: JsonValueSchema.optional(),
   }),
   z.strictObject({ purpose: z.literal("add-passkey") }),
+  // A settings change that widens what HQ may do (ADR 0043).
+  z.strictObject({
+    projectId: z.string().min(1).max(100),
+    purpose: z.literal("settings"),
+    settings: ProjectSettingsSchema,
+  }),
 ]);
 
 const parse = <T>(schema: z.ZodType<T>, body: unknown, what: string): T => {
@@ -97,7 +107,19 @@ export const registerApprovalRoutes = (
 
   app.post("/api/approvals/options", async (request) => {
     const body = parse(ApprovalOptionsBody, request.body, "The approval request");
-    if ("purpose" in body) return approvals.approvalOptions({ kind: "add-passkey" });
+    if ("purpose" in body && body.purpose === "add-passkey") {
+      return approvals.approvalOptions({ kind: "add-passkey" });
+    }
+    if ("purpose" in body) {
+      const project = registry.get(body.projectId);
+      const from = currentSettings(registry, project.id);
+      if (wideningChanges(from, body.settings).length === 0) {
+        throw new HqError("CONFLICT", "This settings change needs no passkey", {
+          fix: "Save it without a confirmation.",
+        });
+      }
+      return approvals.approvalOptions(settingsBinding(project.id, from, body.settings));
+    }
     const project = registry.get(body.projectId);
     const runtime = registry.runtime(project.id);
     const action = openAction(runtime, body.actionId);

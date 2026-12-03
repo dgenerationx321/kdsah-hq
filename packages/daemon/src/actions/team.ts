@@ -55,7 +55,7 @@ export const teamContext = (
   };
 };
 
-/** The user's Copilot / Autopilot setting and limits from `project.json` (§1.9), with today's spend. */
+/** The user's Copilot / Autopilot setting and limits from the project's settings (§1.9, ADR 0043), with today's spend. */
 export const autopilotLimits = (
   runtime: ProjectRuntime,
   config: ProjectJson | undefined,

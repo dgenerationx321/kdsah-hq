@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import {
@@ -12,7 +12,6 @@ import {
   createLocalBareGitProvider,
 } from "@kdsah-hq/adapters-git/testing";
 import {
-  PROJECT_JSON_PATH,
   parseEvent,
   type ActionRow,
   type HqEvent,
@@ -22,7 +21,7 @@ import { EVENT_FIXTURES } from "@kdsah-hq/shared/testing";
 import { mintAgentToken } from "../agents/tokens.js";
 import type { ProjectRuntime } from "../projects/runtime.js";
 import { passThroughGateRunner } from "../flow/pass-through-gates.js";
-import { addPasskey, resolveAction } from "./approvals-kit.js";
+import { addPasskey, putSettings, resolveAction } from "./approvals-kit.js";
 import type { createHarness } from "./harness.js";
 import { until } from "./phase1-world.js";
 
@@ -110,24 +109,25 @@ export const createPhase2World = async (
     JSON.stringify({ version: 1, sandboxMode: "lite" }),
   );
   if (options.mode !== undefined || options.maxAgents !== undefined) {
-    const path = join(repo, PROJECT_JSON_PATH);
-    const config = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
-    const limits = (config.limits ?? {}) as Record<string, unknown>;
-    writeFileSync(
-      path,
-      `${JSON.stringify(
-        {
-          ...config,
-          ...(options.mode === undefined ? {} : { mode: options.mode }),
-          limits: {
-            ...limits,
-            ...(options.maxAgents === undefined ? {} : { maxAgents: options.maxAgents }),
-          },
+    // The user's settings (ADR 0043): Autopilot and its limits widen what HQ may do, so the change is
+    // confirmed with the passkey, as in the product.
+    const current = daemon.registry.settings(projectId);
+    if (current === undefined) throw new Error("the project has no settings");
+    const res = await putSettings(
+      h,
+      daemon,
+      projectId,
+      {
+        ...current,
+        ...(options.mode === undefined ? {} : { mode: options.mode }),
+        limits: {
+          ...current.limits,
+          ...(options.maxAgents === undefined ? {} : { maxAgents: options.maxAgents }),
         },
-        null,
-        2,
-      )}\n`,
+      },
+      passkey,
     );
+    if (res.status !== 200) throw new Error(`settings change failed: ${await res.text()}`);
   }
   if (options.hireLead !== false) {
     runtime.store.append(
