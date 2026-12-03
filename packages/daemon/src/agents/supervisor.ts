@@ -106,6 +106,8 @@ export interface AgentWiring {
   watchdogMs?: number;
   /** How often the clock is checked for sleep (default 15 s, ADR 0031). */
   clockMs?: number;
+  /** How long an assigned agent may sit idle before HQ reaches it again (ADR 0047; default 30 s). */
+  assignedRetryMs?: number;
   /** Each role's idle window in minutes (default: the role file's `watchdog.idle_minutes`; tests). */
   watchdogMinutes?: (role: string) => number;
   /** Where agent CLIs write transcripts (default: theirs for this user, ADR 0032; tests). */
@@ -544,6 +546,44 @@ export const createAgentSupervisor = (deps: {
     await startAgentNow(projectId, lead.id, leadStartPrompt(project));
   };
 
+  /** When an assigned agent was last reached again (project/agent): at most every 2 minutes. */
+  const assignedReachedAt = new Map<string, number>();
+
+  /**
+   * An assigned task whose agent sits idle (ADR 0047): the assignment's nudge reached a session that was
+   * ending (its script or CLI exiting), or no start followed. After 30 s the agent is reached again — the
+   * nudge for a live session, a start with its task for one without — at most every 2 minutes (four times
+   * the wait), within the
+   * machine's free agents. A task is never left assigned to an agent that is not working on it.
+   */
+  const assignedIdleNow = async (projectId: string): Promise<void> => {
+    if (registry.get(projectId).status !== "active") return;
+    const project = registry.runtime(projectId);
+    const agents = project.engine.state("agents");
+    const now = Date.now();
+    const host = runtimeFor(projectId).sessionHost;
+    for (const task of Object.values(project.engine.state("tasks"))) {
+      if (task.status !== "assigned" || task.assignee === undefined) continue;
+      const agent = agents[task.assignee];
+      if (agent?.status !== "idle") continue;
+      const wait = wiring.assignedRetryMs ?? 30_000;
+      if (now - Date.parse(task.updatedAt) < wait) continue;
+      const key = `${projectId}/${agent.id}`;
+      if (now - (assignedReachedAt.get(key) ?? 0) < 4 * wait) continue;
+      assignedReachedAt.set(key, now);
+      if (await host.isAlive(agent.id)) {
+        host.write(agent.id, WAKE_NUDGE);
+        continue;
+      }
+      if (machineMax - machineRunning(registry, wiredProjects()) <= 0) return;
+      await startAgentNow(
+        projectId,
+        agent.id,
+        `You have been assigned task ${task.id}. Call get_my_task to start; your branch is ${task.branch ?? ""}.`,
+      );
+    }
+  };
+
   /** Projects whose user was told hiring waits for a sandbox mode (once per daemon run). */
   const sandboxTold = new Set<string>();
   /** When a team agent whose start failed may be tried again, and how many tries so far. */
@@ -653,6 +693,9 @@ export const createAgentSupervisor = (deps: {
     });
     await leadMailNow(projectId).catch((error: unknown) => {
       logger.warn({ err: error, projectId }, "could not start the lead for its messages");
+    });
+    await assignedIdleNow(projectId).catch((error: unknown) => {
+      logger.warn({ err: error, projectId }, "could not reach an idle assigned agent");
     });
     const { assignments, events } = scheduleProject(projectId, {
       registry,

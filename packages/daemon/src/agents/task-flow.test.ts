@@ -1067,3 +1067,25 @@ describe("stopping one agent (OQ-30, ADR 0044)", () => {
     expect(s.runtime.engine.state("agents")).not.toHaveProperty("constructor");
   });
 });
+
+describe("an assigned agent left idle (ADR 0047)", () => {
+  it("is started with its task when its session is gone, so the task never stays stranded", async () => {
+    const s = await setup({ wiring: { assignedRetryMs: 200, scheduleMs: 100 } });
+    h.defer(async () => {
+      s.daemon.registry.pause(s.projectId);
+      await s.daemon.supervisor?.stopAll();
+    });
+    // The assignment's nudge was lost: the agent is idle with no session, the task still assigned.
+    s.runtime.store.append(ev("agent.state", { status: "idle", reason: undefined }), {
+      actor: "hq",
+    });
+    expect(await s.sessions.isAlive("meera")).toBe(false);
+    expect(task(s.daemon, s.projectId)?.status).toBe("assigned");
+    await until(() => s.sessions.isAlive("meera"), "HQ to start the idle assigned agent", 15_000);
+    await until(
+      () => task(s.daemon, s.projectId)?.status !== "assigned",
+      "the agent to take up its task",
+      30_000,
+    );
+  });
+});
