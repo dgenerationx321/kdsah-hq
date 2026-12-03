@@ -4,8 +4,8 @@ Spec: full-project.md §1.15, §1.16, §1.17, §1.18, §1.21 (Phase 3), §2.1 (o
 §2.3. Also used: §1.3 (engine/UI split), §1.9 (the four approvals), §1.13 (threat model), §1.20 (stack),
 §3.4 (definition of done: UI items, performance budgets).
 What exists: docs/plans/phase-0.md … phase-2.md. Phase 2 gate passed 2026-12-03 (docs/gates/phase-2.md).
-The only page today is `/passkey` (ADR 0024); the daemon already serves the full API and the WebSocket
-(§2.3, ADR 0005, ADR 0012).
+The only page today is `/passkey` (ADR 0024); the daemon already serves most of the §2.3 API and the
+WebSocket (ADR 0005, ADR 0012); §4 lists what is missing.
 
 Status: In progress (autonomous mode; Phase 3 started by the user 2026-12-03)
 Stopped at / next step: P3-01.
@@ -60,15 +60,18 @@ refuses raw hex outside `tokens.ts`). Tailwind's theme reads the same variables,
 | ----------------- | ------------------------------- | ------------------------- | ----------------------------------------------- |
 | Base              | ink navy `#0E1424`              | warm paper `#FBF7F0`      | page background                                 |
 | Surface / raised  | `#151C30` / `#1D2742`           | `#FFFFFF` / `#F3ECE0`     | panels, drawers, HUD                            |
-| Border            | `#2C3758`                       | `#D9CEBC`                 | dividers, inputs                                |
+| Border            | `#2C3758`                       | `#D9CEBC`                 | dividers only (decorative)                      |
+| Border (input)    | `#64709A`                       | `#857A68`                 | inputs, controls, focusable edges (≥ 3:1)       |
 | Text / muted      | off-white `#F4EFE6` / `#B8B0A3` | ink `#141B2F` / `#585E6E` | body / secondary                                |
 | Accent (marigold) | `#F2A53A`                       | `#9A5800`                 | the one call to action, focus ring, "Needs you" |
-| Success (mint)    | `#5ED3A5`                       | `#1D7A54`                 | passed, merged                                  |
+| Success (mint)    | `#5ED3A5`                       | `#1A7350`                 | passed, merged                                  |
 | Danger (coral)    | `#F2735B`                       | `#B33A25`                 | failed, emergency stop                          |
 | Info              | `#86B6E8`                       | `#2A5F95`                 | neutral notices                                 |
 
-Every text/background pair is checked for WCAG AA (4.5:1 body, 3:1 large text and UI parts) by a unit
-test over the token table, in both themes. Status is never colour alone: each state has a shape glyph
+Every text/background pair and every UI-part pair (input borders, focus ring, status glyphs against each
+background) is checked for WCAG AA (4.5:1 body, 3:1 large text and UI parts, WCAG 1.4.11) by a unit test
+over the token table, in both themes; the reviewer's computed ratios for this table are all ≥ 4.5 for
+text and ≥ 3.0 for input borders. Status is never colour alone: each state has a shape glyph
 (drawn as SVG, not emoji) and a label — e.g. passed = filled square + "passed", failed = cross +
 "failed", waiting = hollow circle + "waiting".
 
@@ -77,7 +80,7 @@ test over the token table, in both themes. Status is never colour alone: each st
 - Pixel display face for headings: **Silkscreen**, used at its grid sizes (16, 24, 32 px), Latin only.
 - UI sans: **Geist**. Numbers, code and terminals: **JetBrains Mono** (tabular figures for all numbers).
 - Hindi: **Noto Sans Devanagari** for Hindi text and Hindi headings (no pixel Devanagari face exists).
-- All fonts are self-hosted from the package (no CDN; the CSP stays `'self'`). Licences: all four are SIL
+- All fonts are self-hosted from the package (no CDN; `font-src 'self'`). Licences: all four are SIL
   OFL-1.1 — OQ-27 (answered: OFL allowed for font files only, listed in
   `THIRD_PARTY_NOTICES.md`).
 - Scale (px): 12 · 14 (body) · 16 · 20 · 24 · 32; line height 1.5 for body, 1.2 for headings.
@@ -102,37 +105,57 @@ use borders only.
 - English and Hindi dictionaries (`en.ts`, `hi.ts`) with the same typed keys (a missing Hindi key fails
   typecheck); JSX text literals are refused by lint; the language toggle persists per browser.
 - Every action is reachable by keyboard; focus is always visible (2 px marigold ring with an ink outline,
-  so it shows on both themes); the §1.15 hotkeys are global except inside text inputs.
+  so it shows on both themes); the §1.15 hotkeys follow WCAG 2.1.4 (ADR in P3-04, §1.15 updated): `Tab` switches office ↔ dashboard
+  and `Space` pauses / resumes only when focus is on the page body or the office canvas (on a control they
+  keep their browser meaning); character-key shortcuts (`1`–`9`, `N`, `/`) never fire inside inputs and
+  can be turned off in Settings; every hotkey also has a visible button.
 
 ## 3. Architecture decisions for the phase
 
-| Decision                         | Choice (ADR in the task that builds it)                                                                                                                                                                                                         |
-| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| One event stream for every view  | The browser runs `core`'s projection engine (core is pure, so it bundles for the browser) over the snapshot, then applies WebSocket deltas; a Zustand store exposes projection slices with selectors. Office and dashboard read the same store. |
-| Serving the UI                   | The daemon serves `packages/ui/dist` under the `public` route mode of ADR 0024 (host check, strict CSP `'self'`, hashed assets cached as immutable, `index.html` `no-store`); the token still arrives in the URL fragment.                      |
-| The browser token after a reload | Kept in `sessionStorage` (this tab only, gone when the tab closes, useless after the daemon restarts); never in `localStorage`, cookies or the URL after the first load.                                                                        |
-| Approvals                        | The Phase 1 passkey ceremony (ADR 0011) moves into the UI as one shared hook; `/passkey` stays as a redirect into the new Passkeys screen.                                                                                                      |
-| Office package                   | `packages/office` (PixiJS v8), lazy-loaded after the dashboard paints; sprites drawn procedurally into one atlas at start (no binary art, original style — §1.15 allows procedural); A\* in a Web Worker.                                       |
-| Packages added                   | `packages/ui`, `packages/office`, `packages/notify-telegram` (§1.20).                                                                                                                                                                           |
-| Dependencies                     | §1.20's list (Vite, React, Tailwind, shadcn/ui copied in and restyled on Radix, Zustand, TanStack Virtual, React Flow, Recharts, PixiJS, xterm.js, Playwright) — each pinned, licence checked (MIT/Apache) in its task plan.                    |
+| Decision                         | Choice (ADR in the task that builds it)                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| One event stream for every view  | The browser runs `core`'s projection engine (core is pure, so it bundles for the browser) over the snapshot, then applies WebSocket deltas; a Zustand store exposes projection slices with selectors. Office and dashboard read the same store. This changes the §2.2 rule "`ui` and `office` import only `shared` types": ADR in P3-03, full-project.md updated in the same PR.                                                                                       |
+| Serving the UI                   | The daemon serves `packages/ui/dist` under the `public` route mode of ADR 0024 on `localhost` (WebAuthn needs it): host check, a CSP built from `default-src 'none'` with exact sources (script, style, font, img, `worker-src`, `connect-src` for the API and `ws:` to itself) stated in P3-02 and tested — Playwright fails on any CSP violation; hashed assets immutable, `index.html` `no-store`; the token arrives in the URL fragment.                           |
+| The browser token after a reload | Kept in `sessionStorage` (this tab only, gone when the tab closes, useless after the daemon restarts); never in `localStorage`, cookies or the URL after the first load. Links (Telegram, a second tab) never carry the token: a tokenless page asks an open HQ tab for it over a same-origin `BroadcastChannel`; with no open tab (or after a daemon restart) it says "run `npx kdsah-hq`", which opens it with the token and lands on the linked item. ADR in P3-03. |
+| Approvals                        | The Phase 1 passkey ceremony (ADR 0011) moves into the UI as one shared hook; `/passkey` stays as a redirect into the new Passkeys screen.                                                                                                                                                                                                                                                                                                                             |
+| Office package                   | `packages/office` (PixiJS v8), lazy-loaded after the dashboard paints; sprites drawn procedurally into one atlas at start (no binary art, original style — §1.15 allows procedural); A\* in a Web Worker.                                                                                                                                                                                                                                                              |
+| Packages added                   | `packages/ui`, `packages/office`, `packages/notify-telegram` (§1.20).                                                                                                                                                                                                                                                                                                                                                                                                  |
+| Dependencies                     | §1.20's list (Vite, React, Tailwind, shadcn/ui copied in and restyled on Radix, Zustand, TanStack Virtual, React Flow, Recharts, PixiJS, xterm.js, Playwright) — each pinned, licence checked (MIT/Apache) in its task plan.                                                                                                                                                                                                                                           |
 
 ## 4. API gaps the screens need
 
 §2.3 lists `PUT /api/projects/:id/settings` and `POST /api/projects/:id/agents/:agentId/stop`, not built
-yet; the screens also need a few reads §2.3 does not list (each gets an ADR in P3-01):
+yet; the screens also need a few reads §2.3 does not list (each gets an ADR in P3-01 unless noted):
 
-- `GET /api/projects/:id/settings` (read before edit) and the settings event behind `PUT`.
+- `GET /api/projects/:id/settings` (read before edit) and the `settings.changed` event behind `PUT`
+  (source of truth: OQ-28).
+- **The full snapshot:** today it carries tasks, agents, PRs, actions, messages, access requests and
+  grants; the UI also needs milestones, milestone reviews, spec, team proposals, plan draft and changes,
+  priorities, gate runs, costs, sign-ins, watchdog and machines — every projection the UI reads, with
+  token hashes and secrets stripped as `toView` does. WebSocket `events` get the same redaction (today
+  `agent.hired` / `agent.state` carry `tokenHash` there).
+- `GET /api/projects/:id/messages?agent=&thread=&before=&limit=` — delivered messages leave memory and
+  snapshots (ADR 0008 promised this paged read with the UI's message feed).
+- An approval's passkey for the audit view: `action.resolved` gets an optional `passkeyId` (the
+  credential's id hash, shown with its label from `GET /api/passkeys`).
 - `GET /api/projects/:id/events?before=&limit=` — older events for the Timeline (the snapshot carries
   projections, not history; 10,000 events must scroll smoothly).
 - `GET /api/projects/:id/prs/:number/diff` — the merge item shows the diff the passkey approves (at the
   head it is bound to).
 - The WebSocket `limits` message (§2.3), sent on change.
+- The Lobby across projects: `GET /api/projects` carries each project's summary (status, agents working,
+  needs-you count, cost today, machine usage); the Lobby refreshes it every 2 s while visible (the
+  WebSocket is per project).
+- The wizard's backend (P3-13): register a repo from the UI (§2.3 has `POST /api/projects` for the CLI),
+  create a new repo, git credentials, offer branch protection, set the machine sandbox mode, confirm stack
+  domains (OQ-20); Telegram pairing start / confirm comes with P3-12. Per §1.20 the wizard logic lives in
+  `packages/cli` and the daemon mounts its routes.
 
 ## 5. Task list (one PR each, in order)
 
 | #     | Branch                  | Title                                                                                       | Depends on |
 | ----- | ----------------------- | ------------------------------------------------------------------------------------------- | ---------- |
-| P3-01 | `feat/p3-contracts`     | Settings read/write + event, agent stop, events paging, PR diff, WS `limits`                | —          |
+| P3-01 | `feat/p3-contracts`     | Settings, agent stop, full snapshot, events / messages paging, PR diff, `limits`, audit     | —          |
 | P3-02 | `feat/p3-design-system` | `packages/ui` scaffold, tokens + contrast test, fonts, i18n, themes, served by the daemon   | —          |
 | P3-03 | `feat/p3-data-layer`    | API + WebSocket client, core projections in the browser, store, reconnect, latency probe    | 01, 02     |
 | P3-04 | `feat/p3-shell`         | Lobby, app shell, top HUD, Home, hotkeys, command palette, pause / emergency stop           | 03         |
@@ -143,8 +166,8 @@ yet; the screens also need a few reads §2.3 does not list (each gets an ADR in 
 | P3-09 | `feat/p3-cost-settings` | Cost (charts, budgets); Settings (budgets, limits, modes, network, notifications)           | 01, 04     |
 | P3-10 | `feat/p3-office-engine` | `packages/office`: layout generator, procedural atlas, renderer budgets, A\* worker         | 03         |
 | P3-11 | `feat/p3-office-life`   | Event → animation map, §2.1 looks, HUD, drawers, hotkeys, day/night, juice, reduced motion  | 10, 07     |
-| P3-12 | `feat/p3-wizard`        | Setup wizard per OS (8 steps of §1.17) + its backend, Playwright on three OSes              | 05, 06     |
-| P3-13 | `feat/p3-telegram`      | `packages/notify-telegram`: pairing, long polling, notifications with links, inline buttons | 09         |
+| P3-12 | `feat/p3-telegram`      | `packages/notify-telegram`: pairing, long polling, notifications with links, inline buttons | 07, 09     |
+| P3-13 | `feat/p3-wizard`        | Setup wizard per OS (§1.17 steps + passkey) + its backend, Playwright on three OSes         | 05–09, 12  |
 | P3-14 | `feat/p3-gate`          | 20-agent simulator, budgets in CI, gate record, usability runbook                           | all        |
 
 Each task follows §3.2 with its own `docs/plans/p3-NN-<slug>.md` and the CLAUDE.md loop (PR → independent
@@ -155,13 +178,21 @@ Hindi) as CI artifacts linked from the PR body.
 
 ### P3-01 Contracts
 
-- `shared`: project settings schema (budgets, limits, mode, network preset and list, notification
-  toggles, quiet hours) shared by `project.json` and the HTTP body; a `settings.changed` event (ADR) so the
-  change is in the log and every client sees it; `PUT` refuses fields a mode forbids with a plain reason.
-- `POST /api/projects/:id/agents/:agentId/stop` (the supervisor's stop path; the agent moves to `stopped` through `agent.state`).
-- Events paging and PR diff (§4) — the diff comes from the provider at the bound head, capped, binary
-  files listed, not inlined.
-- WS `limits`: machine and account usage, sent when it changes.
+- `shared`: project settings schema (budgets, limits, mode, network preset and list) shared by
+  `project.json` and the HTTP body; a `settings.changed` event (ADR) so the change is in the log and every
+  client sees it. Source of truth and passkey rule per OQ-28 (built with its suggested default): the
+  committed `project.json` seeds the settings at registration; afterwards `PUT` appends `settings.changed`
+  and never writes the repo file; a later change to the committed file is shown in Settings and applies
+  only when the user accepts it; widening changes (Autopilot on or its limits up, budgets or limits up, a
+  more open network preset, new domains) need the passkey, narrowing ones do not. Personal settings
+  (Telegram toggles, quiet hours) live in `~/.kdsah-hq/settings.json`, never committed; language, theme,
+  sounds, reduced motion and the shortcut toggle stay in the browser.
+- `POST /api/projects/:id/agents/:agentId/stop` per OQ-30 (built with its suggested default): the agent is
+  removed from the team (§2.1 `stopped`), its task returns to `todo` with the branch kept (as for a lost
+  agent), and the lead is told; to pause instead, the user pauses the project.
+- The full snapshot, WebSocket redaction, events and messages paging, the PR diff (from the provider at
+  the bound head, capped, binary files listed, not inlined), `passkeyId` on approvals, the Lobby summary
+  and WS `limits` (§4).
 
 ### P3-02 Design system and the UI package
 
@@ -177,7 +208,8 @@ Hindi) as CI artifacts linked from the PR body.
 
 - Typed API client (zod-parsed responses, `HqError` shape shown in plain words with its fix).
 - WebSocket client: subprotocol token, `resume-from` the snapshot's `lastEventId`, reconnect with backoff,
-  gap detection (re-snapshot), terminal subscriptions.
+  a re-snapshot only when the daemon's `lastEventId` goes backwards (a new daemon or a reset) — otherwise
+  the hub's replay fills any gap (§1.16: no full snapshots after the first); terminal subscriptions.
 - `core` projection engine in the browser; a purity check keeps `core` browser-safe; store slices with
   selectors so a delta re-renders only what it touches. Event → UI latency measured in a dev probe
   (budget < 100 ms).
@@ -194,8 +226,10 @@ Hindi) as CI artifacts linked from the PR body.
 
 - One list, newest first, filters; each kind has its own card: spec (full text, questions with answer
   fields), team + plan (agents, estimate, plan, edit / send back), merge (PR, checks and gate reports,
-  the diff at the bound head), milestone review, escalation (three choices), access requests, `ask_user`,
-  revert merges. Every decision goes through the passkey ceremony bound to its payload and head.
+  the diff at the bound head; a revert's merge item shown as a revert, OQ-23), milestone review,
+  question (`ask_user`), access, auth (sign-in needed), budget, escalation (three choices) — the nine
+  `ActionKindSchema` kinds. Every decision goes through the passkey ceremony bound to its payload and
+  head.
 - Passkeys screen: list, add (needs an existing passkey's approval after the first, ADR 0011), the
   `/passkey` page redirects here.
 - After merge: ask the user to schedule the real-agent Phase 2 run (OQ-17).
@@ -241,33 +275,41 @@ Hindi) as CI artifacts linked from the PR body.
 
 - The §1.15 event → animation table and the §2.1 state looks, driven by the store; click an agent →
   the same drawer as the Team screen; `1`–`9` select; the HUD overlays the canvas.
+- From here the office is the default view of a project; the dashboard paints first while the office
+  bundle loads, and `Tab` switches between them.
 - Day/night from local time, short celebration on milestone done, achievements (first PR merged,
   zero-failure milestone, 100 tasks — derived from events, pure), optional sounds; all of it respects
   reduced motion.
 
-### P3-12 Setup wizard
+### P3-12 Telegram
 
-- The eight §1.17 steps, showing only the detected OS's commands, a green tick per verified step and one
-  plain sentence per tool: machine check, prerequisites (`/api/setup/checks`), sandbox mode (writes the
-  machine setting, OQ-24), repo (register, git credentials, offer branch protection), AI accounts, optional
-  Telegram pairing, PRD upload, test run (the lead adds one line to the README through a PR — ADR for how
-  HQ seeds that single task).
-- Confirms detected stack domains before they widen the network list (OQ-20).
-- Playwright runs the wizard against a daemon with fake checks per OS on Ubuntu and Windows CI, and macOS
-  by hand.
-
-### P3-13 Telegram
-
-- `packages/notify-telegram` behind the `Notifier` seam: bot token pasted in Settings → SecretStore only;
-  pairing with a one-time code, only that chat id accepted; long polling (no public URL).
-- Sends the §1.18 list, each Needs you message with a link to the item in the local UI; inline buttons
-  only for pause / resume and emergency stop — never an approval. Per-event toggles, quiet hours.
+- `packages/notify-telegram` behind the `Notifier` seam. The bot token goes only through
+  `POST /api/accounts` (kind `telegram:bot_token`) into SecretStore — never in the settings body, an event
+  or a log. The Bot API puts the token in the URL path, so every error and log line from it is redacted
+  (tested). Pairing with a one-time code (kept out of events and logs); afterwards updates from any other
+  chat are dropped before parsing; long polling (no public URL).
+- Sends the §1.18 list, each Needs you message with a link to the item in the local UI (no token in the
+  link; §3 hand-off); inline buttons only for pause / resume and emergency stop — never an approval.
+  Per-event toggles, quiet hours.
 - Tests against a fake Bot API server; a real bot only with the user.
+
+### P3-13 Setup wizard
+
+- The §1.17 steps, showing only the detected OS's commands, a green tick per verified step and one plain
+  sentence per tool: machine check, prerequisites (`/api/setup/checks`), sandbox mode (writes the machine
+  setting, OQ-24), repo (register, git credentials, offer branch protection), AI accounts, **passkey**
+  (agents start only after one exists, ADR 0011 — the step is added per OQ-29, built with its suggested
+  default, §1.17 updated), optional Telegram pairing, PRD upload, test run (the lead adds one line to the
+  README through a PR — ADR for how HQ seeds that single task).
+- Confirms detected stack domains before they widen the network list (OQ-20).
+- Playwright runs the wizard on each native runner (Ubuntu and Windows in CI, macOS by hand) with the real
+  OS detection and prerequisite checks; only accounts, the network and the test run are faked.
 
 ### P3-14 Gate
 
-- Simulator: a daemon test mode that drives 20 fake agents through the whole lifecycle at a steady event
-  rate (no AI, no network).
+- Simulator: built only from the test-only agent and provider kinds (ADR 0001) in the daemon's
+  `testing` entry, never reachable in a production start; it drives 20 fake agents through the whole
+  lifecycle at a steady event rate (no AI, no network).
 - Budgets asserted in Playwright (Chromium): first load, event → UI latency, tab memory, timeline with
   10,000 events, office frame time with 20 agents; daemon idle CPU measured. CI GPUs are software (frame
   rate there is a frame-time budget); a real-GPU fps check runs on the macOS workflow and by hand.
