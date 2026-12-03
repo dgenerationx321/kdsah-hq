@@ -9,7 +9,7 @@ import {
   type TeamEditPayload,
   type TeamProposalRow,
 } from "@kdsah-hq/shared";
-import type { PlannerState } from "./planner.js";
+import { hasStarted, type PlannerState } from "./planner.js";
 import { validatePlan } from "./validate-plan.js";
 import { validateTeam, type TeamCheck } from "./validate-team.js";
 
@@ -72,9 +72,11 @@ const checkTeam = (ctx: TeamContext, proposal: ProposeTeamInput): TeamCheck => {
   const { state } = ctx;
   const planRoles = new Set<string>([
     ...Object.values(state.draftTasks).map((t) => t.role),
+    // Approved open tasks with their pending changes applied: a cancelled one needs no worker, a
+    // changed role needs the new one (ADR 0036).
     ...Object.values(state.tasks)
-      .filter((t) => OPEN_TASK.has(t.status))
-      .map((t) => t.role),
+      .filter((t) => OPEN_TASK.has(t.status) && state.planChanges[t.id]?.cancel !== true)
+      .map((t) => state.planChanges[t.id]?.changes.role ?? t.role),
   ]);
   const lead = Object.values(state.agents).find((a) => a.role === "lead" && a.status !== "stopped");
   return validateTeam({
@@ -119,8 +121,13 @@ const describe = (ctx: TeamContext, proposal: ProposeTeamInput, check: TeamCheck
     .sort((a, b) => a.taskId.localeCompare(b.taskId, "en", { numeric: true }))
     .map((c) => {
       const title = state.tasks[c.taskId]?.title ?? c.taskId;
-      const what = c.cancel === true ? "cancel" : `change ${Object.keys(c.changes).join(", ")}`;
-      return `- ${c.taskId} ${title}: ${what} (${c.reason})`;
+      if (c.cancel === true) return `- ${c.taskId} ${title}: cancel (${c.reason})`;
+      // The new values, so the user approves what will apply (each cut to 160 characters).
+      const fields = Object.entries(c.changes).map(([field, value]) => {
+        const text = Array.isArray(value) ? value.join(", ") : value;
+        return `    ${field}: ${text.length > 160 ? `${text.slice(0, 159)}…` : text}`;
+      });
+      return [`- ${c.taskId} ${title}: change (${c.reason})`, ...fields].join("\n");
     });
   // The plan comes first, and is never cut: the caller refuses a proposal too long to show whole,
   // so everything approval records is on the item.
@@ -357,9 +364,10 @@ export const approveTeamOutcome = (
   }
   // Changes to approved tasks that have not started (ADR 0036); the projection drops any whose task
   // left todo, so each still applies.
-  const changes = Object.values(state.planChanges).filter(
-    (c) => state.tasks[c.taskId]?.status === "todo",
-  );
+  const changes = Object.values(state.planChanges).filter((c) => {
+    const task = state.tasks[c.taskId];
+    return task !== undefined && !hasStarted(task);
+  });
   for (const c of changes) {
     events.push(
       c.cancel === true

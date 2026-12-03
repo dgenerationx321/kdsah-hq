@@ -90,6 +90,8 @@ const ctx = (events: readonly unknown[]): TeamContext => ({
   ids,
 });
 
+const COPILOT = { mode: "copilot" as const, allowedOnDemandRoles: [], spentTodayUsd: 0 };
+
 const eventsOf = (outcome: { events?: HqEvent[] } | { refused: string }): HqEvent[] => {
   if ("refused" in outcome) throw new Error(outcome.refused);
   return outcome.events ?? [];
@@ -133,7 +135,7 @@ describe("plan change for approved todo tasks", () => {
       { type: "task.assigned", taskId: "M1-T01", agentId: "meera", branch: "meera/M1-T01" },
     ]);
     expect(reviseTask(state, change("M1-T01", { size: "M" }))).toMatchObject({
-      refused: "Task M1-T01 is assigned; only tasks that have not started can change",
+      refused: "Task M1-T01 has started (assigned); only tasks that have not started can change",
     });
   });
 
@@ -168,7 +170,7 @@ describe("plan change for approved todo tasks", () => {
     const item = proposed[1];
     expect(item?.type === "action.created" ? item.title : "").toBe("Approve the team and the plan");
     expect(item?.type === "action.created" ? item.body : "").toContain(
-      "Changes to approved tasks:\n- M1-T02 Build part M1-T02: change size, title (Review asked for it)",
+      "Changes to approved tasks:\n- M1-T02 Build part M1-T02: change (Review asked for it)\n    size: M\n    title: Build the second part",
     );
     log = [...log, ...proposed];
     const proposedEvent = proposed[0];
@@ -205,5 +207,74 @@ describe("plan change for approved todo tasks", () => {
         { type: "task.revised", taskId: "M1-T01", changes: { size: "M" }, reason: "Too late now" },
       ]),
     ).toThrow(/only a todo task can be revised/u);
+  });
+
+  it("refuses a todo task that already has a branch from an earlier attempt", () => {
+    const state = replay([
+      ...BASE,
+      { type: "task.assigned", taskId: "M1-T01", agentId: "meera", branch: "meera/M1-T01" },
+      { type: "task.status", taskId: "M1-T01", from: "assigned", to: "todo", reason: "agent lost" },
+    ]);
+    expect(state.tasks["M1-T01"]?.status).toBe("todo");
+    expect(reviseTask(state, change("M1-T01", { remove: true }))).toMatchObject({
+      refused: "Task M1-T01 has started (todo); only tasks that have not started can change",
+    });
+  });
+
+  it("checks team coverage with changed roles and without cancelled tasks", () => {
+    const toBackend = eventsOf(reviseTask(replay(BASE), change("M1-T02", { role: "backend-dev" })));
+    expect(proposeTeamOutcome(ctx([...BASE, ...toBackend]), PROPOSAL, COPILOT)).toMatchObject({
+      refused: expect.stringContaining(
+        "The plan has backend-dev tasks but the team has no backend-dev",
+      ) as string,
+    });
+    // Cancelling every frontend task: the team no longer needs a frontend dev.
+    let log: unknown[] = [...BASE];
+    log = [...log, ...eventsOf(reviseTask(replay(log), change("M1-T02", { remove: true })))];
+    log = [...log, ...eventsOf(reviseTask(replay(log), change("M1-T01", { remove: true })))];
+    const reviewerOnly = proposeTeam.parse({
+      ...PROPOSAL,
+      agents: [{ role: "reviewer", type: "gate", cli: "claude", why: "Reviews every PR" }],
+    });
+    const c = ctx(log);
+    const outcome = proposeTeamOutcome(
+      {
+        ...c,
+        catalog: [...c.catalog, "reviewer"],
+        roleTypes: { ...c.roleTypes, reviewer: "gate" },
+      },
+      reviewerOnly,
+      COPILOT,
+    );
+    expect(outcome).not.toHaveProperty("refused");
+  });
+
+  it("keeps the change and the hold through todo, blocked, todo", () => {
+    const drafted = eventsOf(reviseTask(replay(BASE), change("M1-T01", { size: "M" })));
+    const after = replay([
+      ...BASE,
+      ...drafted,
+      { type: "task.status", taskId: "M1-T01", from: "todo", to: "blocked" },
+      { type: "task.status", taskId: "M1-T01", from: "blocked", to: "todo" },
+    ]);
+    expect(after.planChanges["M1-T01"]).toMatchObject({ changes: { size: "M" } });
+  });
+
+  it("discards a pending change; joins reasons; a change after a cancel replaces it", () => {
+    let log: unknown[] = [...BASE];
+    log = [...log, ...eventsOf(reviseTask(replay(log), change("M1-T01", { remove: true })))];
+    const smaller = updateTask.parse({ taskId: "M1-T01", reason: "Keep it, smaller", size: "M" });
+    log = [...log, ...eventsOf(reviseTask(replay(log), smaller))];
+    expect(replay(log).planChanges["M1-T01"]).toEqual({
+      taskId: "M1-T01",
+      changes: { size: "M" },
+      reason: "Review asked for it; Keep it, smaller",
+    });
+    const discard = updateTask.parse({ taskId: "M1-T01", reason: "Not needed", discard: true });
+    log = [...log, ...eventsOf(reviseTask(replay(log), discard))];
+    expect(replay(log).planChanges).toEqual({});
+    expect(reviseTask(replay(log), discard)).toMatchObject({
+      refused: "Task M1-T01 has no pending change to discard",
+    });
   });
 });

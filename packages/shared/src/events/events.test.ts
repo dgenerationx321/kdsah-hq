@@ -66,6 +66,7 @@ const ADR_0025_EVENT_TYPES = [
   // ADR 0036
   "plan.change.drafted",
   "plan.cancel.drafted",
+  "plan.change.discarded",
   "task.revised",
 ];
 

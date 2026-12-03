@@ -80,17 +80,19 @@ export const createTask = z.object({
 export type CreateTaskInput = z.infer<typeof createTask>;
 
 /** `update_task` fields that say which task and why, not what changes. */
-const UPDATE_META = new Set(["taskId", "reason", "remove"]);
+const UPDATE_META = new Set(["taskId", "reason", "remove", "discard"]);
 
 /**
- * `update_task` (lead; ADR 0025): change fields of a draft task, or remove it, with a reason. A task
- * moves to another milestone by removing it and creating it there (it gets a new id).
+ * `update_task` (lead; ADR 0025, 0036): change fields of a draft task, or remove it, with a reason. A task
+ * moves to another milestone by removing it and creating it there (it gets a new id). On an approved task
+ * that has not started, it drafts a change or a cancellation; `discard` withdraws that pending change.
  */
 export const updateTask = z
   .object({
     taskId: TaskIdSchema,
     reason: ChangeReasonSchema,
     remove: z.boolean().default(false),
+    discard: z.boolean().default(false),
     title: TaskTitleSchema.optional(),
     body: TaskBodySchema.optional(),
     role: WorkerRoleSchema.optional(),
@@ -107,11 +109,12 @@ export const updateTask = z
       const changed = Object.entries(input).some(
         ([key, value]) => !UPDATE_META.has(key) && value !== undefined,
       );
-      return input.remove !== changed;
+      return [input.remove, input.discard, changed].filter(Boolean).length === 1;
     },
     {
       path: ["remove"],
-      error: "must be true with no other field, or false with at least one field to change",
+      error:
+        "must be true with no other field, or false with at least one field to change (or discard: true alone)",
     },
   );
 export type UpdateTaskInput = z.infer<typeof updateTask>;

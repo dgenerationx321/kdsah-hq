@@ -34,6 +34,7 @@ description: Use when turning an approved spec into milestones and tasks, or re-
 5. Fix what HQ rejects with `update_task` (or remove and re-create), and resend.
    `update_task` on an approved task that has not started drafts a change (or, with `remove`, a
    cancellation); it applies once the user approves your next `propose_team`, and the task waits until then.
+   `discard: true` withdraws a pending change.
 6. If the team cannot cover these roles or this pace, call `propose_team`.
 
 ## Task template

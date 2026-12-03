@@ -2,6 +2,13 @@ import type { PlanChangeRow, PlanChangesState, Projection, StoredEvent } from "@
 
 export type { PlanChangeRow, PlanChangesState } from "@kdsah-hq/shared";
 
+/** Every reason given for a task's pending change, in order, within the 500-character reason limit. */
+const joined = (before: string | undefined, next: string): string => {
+  if (before === undefined || before === next) return next;
+  const both = `${before}; ${next}`;
+  return both.length > 500 ? `${both.slice(0, 499)}…` : both;
+};
+
 const without = (state: PlanChangesState, taskId: string): PlanChangesState =>
   Object.fromEntries(Object.entries(state).filter(([id]) => id !== taskId));
 
@@ -23,7 +30,7 @@ export const planChangesProjection: Projection<PlanChangesState> = {
         const row: PlanChangeRow = {
           taskId: e.taskId,
           changes: { ...(before?.cancel === true ? {} : before?.changes), ...fields },
-          reason: e.reason,
+          reason: joined(before?.reason, e.reason),
         };
         return { ...state, [e.taskId]: row };
       }
@@ -32,11 +39,15 @@ export const planChangesProjection: Projection<PlanChangesState> = {
           ...state,
           [e.taskId]: { taskId: e.taskId, changes: {}, cancel: true, reason: e.reason },
         };
+      case "plan.change.discarded":
       case "task.revised":
       case "task.assigned":
         return state[e.taskId] === undefined ? state : without(state, e.taskId);
       case "task.status":
-        return e.from === "todo" && state[e.taskId] !== undefined
+        // Kept through todo -> blocked -> todo (the task is still held and has not started); ends when
+        // the task is cancelled or moves on any other way.
+        return state[e.taskId] !== undefined &&
+          (e.to === "cancelled" || (e.from === "todo" && e.to !== "blocked"))
           ? without(state, e.taskId)
           : state;
       default:

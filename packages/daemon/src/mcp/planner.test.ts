@@ -114,7 +114,7 @@ describe("planner tools (ADR 0025)", () => {
       resultText(
         await w.call(w.lead, "update_task", { taskId: "M1-T01", reason: "Change it", size: "M" }),
       ),
-    ).toMatch(/Task M1-T01 is assigned; only tasks that have not started can change/u);
+    ).toMatch(/Task M1-T01 has started \(assigned\); only tasks that have not started can change/u);
     // Rules across fields are refused as plain sentences too.
     expect(
       resultText(await w.call(w.lead, "update_task", { taskId: "M1-T01", reason: "Nothing" })),

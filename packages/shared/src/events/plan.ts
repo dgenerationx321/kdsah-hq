@@ -86,6 +86,12 @@ export const PlanChangeDrafted = defineEvent("plan.change.drafted", {
   reason: ChangeReasonSchema,
 });
 
+/** The lead withdraws a pending change or cancellation; the task is no longer held (ADR 0036). */
+export const PlanChangeDiscarded = defineEvent("plan.change.discarded", {
+  taskId: TaskIdSchema,
+  reason: ChangeReasonSchema,
+});
+
 /** Cancelling an approved task that has not started, waiting for the plan-change approval (ADR 0036). */
 export const PlanCancelDrafted = defineEvent("plan.cancel.drafted", {
   taskId: TaskIdSchema,
@@ -140,4 +146,5 @@ export const planEvents = [
   TasksPrioritized,
   PlanChangeDrafted,
   PlanCancelDrafted,
+  PlanChangeDiscarded,
 ] as const;

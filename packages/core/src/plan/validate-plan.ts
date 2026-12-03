@@ -73,14 +73,23 @@ export const validatePlan = (input: PlanInput): PlanProblem[] => {
   const changed: DraftTask[] = Object.values(changes).flatMap((change) => {
     const task = input.tasks[change.taskId];
     if (task === undefined || change.cancel === true) return [];
-    return [
-      {
-        ...task,
-        role: (change.changes.role ?? task.role) as DraftTask["role"],
-        implements: task.implements ?? [],
-        ...change.changes,
-      },
-    ];
+    const c = change.changes;
+    const sizeReason = c.sizeReason ?? task.sizeReason;
+    const draft: DraftTask = {
+      id: task.id,
+      milestoneId: task.milestoneId,
+      title: c.title ?? task.title,
+      body: c.body ?? task.body,
+      role: c.role ?? (task.role as DraftTask["role"]),
+      files: c.files ?? task.files,
+      needs: c.needs ?? task.needs,
+      size: c.size ?? task.size,
+      acceptance: c.acceptance ?? task.acceptance,
+      shared: c.shared ?? task.shared,
+      implements: c.implements ?? task.implements ?? [],
+      ...(sizeReason === undefined ? {} : { sizeReason }),
+    };
+    return [draft];
   });
   const drafts = [...Object.values(input.draftTasks), ...changed];
   const live = Object.values(input.tasks).filter(

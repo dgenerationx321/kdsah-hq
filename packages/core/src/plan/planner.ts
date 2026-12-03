@@ -9,6 +9,7 @@ import type {
   SetPriorityInput,
   TaskId,
   TaskNumbersState,
+  TaskRow,
   TasksState,
   TeamProposalsState,
   PlanChangesState,
@@ -27,6 +28,16 @@ export interface PlannerState {
   /** Changes to approved todo tasks waiting for approval (ADR 0036). */
   planChanges: PlanChangesState;
 }
+
+/**
+ * Work on a task has started when it left `todo`, or when it is `todo` again with a branch, a PR or gate
+ * rounds from an earlier attempt (an agent lost, §2.1). Such a task changes only through its PR.
+ */
+export const hasStarted = (task: TaskRow): boolean =>
+  task.status !== "todo" ||
+  task.branch !== undefined ||
+  task.prNumber !== undefined ||
+  task.rounds > 0;
 
 /** Why the draft cannot change now, if a team proposal waits for the user. */
 const frozen = (state: PlannerState): { refused: string; fix: string } | undefined =>
@@ -160,9 +171,17 @@ export const reviseTask = (state: PlannerState, input: UpdateTaskInput): Planner
       fix: "Call read_plan to see the tasks and their ids.",
     };
   }
-  if (approved !== undefined && approved.status !== "todo") {
+  if (input.discard) {
+    return state.planChanges[taskId] === undefined
+      ? {
+          refused: `Task ${taskId} has no pending change to discard`,
+          fix: "discard withdraws a change or cancellation you drafted for an approved task.",
+        }
+      : { taskId, events: [{ type: "plan.change.discarded", taskId, reason }] };
+  }
+  if (approved !== undefined && hasStarted(approved)) {
     return {
-      refused: `Task ${taskId} is ${approved.status}; only tasks that have not started can change`,
+      refused: `Task ${taskId} has started (${approved.status}${approved.prNumber === undefined ? "" : `, PR #${String(approved.prNumber)}`}); only tasks that have not started can change`,
       fix: "Started work changes only through its PR and the gates.",
     };
   }

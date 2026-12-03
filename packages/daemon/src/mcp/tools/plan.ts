@@ -119,6 +119,7 @@ export const registerPlanTools = (server: McpServer, ctx: ToolContext, guarded: 
       // Changes to approved tasks waiting for the plan-change approval (ADR 0036).
       changes: Object.values(engine.state("planChanges"))
         .filter((c) => inScope(engine.state("tasks")[c.taskId]?.milestoneId ?? ""))
+        .sort((a, b) => byTaskId({ id: a.taskId }, { id: b.taskId }))
         .map((c) => ({
           taskId: c.taskId,
           ...(c.cancel === true ? { cancel: true } : { changes: c.changes }),
