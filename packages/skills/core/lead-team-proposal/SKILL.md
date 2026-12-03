@@ -29,8 +29,11 @@ the budget before the user sees it.
 2. Decide the gates and when each joins.
 3. Choose CLI and tier per agent (the user's accounts decide which CLIs are available).
 4. Estimate token use per milestone: low, medium or high.
-5. Call `propose_team`; fix what HQ rejects; wait for the user's approval (or their edits).
-6. Mid-project: re-propose to add a gate or retire an idle agent; it goes through approval again.
+5. Call `propose_team`; fix what HQ rejects; wait for the user's approval (or their edits). The proposal
+   carries your draft plan, so the plan must have no problems first, and it cannot change while the user
+   decides. Sent back: read the comment, change the plan or the team, and propose again.
+6. Mid-project: re-propose to add a gate or retire an idle agent; it goes through approval again. A plan
+   change with the same team (the next milestone's tasks) is sent the same way: propose the current team.
 
 ## Template
 

@@ -8,7 +8,8 @@ export interface TeamProblem {
     | "too-many-for-account"
     | "parallel-too-high"
     | "unknown-join-milestone"
-    | "estimate-mismatch";
+    | "estimate-mismatch"
+    | "duplicate-role";
   message: string;
 }
 
@@ -53,6 +54,16 @@ export const validateTeam = (input: TeamInput): TeamCheck => {
     ...new Set(proposal.agents.map((a) => a.role).filter((r) => !input.catalog.includes(r))),
   ];
 
+  const seen = new Set<string>();
+  for (const a of proposal.agents) {
+    if (seen.has(a.role)) {
+      problems.push({
+        code: "duplicate-role",
+        message: `${a.role} is listed twice; give each role one line and use count`,
+      });
+    }
+    seen.add(a.role);
+  }
   if (proposal.agents.some((a) => a.role === ("lead" satisfies RoleId))) {
     problems.push({
       code: "lead-proposed",

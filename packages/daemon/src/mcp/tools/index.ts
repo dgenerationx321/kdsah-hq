@@ -6,6 +6,7 @@ import { guard, type ToolContext } from "./common.js";
 import { registerMessagingTools } from "./messaging.js";
 import { registerPlanTools } from "./plan.js";
 import { registerTaskTools } from "./task.js";
+import { registerTeamTools } from "./team.js";
 
 export type { ToolContext } from "./common.js";
 
@@ -21,10 +22,11 @@ export const buildTeamMcpServer = (ctx: ToolContext): McpServer => {
   registerAccessTools(server, ctx, guarded);
   registerPlanTools(server, ctx, guarded);
   registerGateTools(server, ctx, guarded);
+  registerTeamTools(server, ctx, guarded);
   return server;
 };
 
-/** Tools served today. `propose_team` has its ACL row but arrives with P2-08. */
+/** Every tool served; each has its ACL row. */
 export const REGISTERED_TOOLS: readonly TeamTool[] = [
   "get_my_task",
   "set_my_status",
@@ -39,5 +41,6 @@ export const REGISTERED_TOOLS: readonly TeamTool[] = [
   "create_task",
   "update_task",
   "set_priority",
+  "propose_team",
   "submit_gate_report",
 ];

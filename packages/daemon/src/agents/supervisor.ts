@@ -107,6 +107,8 @@ export interface AgentWiring {
 
 export interface AgentSupervisor {
   isWired(projectId: string): boolean;
+  /** How many agents this machine runs at once (team proposals are checked against it, §1.9). */
+  readonly machineMax: number;
   /** Starts (or restarts) an agent's session with a fresh token and an optional resume prompt. */
   startAgent(projectId: string, agentId: string, prompt?: string): Promise<void>;
   /**
@@ -1256,6 +1258,7 @@ export const createAgentSupervisor = (deps: {
 
   return {
     isWired: (projectId) => lookup(projectId) !== undefined,
+    machineMax,
     startAgent: (projectId, agentId, prompt) =>
       queued(projectId, () => startAgentNow(projectId, agentId, prompt)),
     wake: (projectId, agentId) => {

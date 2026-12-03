@@ -11,6 +11,8 @@ export interface ToolContext {
   wake: (agentId: string) => void;
   /** The project's committed `project.json` (limits such as `maxGateRounds`); absent in some tests. */
   config?: () => ProjectJson | undefined;
+  /** How many agents this machine runs at once (team proposals, §1.9); absent in some tests. */
+  machineMax?: () => number;
 }
 
 /** `text` cut to at most `max` characters, with an ellipsis when it was cut. */

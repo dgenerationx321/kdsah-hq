@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { AgentIdSchema, OpaqueIdSchema, Sha256Schema, TimestampSchema } from "../ids.js";
-import { proposeTeam } from "../mcp.js";
+import { ProposedAgentSchema, proposeTeam } from "../mcp.js";
 import {
   AgentCliSchema,
   AgentStateReasonSchema,
@@ -25,7 +25,12 @@ export const TeamProposed = defineEvent("team.proposed", {
 export const TeamApproved = defineEvent("team.approved", {
   proposalId: OpaqueIdSchema,
   actionId: OpaqueIdSchema,
-  agents: proposeTeam.shape.agents,
+  /** The team as approved; `names` when the user named the agents (ADR 0035). */
+  agents: z
+    .array(
+      ProposedAgentSchema.extend({ names: z.array(z.string().min(1).max(40)).max(4).optional() }),
+    )
+    .min(1),
   edited: z.boolean(),
 });
 

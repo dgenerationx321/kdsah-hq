@@ -10,6 +10,7 @@ import type {
   TaskId,
   TaskNumbersState,
   TasksState,
+  TeamProposalsState,
   UpdateTaskInput,
 } from "@kdsah-hq/shared";
 
@@ -20,7 +21,18 @@ export interface PlannerState {
   tasks: TasksState;
   draftTasks: DraftTasksState;
   taskNumbers: TaskNumbersState;
+  /** An open proposal freezes the draft: the user approves exactly what they were shown (ADR 0035). */
+  teamProposals: TeamProposalsState;
 }
+
+/** Why the draft cannot change now, if a team proposal waits for the user. */
+const frozen = (state: PlannerState): { refused: string; fix: string } | undefined =>
+  Object.values(state.teamProposals).some((p) => p.status === "open")
+    ? {
+        refused: "The plan is waiting for the user's approval, so it cannot change now",
+        fix: "Wait for the decision; if the user sends it back, change the plan and call propose_team again.",
+      }
+    : undefined;
 
 /** A planner call's result: the events to record, or why nothing is recorded (a plain sentence). */
 export type PlannerOutcome =
@@ -34,6 +46,8 @@ export const draftMilestone = (
   state: PlannerState,
   input: CreateMilestoneInput,
 ): PlannerOutcome => {
+  const wait = frozen(state);
+  if (wait !== undefined) return wait;
   const id = input.milestoneId;
   if (state.milestones[id] !== undefined) {
     return {
@@ -89,6 +103,8 @@ export const nextTaskId = (numbers: TaskNumbersState, milestoneId: MilestoneId):
  * can draft tasks in any order.
  */
 export const draftTask = (state: PlannerState, input: CreateTaskInput): PlannerOutcome => {
+  const wait = frozen(state);
+  if (wait !== undefined) return wait;
   const milestoneId = input.milestoneId as MilestoneId;
   const approved = state.milestones[milestoneId];
   if (approved === undefined && state.draftMilestones[milestoneId] === undefined) {
@@ -131,6 +147,8 @@ export const draftTask = (state: PlannerState, input: CreateTaskInput): PlannerO
  * changing one goes through the plan-change approval (ADR 0025 §5), not this draft edit.
  */
 export const reviseTask = (state: PlannerState, input: UpdateTaskInput): PlannerOutcome => {
+  const wait = frozen(state);
+  if (wait !== undefined) return wait;
   const { taskId, reason } = input;
   if (state.draftTasks[taskId] === undefined) {
     const approved = state.tasks[taskId];

@@ -116,21 +116,27 @@ export const updateTask = z
   );
 export type UpdateTaskInput = z.infer<typeof updateTask>;
 
+/** One line of a team proposal (§1.9): a role, how many, which CLI and why. */
+export const ProposedAgentSchema = z.object({
+  role: z.string(),
+  count: z.number().int().min(1).max(4).default(1),
+  type: z.enum(["always-on", "gate", "on-demand"]).optional(),
+  cli: z.enum(["claude", "codex"]),
+  modelTier: z.enum(["small", "medium", "large"]).optional(),
+  joinAt: z.string().optional(),
+  why: z
+    .string()
+    .min(10, { error: "must be at least 10 characters" })
+    .max(300, { error: "must be at most 300 characters" }),
+});
+export type ProposedAgent = z.infer<typeof ProposedAgentSchema>;
+
 export const proposeTeam = z.object({
-  reason: z.string().min(20, { error: "must be at least 20 characters" }),
-  agents: z
-    .array(
-      z.object({
-        role: z.string(),
-        count: z.number().int().min(1).max(4).default(1),
-        type: z.enum(["always-on", "gate", "on-demand"]).optional(),
-        cli: z.enum(["claude", "codex"]),
-        modelTier: z.enum(["small", "medium", "large"]).optional(),
-        joinAt: z.string().optional(),
-        why: z.string().min(10, { error: "must be at least 10 characters" }),
-      }),
-    )
-    .min(1, { error: "must propose at least one agent" }),
+  reason: z
+    .string()
+    .min(20, { error: "must be at least 20 characters" })
+    .max(2000, { error: "must be at most 2000 characters" }),
+  agents: z.array(ProposedAgentSchema).min(1, { error: "must propose at least one agent" }),
   parallelMax: z.number().int().min(1),
   estimate: z.object({
     milestones: z.number().int(),

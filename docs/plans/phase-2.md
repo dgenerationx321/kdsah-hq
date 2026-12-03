@@ -46,24 +46,25 @@ budgets are pure functions in `core` with unit tests before any wiring.
 
 ## 3. Task list (one PR each, in order)
 
-| #     | Branch                   | Title                                                                           | Depends on |
-| ----- | ------------------------ | ------------------------------------------------------------------------------- | ---------- |
-| P2-01 | `feat/p2-contracts`      | `shared`: role/skill/price/config schemas, planner tool inputs                  | —          |
-| P2-02 | `feat/p2-skills`         | `packages/skills`: seven role files and every core skill (§1.10.1)              | 01         |
-| P2-03 | `feat/p2-skill-delivery` | Skill layers, stack detection + registry, lock file, delivery, knowledge        | 02         |
-| P2-04 | `feat/p2-plan-core`      | `core`: plan + team validation, progress (pure)                                 | 01         |
-| P2-05 | `feat/p2-scheduler`      | `core`: scheduler tick, limits, locks (pure) + daemon wiring                    | 04         |
-| P2-06 | `feat/p2-prd-spec`       | PRD ingest (PDF, Markdown, paste), lead start, spec + questions → approval 1    | 02, 03     |
-| P2-07 | `feat/p2-planner-tools`  | Planner MCP tools; plan rejected with reasons until valid                       | 04, 06     |
-| P2-08 | `feat/p2-team`           | `propose_team` → validation → approval 2 (edit, send back); Copilot / Autopilot | 07         |
-| P2-09 | `feat/p2-hiring`         | Hiring pipeline: agents from the approved team, `joinAt`, sign-in queue         | 08, 03     |
-| P2-10 | `feat/p2-checks`         | HQ checks runner at the PR head; red goes back to the author                    | 05         |
-| P2-11 | `feat/p2-gates`          | Gate pipeline: QA / Security / Reviewer, rounds, escalation → approval 3        | 10         |
-| P2-12 | `feat/p2-milestones`     | Milestone completion → approval 4; lead restarts with a summary                 | 11         |
-| P2-13 | `feat/p2-watchdog`       | Watchdog (pure + wiring), sleep detection, emergency stop                       | 05         |
-| P2-14 | `feat/p2-ratelimit`      | Rate-limit pause/resume from hooks and adapters; revert task                    | 13         |
-| P2-15 | `feat/p2-cost`           | `Stop` → usage, `prices.json`, budgets and estimates                            | 05         |
-| P2-16 | `feat/p2-gate`           | `benchmarks/` sample PRD, gate scenarios (Copilot, Autopilot), runbook          | all        |
+| #      | Branch                   | Title                                                                           | Depends on |
+| ------ | ------------------------ | ------------------------------------------------------------------------------- | ---------- |
+| P2-01  | `feat/p2-contracts`      | `shared`: role/skill/price/config schemas, planner tool inputs                  | —          |
+| P2-02  | `feat/p2-skills`         | `packages/skills`: seven role files and every core skill (§1.10.1)              | 01         |
+| P2-03  | `feat/p2-skill-delivery` | Skill layers, stack detection + registry, lock file, delivery, knowledge        | 02         |
+| P2-04  | `feat/p2-plan-core`      | `core`: plan + team validation, progress (pure)                                 | 01         |
+| P2-05  | `feat/p2-scheduler`      | `core`: scheduler tick, limits, locks (pure) + daemon wiring                    | 04         |
+| P2-06  | `feat/p2-prd-spec`       | PRD ingest (PDF, Markdown, paste), lead start, spec + questions → approval 1    | 02, 03     |
+| P2-07  | `feat/p2-planner-tools`  | Planner MCP tools; plan rejected with reasons until valid                       | 04, 06     |
+| P2-08  | `feat/p2-team`           | `propose_team` → validation → approval 2 (edit, send back); Copilot / Autopilot | 07         |
+| P2-08b | `feat/p2-plan-change`    | Plan change for approved `todo` tasks (`task.revised`, hold while waiting)      | 08         |
+| P2-09  | `feat/p2-hiring`         | Hiring pipeline: agents from the approved team, `joinAt`, sign-in queue         | 08, 03     |
+| P2-10  | `feat/p2-checks`         | HQ checks runner at the PR head; red goes back to the author                    | 05         |
+| P2-11  | `feat/p2-gates`          | Gate pipeline: QA / Security / Reviewer, rounds, escalation → approval 3        | 10         |
+| P2-12  | `feat/p2-milestones`     | Milestone completion → approval 4; lead restarts with a summary                 | 11         |
+| P2-13  | `feat/p2-watchdog`       | Watchdog (pure + wiring), sleep detection, emergency stop                       | 05         |
+| P2-14  | `feat/p2-ratelimit`      | Rate-limit pause/resume from hooks and adapters; revert task                    | 13         |
+| P2-15  | `feat/p2-cost`           | `Stop` → usage, `prices.json`, budgets and estimates                            | 05         |
+| P2-16  | `feat/p2-gate`           | `benchmarks/` sample PRD, gate scenarios (Copilot, Autopilot), runbook          | all        |
 
 Each task follows §3.2 with its own `docs/plans/p2-NN-<slug>.md`, tests first for core logic, and the
 CLAUDE.md loop (PR → independent review → three CI jobs green → merge).
@@ -159,8 +160,11 @@ CLAUDE.md loop (PR → independent review → three CI jobs green → merge).
   daily budget, allowed on-demand roles) and only notifies; outside them it still waits (§1.9).
 - Approval records `plan.created` + `task.created` from the draft only while `validatePlan` reports no
   problems (carried over from P2-07, ADR 0034 §3).
+
+### P2-08b Plan change for approved tasks
+
 - Changing an approved `todo` task goes through the plan-change approval and is recorded as
-  `task.revised` (ADR 0025 §5, ADR 0034 §4).
+  `task.revised` (ADR 0025 §5, ADR 0034 §4, ADR 0035 §6); the task is held while the change waits.
 
 ### P2-09 Hiring
 

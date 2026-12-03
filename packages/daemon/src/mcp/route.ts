@@ -16,6 +16,8 @@ export const registerMcpRoutes = (
   registry: ProjectRegistry,
   /** Wakes an idle agent with new messages (the supervisor's `wake`); absent when no agents run here. */
   wake?: (projectId: string, agentId: string) => void,
+  /** The machine's agent limit, for team proposals (§1.9). */
+  machineMax?: () => number,
 ): void => {
   app.post("/mcp", { config: { auth: "agent" } }, async (request, reply) => {
     const caller = identifyAgent(registry, bearerToken(request));
@@ -26,6 +28,7 @@ export const registerMcpRoutes = (
       caller,
       wake: (agentId) => wake?.(caller.projectId, agentId),
       config: () => registry.config(caller.projectId),
+      ...(machineMax === undefined ? {} : { machineMax }),
     });
     // No sessionIdGenerator: stateless mode.
     const transport = new StreamableHTTPServerTransport({ enableJsonResponse: true });

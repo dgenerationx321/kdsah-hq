@@ -10,6 +10,14 @@ import {
 } from "@kdsah-hq/shared";
 import { checkAccessDecision, parseAccessApproval, resolveAccess } from "../../actions/access.js";
 import { answerQuestion } from "../../actions/question.js";
+import {
+  decideTeam,
+  parseTeamDecision,
+  proposalOf,
+  resolveTeam,
+  teamContext,
+  type TeamDecision,
+} from "../../actions/team.js";
 import type { AgentSupervisor } from "../../agents/supervisor.js";
 import type { ApprovalService } from "../../approvals/approval-service.js";
 import { actionBinding, openAction } from "../../approvals/binding.js";
@@ -18,10 +26,19 @@ import type { ProjectRuntime } from "../../projects/runtime.js";
 
 type AccessApproval = ReturnType<typeof parseAccessApproval>;
 
+/** Wakes the project's lead (it has a new decision to read). */
+export const wakeLead = (runtime: ProjectRuntime, wake: (agentId: string) => void): void => {
+  const lead = Object.values(runtime.engine.state("agents")).find(
+    (a) => a.role === "lead" && a.status !== "stopped",
+  );
+  if (lead !== undefined) wake(lead.id);
+};
+
 type Prepared =
   | { kind: "merge"; decision: "approve" | "deny" }
   | { kind: "question"; text: string }
-  | { kind: "access"; decision: "approve" | "deny"; approval?: AccessApproval };
+  | { kind: "access"; decision: "approve" | "deny"; approval?: AccessApproval }
+  | { kind: "team"; decision: TeamDecision };
 
 /** The decision checked against the item's kind, before any passkey confirmation is spent. */
 const prepare = (
@@ -56,6 +73,9 @@ const prepare = (
       if (decision === "deny") return { kind: "access", decision };
       return { kind: "access", decision, approval: parseAccessApproval(payload) };
     }
+    case "team":
+      proposalOf(runtime, action);
+      return { kind: "team", decision: parseTeamDecision(decision, payload) };
     default:
       throw new HqError(
         "CONFLICT",
@@ -69,6 +89,8 @@ const prepare = (
  * - merge (§1.9): approve merges the checked head through the provider; deny sends the task back to
  *   its author (ADR 0003). Runs in the project's work queue.
  * - question (`ask_user`, §1.8): answer with `{ text }`; the agent gets it as a message and is woken.
+ * - team (approval 2, §1.9, ADR 0035): approve, edit `{ agents }` or send back (`deny`, `{ comment }`);
+ *   the lead is told and woken.
  * Other kinds are resolved by the tasks that introduce them (access: P1-10; spec, team, milestone:
  * Phase 2).
  */
@@ -78,6 +100,8 @@ export const registerActionRoutes = (
   supervisor: AgentSupervisor | undefined,
   approvals: ApprovalService,
   clock: Clock,
+  /** The machine's agent limit, for checking an edited team (§1.9). */
+  machineMax: () => number,
 ): void => {
   app.post<{ Params: { id: string; actionId: string } }>(
     "/api/projects/:id/actions/:actionId",
@@ -94,6 +118,16 @@ export const registerActionRoutes = (
       const run = prepare(runtime, action, decision, payload);
       if (run.kind === "merge" && supervisor?.isWired(project.id) !== true) {
         throw new HqError("CONFLICT", "No agents or git provider are connected for this project");
+      }
+      // A team decision HQ would refuse (an edit that breaks a rule, a plan with problems now) is
+      // refused before the passkey confirmation is spent; it is decided again after the check.
+      if (run.kind === "team") {
+        decideTeam(
+          runtime,
+          action,
+          run.decision,
+          teamContext(runtime, registry.config(project.id), machineMax()),
+        );
       }
       // Every approval point needs the user's passkey for exactly this decision, payload and (for a
       // merge) PR head (ADR 0011).
@@ -115,6 +149,12 @@ export const registerActionRoutes = (
         case "access": {
           const { agentId } = resolveAccess(runtime, action, run.decision, run.approval, clock);
           supervisor?.wake(project.id, agentId);
+          return reply.send(runtime.engine.state("actions")[action.id]);
+        }
+        case "team": {
+          const ctx = teamContext(runtime, registry.config(project.id), machineMax());
+          resolveTeam(runtime, action, run.decision, ctx);
+          wakeLead(runtime, (agentId) => supervisor?.wake(project.id, agentId));
           return reply.send(runtime.engine.state("actions")[action.id]);
         }
       }
