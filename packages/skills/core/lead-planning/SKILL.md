@@ -41,7 +41,8 @@ description: Use when turning an approved spec into milestones and tasks, or re-
 
 - title: verb + object, under 80 characters ("Add cart page with quantity edit")
 - body: what and why in 2–5 sentences; link spec sections
-- role, size, files, shared, needs; `implements` (design sections) when a design was given
+- role, size, files, shared, needs; `implements` (design sections, or list items `L3`) when a design or
+  a task list was given
 - acceptance: observable results ("POST /orders returns 201 and stores line items")
 
 ## Expected HQ rejections
