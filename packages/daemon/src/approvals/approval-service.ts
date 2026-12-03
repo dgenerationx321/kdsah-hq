@@ -71,8 +71,14 @@ export interface ApprovalService {
     challengeId: string;
     options: PublicKeyCredentialRequestOptionsJSON;
   }>;
-  /** Checks a passkey approval for exactly `binding`; the challenge is used up either way. */
-  verify(proof: ApprovalProof | undefined, binding: ApprovalBinding): Promise<void>;
+  /**
+   * Checks a passkey approval for exactly `binding`; the challenge is used up either way. Returns the id
+   * of the passkey that confirmed it (as `list()` shows it), for the audit (ADR 0045).
+   */
+  verify(
+    proof: ApprovalProof | undefined,
+    binding: ApprovalBinding,
+  ): Promise<{ passkeyId: string }>;
   /** Removes every passkey (the caller stops every agent first). */
   reset(): void;
 }
@@ -375,6 +381,7 @@ export const createApprovalService = (deps: {
       });
       if (!result.verified) throw required(what);
       store.touch(row.id, result.authenticationInfo.newCounter, clock.now().toISOString());
+      return { passkeyId: row.id };
     },
 
     reset: () => {

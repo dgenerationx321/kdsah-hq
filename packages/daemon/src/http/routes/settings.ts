@@ -100,6 +100,7 @@ export const registerSettingsRoutes = (
     const unchanged = settingsHash(from) === settingsHash(to);
     if (unchanged && body.acceptFileHash === undefined) return view(registry, project.id);
     const widening = wideningChanges(from, to);
+    let passkeyId: string | undefined;
     if (widening.length > 0) {
       if (body.approval === undefined) {
         throw new HqError(
@@ -110,7 +111,10 @@ export const registerSettingsRoutes = (
           },
         );
       }
-      await approvals.verify(body.approval, settingsBinding(project.id, from, to));
+      ({ passkeyId } = await approvals.verify(
+        body.approval,
+        settingsBinding(project.id, from, to),
+      ));
     }
     // Another change landed while the passkey was asked: this one was measured against old settings.
     if (settingsHash(currentSettings(registry, project.id)) !== settingsHash(from)) {
@@ -118,13 +122,19 @@ export const registerSettingsRoutes = (
         fix: "Open Settings again and make the change on the current values.",
       });
     }
-    registry.runtime(project.id).store.append(
-      {
-        type: "settings.changed",
-        settings: to,
-        source: "user",
-        ...(body.acceptFileHash === undefined ? {} : { fileHash: body.acceptFileHash }),
-      },
+    registry.runtime(project.id).store.appendMany(
+      [
+        // Who confirmed a widening change, for the audit (ADR 0045).
+        ...(passkeyId === undefined
+          ? []
+          : [{ type: "approval.confirmed" as const, scope: "settings" as const, passkeyId }]),
+        {
+          type: "settings.changed",
+          settings: to,
+          source: "user",
+          ...(body.acceptFileHash === undefined ? {} : { fileHash: body.acceptFileHash }),
+        },
+      ],
       { actor: "user" },
     );
     // New limits take effect at once: the next pass schedules with them.

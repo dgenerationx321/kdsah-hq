@@ -4,7 +4,7 @@ Spec: full-project.md §2.3 (settings, agent stop), §2.6 (`project.json`, `netw
 §1.16 (snapshot once, then deltas), §1.13; ADR 0005, 0008, 0011, 0017, 0037; OQ-28, OQ-30.
 Phase plan: docs/plans/phase-3.md §4.
 Status: In progress
-Stopped at / next step: part A (settings + agent stop) built, in review — then part B in its own PR.
+Stopped at / next step: part A merged (PR #64); part B (UI reads) built, in review.
 
 Two PRs, because each half is large and independent:
 
@@ -54,10 +54,16 @@ payload }`); refused with the list of widening changes and a fix otherwise. `acc
   token hashes stripped (`toView`); WebSocket `events` redacted the same way (`tokenHash` removed).
 - `GET /api/projects/:id/events?before=&limit=` (≤ 500 per page, newest first, redacted).
 - `GET /api/projects/:id/messages?agent=&thread=&before=&limit=` over the messages table (ADR 0008).
-- `GET /api/projects/:id/prs/:number/diff`: from the checks clone at the bound head (`git diff
-base...head`), capped (files and bytes), binary files listed only.
-- `action.resolved.passkeyId` (optional, the credential id's hash), shown in the audit view.
-- `GET /api/projects` summary per project; WS `limits` on change.
+- The PR diff moved to P3-05 (it needs a `GitProvider` method and contract tests; ADR 0045 §8).
+- Audit: an `approval.confirmed` event with the passkey's id (instead of a field on `action.resolved`,
+  so settings changes are covered too and no resolver changes).
+- `GET /api/projects` Lobby line per project; `GET /api/limits` and WS `limits` on change.
+
+## Follow-ups
+
+- Per-account agent limit (§1.4 "Account limit"): not configurable or enforced by the scheduler yet;
+  `AccountUsage.maxAgents` is optional until it is (ADR 0045).
+- Settings' per-role / per-agent domain lists and check commands stay file-based (ADR 0043 Consequences).
 
 ## Tests
 

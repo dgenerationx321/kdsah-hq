@@ -76,6 +76,19 @@ export const EmergencyStop = defineEvent("emergency.stop", {
   scope: z.enum(["project", "all"]),
 });
 
+/**
+ * The user confirmed a decision with a passkey (ADR 0011, ADR 0045): which item (or a settings change)
+ * and which passkey, for the audit view. Recorded once the confirmation is verified, before the decision
+ * is carried out.
+ */
+export const ApprovalConfirmed = defineEvent("approval.confirmed", {
+  scope: z.enum(["action", "settings"]),
+  actionId: OpaqueIdSchema.optional(),
+  decision: z.string().min(1).max(40).optional(),
+  /** The passkey's id as `GET /api/passkeys` lists it (never key material). */
+  passkeyId: z.string().min(1).max(200),
+});
+
 export const opsEvents = [
   ActionCreated,
   ActionResolved,
@@ -85,4 +98,5 @@ export const opsEvents = [
   RatelimitResumed,
   WatchdogStuck,
   EmergencyStop,
+  ApprovalConfirmed,
 ] as const;

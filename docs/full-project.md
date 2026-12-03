@@ -1098,13 +1098,16 @@ The daemon binds to 127.0.0.1 only; browser calls carry the per-start browser to
 
 | Method | Path                                     | Caller            | Purpose                                               |
 | ------ | ---------------------------------------- | ----------------- | ----------------------------------------------------- |
-| GET    | `/api/projects`                          | UI, CLI           | List projects with status                             |
+| GET    | `/api/projects`                          | UI, CLI           | List projects with status and their Lobby line (ADR 0045) |
 | POST   | `/api/projects`                          | CLI               | Register a folder or repo URL                         |
 | POST   | `/api/projects/:id/pause` / `resume`     | UI, CLI, Telegram | Stop or start a project's agents                      |
 | POST   | `/api/projects/:id/prd`                  | UI                | Upload PDF/Markdown or pasted text (ADR 0039: up to 10 documents; refused while a spec waits or once it is approved) |
 | GET    | `/api/projects/:id/spec`                 | UI                | The inputs, the current spec in full and its questions (ADR 0039) |
 | GET    | `/api/projects/:id/milestones/:milestoneId/review` | UI      | A milestone review in full (ADR 0040)                 |
 | GET    | `/api/projects/:id/snapshot`             | UI                | Full projections once, on connect; `sessions` says whether agents survive a daemon restart (ADR 0012) |
+| GET    | `/api/projects/:id/events`               | UI                | Older events, newest first, paged (`before`, `limit`), token hashes removed (ADR 0045) |
+| GET    | `/api/projects/:id/messages`             | UI                | Message history by agent or thread, paged (ADR 0008, ADR 0045) |
+| GET    | `/api/limits`                            | UI                | Agents running on this machine and per AI account (ADR 0045) |
 | POST   | `/api/projects/:id/actions/:actionId`    | UI                | Resolve an Inbox item (approve, edit, deny + payload); needs a passkey approval (ADR 0011) |
 | POST   | `/api/approvals/options`                 | UI                | A passkey challenge bound to one decision, its payload and the PR head (ADR 0011) |
 | GET/POST | `/api/passkeys`, `/api/passkeys/options` | UI              | List / register passkeys (ADR 0011)                   |

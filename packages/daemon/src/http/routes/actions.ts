@@ -180,7 +180,12 @@ export const registerActionRoutes = (
       // Every approval point needs the user's passkey for exactly this decision, payload and (for a
       // merge) PR head (ADR 0011).
       const binding = actionBinding(project.id, runtime, action, decision, payload);
-      await approvals.verify(parsed.data.approval, binding);
+      const { passkeyId } = await approvals.verify(parsed.data.approval, binding);
+      // Who confirmed what, for the audit (ADR 0045); the decision's own events follow.
+      runtime.store.append(
+        { type: "approval.confirmed", scope: "action", actionId: action.id, decision, passkeyId },
+        { actor: "user" },
+      );
 
       switch (run.kind) {
         case "merge": {
