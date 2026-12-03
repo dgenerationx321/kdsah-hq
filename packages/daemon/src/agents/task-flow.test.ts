@@ -654,6 +654,36 @@ describe("rate limits and revert (P2-14)", () => {
     await until(() => s.sessions.isAlive("meera"), "the agent to start on its task again");
   });
 
+  it("reads a limit from the turn's terminal output, with one output feed per agent", async () => {
+    const feeds = new Set<(chunk: string) => void>();
+    const s = await setup({
+      wrapHost: (host) => ({
+        ...host,
+        onOutput: (agentId, fn) => {
+          feeds.add(fn);
+          const off = host.onOutput(agentId, fn);
+          return () => {
+            feeds.delete(fn);
+            off();
+          };
+        },
+      }),
+    });
+    await s.daemon.supervisor?.startAgent(s.projectId, "meera");
+    const afterStart = feeds.size; // HQ's rate-limit feed (and the terminal mirror's)
+    await s.daemon.supervisor?.startAgent(s.projectId, "meera");
+    await s.daemon.supervisor?.startAgent(s.projectId, "meera");
+    expect(feeds.size).toBe(afterStart); // a restart replaces the feeds, never adds one
+    const resetAt = new Date(Date.now() + 60 * 60_000).toISOString();
+    for (const feed of feeds) feed(`some work\nFAKE_RATE_LIMIT reset=${resetAt} (later)\n`);
+    s.daemon.supervisor?.detectRateLimit(s.projectId, "meera", "Stop", {});
+    await until(
+      () => s.runtime.engine.state("agents").meera?.status === "paused",
+      "the limit in the output to pause the agent",
+    );
+    expect(s.runtime.engine.state("agents").meera?.resetAt).toBe(resetAt);
+  });
+
   it("a Notification without a limit changes nothing", async () => {
     const s = await setup();
     s.daemon.supervisor?.detectRateLimit(s.projectId, "meera", "Notification", {

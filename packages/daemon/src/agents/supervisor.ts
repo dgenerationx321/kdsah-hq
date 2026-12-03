@@ -142,7 +142,6 @@ export interface AgentSupervisor {
    * project when `projectId` is absent) and stops all its agents at once.
    */
   emergencyStop(projectId?: string): Promise<{ stopped: string[]; failed: string[] }>;
-  /** Records an agent's new usage from the transcript its Stop hook names (§1.14, ADR 0032). */
   /** A Notification or Stop hook that may report a rate limit (ADR 0033). */
   detectRateLimit(
     projectId: string,
@@ -152,6 +151,7 @@ export interface AgentSupervisor {
   ): void;
   /** Reverts a done task: a revert PR is opened and the task goes back to todo (§1.12, ADR 0033). */
   revertTask(projectId: string, taskId: string): Promise<{ revertPrNumber: number }>;
+  /** Records an agent's new usage from the transcript its Stop hook names (§1.14, ADR 0032). */
   recordUsage(projectId: string, agentId: string, transcriptPath: string, sessionId?: string): void;
   /**
    * Whether any agent session is alive, asked of the session hosts themselves. A project whose
@@ -404,7 +404,7 @@ export const createAgentSupervisor = (deps: {
         await runtime.sessionHost.start(agent, command, workspace, {});
       }
       deps.mirrors?.attach(projectId, agentId, runtime.sessionHost);
-      watchOutput(projectId, agentId);
+      watchOutput(projectId, agent);
     } catch (error: unknown) {
       // No session: its sandbox (a Lite proxy) goes too, and the token minted for it must not stay
       // valid (it may already be on disk).
@@ -703,6 +703,8 @@ export const createAgentSupervisor = (deps: {
         ]);
       }
     }
+    // §2.5: rate-limited agents whose reset time has passed resume now, not a watchdog pass later.
+    await resumeRateLimitedNow(projectId);
   };
 
   const resolveMergeNow = async (
@@ -801,6 +803,7 @@ export const createAgentSupervisor = (deps: {
         .sandboxFor?.(agent)
         ?.stop(agent)
         .catch(() => undefined);
+      unwatchOutput(projectId, agent.id);
       await runtime.sessionHost.kill(agent.id).catch((error: unknown) => {
         failed.push(agent.id);
         logger.warn({ err: error, projectId, agentId: agent.id }, "could not stop agent");
@@ -1084,17 +1087,44 @@ export const createAgentSupervisor = (deps: {
 
   /** Each agent's terminal output since its last Stop (scanned for rate limits, then cleared). */
   const outputSinceStop = new Map<string, string>();
+  /** The output subscription per agent (one at a time; ended with the session). */
+  const outputFeeds = new Map<string, () => void>();
   const OUTPUT_KEEP = 8 * 1024;
 
-  /** Starts keeping an agent's terminal output for the rate-limit check (ADR 0033 §1). */
-  const watchOutput = (projectId: string, agentId: string): void => {
+  /** Stops keeping an agent's output (its session ended or is replaced). */
+  const unwatchOutput = (projectId: string, agentId: string): void => {
     const key = `${projectId}/${agentId}`;
+    outputFeeds.get(key)?.();
+    outputFeeds.delete(key);
     outputSinceStop.delete(key);
-    runtimeFor(projectId).sessionHost.onOutput(agentId, (chunk) => {
-      const text = (outputSinceStop.get(key) ?? "") + chunk;
-      outputSinceStop.set(key, text.length > OUTPUT_KEEP ? text.slice(-OUTPUT_KEEP) : text);
-    });
   };
+
+  /**
+   * Keeps an agent's terminal output for the rate-limit check, for CLIs that report limits only there
+   * (ADR 0033 §1); one subscription per agent, replaced on every start.
+   */
+  const watchOutput = (projectId: string, agent: Agent): void => {
+    unwatchOutput(projectId, agent.id);
+    const runtime = runtimeFor(projectId);
+    if (runtime.adapterFor(agent).limitsInOutput !== true) return;
+    const key = `${projectId}/${agent.id}`;
+    outputFeeds.set(
+      key,
+      runtime.sessionHost.onOutput(agent.id, (chunk) => {
+        const text = (outputSinceStop.get(key) ?? "") + chunk;
+        outputSinceStop.set(key, text.length > OUTPUT_KEEP ? text.slice(-OUTPUT_KEEP) : text);
+      }),
+    );
+  };
+
+  /** The last lines of a turn's output, without terminal colour codes. */
+  const lastLines = (text: string, lines = 12): string =>
+    text
+      // eslint-disable-next-line no-control-regex -- terminal escape sequences start with ESC
+      .replaceAll(/\u001b\[[0-9;?]*[A-Za-z]/gu, "")
+      .split(/\r?\n/u)
+      .slice(-lines)
+      .join("\n");
 
   /**
    * A hook that may report a rate limit (§1.8 Notification; Stop with the turn's output; ADR 0033): the
@@ -1114,7 +1144,9 @@ export const createAgentSupervisor = (deps: {
     let info = adapter.isRateLimited({ hook, agentId: agent.id, payload });
     if (info === null && hook === "Stop") {
       const output = outputSinceStop.get(key) ?? "";
-      if (output !== "") info = adapter.isRateLimited(output);
+      if (output !== "" && adapter.limitsInOutput === true) {
+        info = adapter.isRateLimited(lastLines(output));
+      }
     }
     if (hook === "Stop") outputSinceStop.delete(key); // each turn's output is checked once
     if (info === null) return;
@@ -1404,6 +1436,9 @@ export const createAgentSupervisor = (deps: {
       watchdogTimer = undefined;
       if (clockTimer !== undefined) clearInterval(clockTimer);
       clockTimer = undefined;
+      for (const dispose of outputFeeds.values()) dispose();
+      outputFeeds.clear();
+      outputSinceStop.clear();
       // Running checks end with HQ: none may outlive it and race the next run in the same clone.
       const runs = [...checksRuns.values()];
       for (const run of runs) run.controller.abort();

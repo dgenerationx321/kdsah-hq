@@ -39,6 +39,22 @@ describe("rate-limit pauses", () => {
   });
 });
 
+describe("rate-limit pauses leave other states alone", () => {
+  it("pause account mates only while idle or working", () => {
+    const agents = team(
+      agent("ravi", { accountId: "acct_1" }),
+      agent("asks", { accountId: "acct_1", status: "needs_input" }),
+      agent("stuck", { accountId: "acct_1", status: "stuck" }),
+      agent("off", { accountId: "acct_1", status: "offline" }),
+      agent("idle", { accountId: "acct_1", status: "idle" }),
+    );
+    expect(rateLimitPauses({ agents, agentId: "ravi", now: NOW }).map((p) => p.agentId)).toEqual([
+      "ravi",
+      "idle",
+    ]);
+  });
+});
+
 describe("rate-limit resumes", () => {
   it("are the agents whose reset time has passed", () => {
     const agents = team(

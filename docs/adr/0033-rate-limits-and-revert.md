@@ -14,14 +14,18 @@ what the revert records.
 
 ## Decision
 
-1. **Signals.** A `Notification` or `Stop` hook payload, and on `Stop` also the last 4 KB of the agent's
-   terminal output (Codex reports limits there), go through the agent's adapter `isRateLimited`.
+1. **Signals.** A `Notification` or `Stop` hook payload goes through the agent's adapter `isRateLimited`.
+   For a CLI that reports limits only in its terminal (Codex; `AgentAdapter.limitsInOutput`), HQ also
+   checks the last lines of each turn's output (colour codes removed) on `Stop` — never for Claude Code,
+   whose terminal shows code and test output that may mention limits. One output feed per agent,
+   replaced on every start and ended with the session.
 2. **Pause** (pure `core/recovery/ratelimit.ts`). The agent — and every other agent of the project on the
-   same account, since a limit is the account's — records `ratelimit.paused` (account and reset time) and
+   same account that is idle or working, since a limit is the account's (one waiting for the user, stuck,
+   signing in or offline keeps its state) — records `ratelimit.paused` (account and reset time) and
    `agent.state paused` (reason `rate_limit`, `resetAt`). Without a reset time HQ waits 15 minutes and
    then tries again. Its task is untouched; the scheduler gives a paused agent nothing; the watchdog
-   leaves it alone.
-3. **Resume.** Every 60 s (and on recovery) each agent paused for a rate limit whose reset time has
+   leaves it alone; a gate run it holds stays with it (no second dispatch, no notice to the lead).
+3. **Resume.** Every 60 s and at the end of every recovery pass, each agent paused for a rate limit whose reset time has
    passed records `ratelimit.resumed` and goes back to `idle`; a live session gets the wake nudge, an
    agent with an active task and no session is started with the resume prompt. A limit hit again pauses
    it again.

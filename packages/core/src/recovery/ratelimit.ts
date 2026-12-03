@@ -29,8 +29,13 @@ export const rateLimitPauses = (input: {
       ? parsed
       : input.now + (input.defaultWaitMs ?? DEFAULT_RATE_LIMIT_WAIT_MS),
   ).toISOString();
+  // Account mates only while idle or working: an agent waiting for the user, stuck, signing in or
+  // offline keeps its state (a resume would otherwise turn it idle and nudge into its open prompt).
   const affected = (a: AgentRow): boolean =>
-    a.id === hit.id || (hit.accountId !== undefined && a.accountId === hit.accountId);
+    a.id === hit.id ||
+    (hit.accountId !== undefined &&
+      a.accountId === hit.accountId &&
+      (a.status === "idle" || a.status === "working"));
   return Object.values(input.agents)
     .filter(affected)
     .filter((a) => a.status !== "stopped" && !(a.status === "paused" && a.reason === "rate_limit"))
