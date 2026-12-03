@@ -180,14 +180,14 @@ Hindi) as CI artifacts linked from the PR body.
 
 - `shared`: project settings schema (budgets, limits, mode, network preset and list) shared by
   `project.json` and the HTTP body; a `settings.changed` event (ADR) so the change is in the log and every
-  client sees it. Source of truth and passkey rule per OQ-28 (built with its suggested default): the
+  client sees it. Source of truth and passkey rule per OQ-28 (answered: the suggested default): the
   committed `project.json` seeds the settings at registration; afterwards `PUT` appends `settings.changed`
   and never writes the repo file; a later change to the committed file is shown in Settings and applies
   only when the user accepts it; widening changes (Autopilot on or its limits up, budgets or limits up, a
   more open network preset, new domains) need the passkey, narrowing ones do not. Personal settings
   (Telegram toggles, quiet hours) live in `~/.kdsah-hq/settings.json`, never committed; language, theme,
   sounds, reduced motion and the shortcut toggle stay in the browser.
-- `POST /api/projects/:id/agents/:agentId/stop` per OQ-30 (built with its suggested default): the agent is
+- `POST /api/projects/:id/agents/:agentId/stop` per OQ-30 (answered: the suggested default): the agent is
   removed from the team (§2.1 `stopped`), its task returns to `todo` with the branch kept (as for a lost
   agent), and the lead is told; to pause instead, the user pauses the project.
 - The full snapshot, WebSocket redaction, events and messages paging, the PR diff (from the provider at
@@ -298,7 +298,7 @@ Hindi) as CI artifacts linked from the PR body.
 - The §1.17 steps, showing only the detected OS's commands, a green tick per verified step and one plain
   sentence per tool: machine check, prerequisites (`/api/setup/checks`), sandbox mode (writes the machine
   setting, OQ-24), repo (register, git credentials, offer branch protection), AI accounts, **passkey**
-  (agents start only after one exists, ADR 0011 — the step is added per OQ-29, built with its suggested
+  (agents start only after one exists, ADR 0011 — the step is added per OQ-29, answered: the suggested
   default, §1.17 updated), optional Telegram pairing, PRD upload, test run (the lead adds one line to the
   README through a PR — ADR for how HQ seeds that single task).
 - Confirms detected stack domains before they widen the network list (OQ-20).
