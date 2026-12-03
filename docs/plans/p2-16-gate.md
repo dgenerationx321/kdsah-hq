@@ -4,10 +4,8 @@ Spec: full-project.md §1.9, Part 3 Phase 2 gate; phase-2.md P2-16; OQ-17, OQ-18
 Goal: the Phase 2 flow proven end to end with fake agents in real processes, in Copilot and Autopilot,
 with the approval kinds and counts asserted; the sample PRD in `benchmarks/`.
 Branch: `feat/p2-gate-flow`
-Status: Part 1 done (PR #54 merged 2026-12-03); part 2 waits for OQ-17, OQ-18, OQ-19
-Stopped at / next step: every Phase 2 task that does not wait for an answer is merged. Next, once the user
-answers OQ-18/OQ-19: P2-06 (PRD ingest, spec, approval 1), P2-12 (milestone completion, approval 4),
-then part 2 of this gate; OQ-17 decides how the real-agent run happens.
+Status: Part 1 done (PR #54); part 2 in progress (autonomous mode)
+Stopped at / next step: part 2 PR, independent review, CI; then the gate decision is the user's.
 
 ## Built here
 
@@ -32,3 +30,12 @@ then part 2 of this gate; OQ-17 decides how the real-agent run happens.
 
 - Upload and spec approval (P2-06, OQ-18/OQ-19) at the start; milestone review (P2-12, OQ-19) at the
   end of each milestone, then milestone 2; the runbook for the real run (OQ-17).
+
+## Part 2 (built)
+
+- `tests/scenario/phase2-gate.test.ts`: the sample PRD uploaded → HQ hires the lead → spec approval →
+  team + plan → build, checks, QA, merge → milestone review → M2 planned and approved → merge → review, in
+  Copilot and Autopilot, asserting exactly the four approval points and who approved each.
+- The world chooses the fake lead's script from the project's state; the test starts the lead where a
+  real lead reacts to its messages.
+- `docs/gates/phase-2.md`: the gate record and the runbook for the real run (after the Phase 3 Inbox).

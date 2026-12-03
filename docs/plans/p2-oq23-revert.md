@@ -4,8 +4,8 @@ Spec: full-project.md §1.12; ADR 0033, ADR 0042; OQ-23 (answered).
 Goal: a revert PR reaches the default branch through an ordinary merge item; the reverted task is not
 assigned until it is merged; declining releases the task and tells the lead.
 Branch: `feat/p2-revert-merge`
-Status: In progress (autonomous mode)
-Stopped at / next step: PR, independent review, CI.
+Status: Done (PR #60 merged 2026-12-03)
+Stopped at / next step: done.
 
 ## Steps
 

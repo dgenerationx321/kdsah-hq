@@ -35,6 +35,22 @@ import type { ProjectRuntime } from "../../projects/runtime.js";
 
 type AccessApproval = ReturnType<typeof parseAccessApproval>;
 
+/**
+ * The lead has a decision to read (ADR 0039): with agents run here it is nudged, or started if its session
+ * is gone; otherwise there is nobody to reach.
+ */
+const reachLead = async (
+  runtime: ProjectRuntime,
+  projectId: string,
+  supervisor: AgentSupervisor | undefined,
+): Promise<void> => {
+  if (supervisor?.isWired(projectId) === true) {
+    await supervisor.reachLead(projectId);
+    return;
+  }
+  wakeLead(runtime, (agentId) => supervisor?.wake(projectId, agentId));
+};
+
 /** Wakes the project's lead (it has a new decision to read). */
 export const wakeLead = (runtime: ProjectRuntime, wake: (agentId: string) => void): void => {
   const lead = Object.values(runtime.engine.state("agents")).find(
@@ -186,7 +202,7 @@ export const registerActionRoutes = (
         case "escalation": {
           const authors = resolveEscalation(runtime, action, run.decision);
           for (const agentId of authors) supervisor?.wake(project.id, agentId);
-          wakeLead(runtime, (agentId) => supervisor?.wake(project.id, agentId));
+          void reachLead(runtime, project.id, supervisor);
           return reply.send(runtime.engine.state("actions")[action.id]);
         }
         case "milestone": {
@@ -212,13 +228,13 @@ export const registerActionRoutes = (
         }
         case "spec": {
           resolveSpec(home, project.id, runtime, action, run.decision);
-          wakeLead(runtime, (agentId) => supervisor?.wake(project.id, agentId));
+          void reachLead(runtime, project.id, supervisor);
           return reply.send(runtime.engine.state("actions")[action.id]);
         }
         case "team": {
           const ctx = teamContext(runtime, registry.config(project.id), machineMax());
           resolveTeam(runtime, action, run.decision, ctx);
-          wakeLead(runtime, (agentId) => supervisor?.wake(project.id, agentId));
+          void reachLead(runtime, project.id, supervisor);
           return reply.send(runtime.engine.state("actions")[action.id]);
         }
       }
