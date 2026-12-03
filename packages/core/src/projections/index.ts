@@ -34,6 +34,7 @@ import {
   type TeamProposalsState,
 } from "./team-proposals.js";
 import { planChangesProjection, type PlanChangesState } from "./plan-changes.js";
+import { specProjection, type SpecState } from "./spec.js";
 import { tasksProjection, type TasksState } from "./tasks.js";
 
 export * from "./access.js";
@@ -49,6 +50,7 @@ export * from "./watchdog.js";
 export * from "./task-numbers.js";
 export * from "./team-proposals.js";
 export * from "./plan-changes.js";
+export * from "./spec.js";
 export * from "./costs.js";
 export * from "./plan-draft.js";
 export * from "./signins.js";
@@ -80,6 +82,7 @@ export const HQ_PROJECTIONS: {
   teamProposals: ProjectionRegistration<TeamProposalsState>;
   planChanges: ProjectionRegistration<PlanChangesState>;
   approvedTeam: ProjectionRegistration<ApprovedTeamState>;
+  spec: ProjectionRegistration<SpecState>;
 } = {
   // v2: rows carry implements and sizeReason (ADR 0036).
   tasks: { projection: tasksProjection, initial: {}, version: 2 },
@@ -122,6 +125,8 @@ export const HQ_PROJECTIONS: {
   planChanges: { projection: planChangesProjection, initial: {}, version: 1 },
   // The team as last approved, for hiring (ADR 0037).
   approvedTeam: { projection: approvedTeamProjection, initial: {}, version: 1 },
+  // The project's input and spec (ADR 0039).
+  spec: { projection: specProjection, initial: {}, version: 1 },
 };
 
 export type HqProjections = typeof HQ_PROJECTIONS;

@@ -20,6 +20,39 @@ import { MessageKindSchema, SizeSchema } from "./states.js";
  * not spell out (§1.8's other tools) follow at the end (ADR 0007).
  */
 
+/** One question in the lead's spec, with the default HQ applies when the user does not answer. */
+export const SpecQuestionSchema = z.object({
+  id: z.string().regex(/^Q\d{1,3}$/, { error: "must look like Q1" }),
+  question: z
+    .string()
+    .min(5, { error: "must be at least 5 characters" })
+    .max(1000, { error: "must be at most 1000 characters" }),
+  suggestedDefault: z
+    .string()
+    .min(1, { error: "must not be empty" })
+    .max(1000, { error: "must be at most 1000 characters" }),
+});
+export type SpecQuestion = z.infer<typeof SpecQuestionSchema>;
+
+/**
+ * `submit_spec` (lead; OQ-19, ADR 0039): the spec in Markdown and its questions, each with a suggested
+ * default. HQ stores it and asks the user to approve it (approval 1).
+ */
+export const submitSpec = z.object({
+  markdown: z
+    .string()
+    .min(50, { error: "must be the whole spec (at least 50 characters)" })
+    .max(200_000, { error: "must be at most 200000 characters; link long material instead" }),
+  questions: z
+    .array(SpecQuestionSchema)
+    .max(30, { error: "must ask at most 30 questions; ask only what needs the user" })
+    .default([])
+    .refine((qs) => new Set(qs.map((q) => q.id)).size === qs.length, {
+      error: "must not use a question id twice",
+    }),
+});
+export type SubmitSpecInput = z.infer<typeof submitSpec>;
+
 /** The milestone fields `create_milestone` needs unless it removes the milestone. */
 const MILESTONE_FIELDS = ["title", "goal", "acceptance"] as const;
 

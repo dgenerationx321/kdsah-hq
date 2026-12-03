@@ -14,6 +14,7 @@ import type { AgentSkills, SkillContext } from "../skills/context.js";
 import { deliverSkills, manifestPaths } from "../skills/deliver.js";
 import { writeExcludeBlock } from "./exclude.js";
 import { renderRoleFile, writeRoleFile } from "./role-file.js";
+import { deliverInput } from "../projects/input.js";
 
 /**
  * The default branch the hooks protect: the project's committed setting in the user's checkout
@@ -115,6 +116,13 @@ export const provisionWorkspace = async (input: {
       defaultBranch: protectedBranch,
     },
   });
-  writeExcludeBlock(workspace, [...roleFiles, ...adapter.generatedFiles, ...skillPaths]);
+  // The project's input and spec, to read (ADR 0039); never committed.
+  const delivered = deliverInput(input.home, input.projectId, workspace);
+  writeExcludeBlock(workspace, [
+    ...roleFiles,
+    ...adapter.generatedFiles,
+    ...skillPaths,
+    ...(delivered === undefined ? [] : [delivered]),
+  ]);
   return workspace;
 };

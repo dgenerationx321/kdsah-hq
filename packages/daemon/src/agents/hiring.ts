@@ -20,9 +20,27 @@ export const sandboxModeOf = (home: HqHome): SandboxMode | undefined | { error: 
   }
 };
 
+/** The lead's first prompt (ADR 0039): read the input, write the spec, send it for approval 1. */
+export const LEAD_FIRST_PROMPT =
+  "You lead this project. Read everything in .hq-input/ (the user's documents) and the repository, then write the spec with your lead-prd-analysis skill and send it with submit_spec. Plan only after the user approves it.";
+
+/**
+ * What a lead is told when HQ (re)starts it (ADR 0039): write the spec while the input has none approved,
+ * otherwise carry on from its messages.
+ */
+export const leadPrompt = (
+  status: "none" | "waiting" | "approved" | "sent_back",
+  hasInput: boolean,
+): string =>
+  hasInput && (status === "none" || status === "sent_back")
+    ? LEAD_FIRST_PROMPT
+    : status === "waiting"
+      ? "Your spec is waiting for the user's approval. Call check_inbox and wait for their decision; do not plan yet."
+      : "Call check_inbox and read_plan, then carry on leading the project from where it stands.";
+
 /** The words HQ sends the user once while hiring waits for a sandbox mode. */
 export const SANDBOX_NEEDED =
-  "HQ cannot hire the approved team until you choose where agents run: run `kdsah-hq sandbox sbx` (an isolated sandbox per agent) or `kdsah-hq sandbox lite` (local processes, for your own trusted repos).";
+  "HQ cannot hire agents (the lead or the approved team) until you choose where they run: run `kdsah-hq sandbox sbx` (an isolated sandbox per agent) or `kdsah-hq sandbox lite` (local processes, for your own trusted repos).";
 
 export interface HiringStep {
   events: HqEvent[];
@@ -53,6 +71,7 @@ export const hiringStep = (
     milestones: engine.state("milestones"),
     gateRuns: engine.state("gateRuns"),
     accounts,
+    leadWanted: (engine.state("spec").current?.inputs.length ?? 0) > 0,
   });
   const events: HqEvent[] = plan.retire.map((agentId) => ({
     type: "agent.state",

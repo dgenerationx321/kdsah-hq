@@ -34,7 +34,8 @@ would: understand what is wanted, what is already decided, and what is truly ope
 
 ## Procedure
 
-1. Read every document fully (`docs/prd/` and anything the user attached); list them in the spec. With
+1. Read every document fully (`.hq-input/` holds the user's documents; later also `docs/prd/`); list
+   them in the spec. With
    a task list, also read the repository and HQ's knowledge of it before anything else.
 2. Classify the input (above) and name the domain and stack you identified.
 3. Extract: goals, users, scope and out-of-scope, functional requirements, non-functional requirements

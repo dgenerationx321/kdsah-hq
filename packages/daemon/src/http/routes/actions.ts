@@ -10,6 +10,7 @@ import {
 } from "@kdsah-hq/shared";
 import { checkAccessDecision, parseAccessApproval, resolveAccess } from "../../actions/access.js";
 import { answerQuestion } from "../../actions/question.js";
+import { parseSpecDecision, resolveSpec, type SpecDecision } from "../../actions/spec.js";
 import {
   decideTeam,
   parseTeamDecision,
@@ -21,6 +22,7 @@ import {
 import type { AgentSupervisor } from "../../agents/supervisor.js";
 import type { ApprovalService } from "../../approvals/approval-service.js";
 import { actionBinding, openAction } from "../../approvals/binding.js";
+import type { HqHome } from "../../home.js";
 import type { ProjectRegistry } from "../../projects/registry.js";
 import type { ProjectRuntime } from "../../projects/runtime.js";
 
@@ -38,7 +40,8 @@ type Prepared =
   | { kind: "merge"; decision: "approve" | "deny" }
   | { kind: "question"; text: string }
   | { kind: "access"; decision: "approve" | "deny"; approval?: AccessApproval }
-  | { kind: "team"; decision: TeamDecision };
+  | { kind: "team"; decision: TeamDecision }
+  | { kind: "spec"; decision: SpecDecision };
 
 /** The decision checked against the item's kind, before any passkey confirmation is spent. */
 const prepare = (
@@ -73,6 +76,8 @@ const prepare = (
       if (decision === "deny") return { kind: "access", decision };
       return { kind: "access", decision, approval: parseAccessApproval(payload) };
     }
+    case "spec":
+      return { kind: "spec", decision: parseSpecDecision(runtime, action, decision, payload) };
     case "team":
       proposalOf(runtime, action);
       return { kind: "team", decision: parseTeamDecision(decision, payload) };
@@ -89,6 +94,8 @@ const prepare = (
  * - merge (§1.9): approve merges the checked head through the provider; deny sends the task back to
  *   its author (ADR 0003). Runs in the project's work queue.
  * - question (`ask_user`, §1.8): answer with `{ text }`; the agent gets it as a message and is woken.
+ * - spec (approval 1, ADR 0039): approve with `{ answers }` or send back (`deny`, `{ comment }`); the lead
+ *   is told and woken.
  * - team (approval 2, §1.9, ADR 0035): approve, edit `{ agents }` or send back (`deny`, `{ comment }`);
  *   the lead is told and woken.
  * Other kinds are resolved by the tasks that introduce them (access: P1-10; spec, team, milestone:
@@ -102,6 +109,8 @@ export const registerActionRoutes = (
   clock: Clock,
   /** The machine's agent limit, for checking an edited team (§1.9). */
   machineMax: () => number,
+  /** HQ's home (spec answers are stored there, ADR 0039). */
+  home: HqHome,
 ): void => {
   app.post<{ Params: { id: string; actionId: string } }>(
     "/api/projects/:id/actions/:actionId",
@@ -149,6 +158,11 @@ export const registerActionRoutes = (
         case "access": {
           const { agentId } = resolveAccess(runtime, action, run.decision, run.approval, clock);
           supervisor?.wake(project.id, agentId);
+          return reply.send(runtime.engine.state("actions")[action.id]);
+        }
+        case "spec": {
+          resolveSpec(home, project.id, runtime, action, run.decision);
+          wakeLead(runtime, (agentId) => supervisor?.wake(project.id, agentId));
           return reply.send(runtime.engine.state("actions")[action.id]);
         }
         case "team": {

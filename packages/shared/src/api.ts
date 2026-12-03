@@ -62,6 +62,42 @@ export const AnswerPayloadSchema = z.strictObject({
 });
 export type AnswerPayload = z.infer<typeof AnswerPayloadSchema>;
 
+/** `POST /api/projects/:id/prd` (§2.3, P2-06): the documents the lead works from. */
+export const PrdUploadBodySchema = z.strictObject({
+  documents: z
+    .array(
+      z.strictObject({
+        name: z
+          .string()
+          .trim()
+          .min(1, { error: "must not be empty" })
+          .max(120, { error: "must be at most 120 characters" }),
+        /** `pdf`: the file as base64; `markdown` and `paste`: the text. */
+        kind: z.enum(["markdown", "paste", "pdf"]),
+        content: z
+          .string()
+          .min(1, { error: "must not be empty" })
+          .max(14_000_000, { error: "must be at most about 10 MB" }),
+      }),
+    )
+    .min(1, { error: "must have at least one document" })
+    .max(10, { error: "must have at most 10 documents" }),
+});
+export type PrdUploadBody = z.infer<typeof PrdUploadBodySchema>;
+
+/** The payload of `decision: approve` on the spec item: the user's answers by question id (ADR 0039). */
+export const SpecApprovalPayloadSchema = z.strictObject({
+  answers: z
+    .record(
+      z.string().regex(/^Q\d{1,3}$/, { error: "must be a question id like Q1" }),
+      z.string().trim().min(1, { error: "must not be empty" }).max(2000, {
+        error: "must be at most 2000 characters",
+      }),
+    )
+    .default({}),
+});
+export type SpecApprovalPayload = z.infer<typeof SpecApprovalPayloadSchema>;
+
 /** An agent's display name, as `agent.hired` carries it. */
 const AgentNameSchema = z
   .string()

@@ -57,7 +57,7 @@ import type { TerminalMirrors } from "../terminals/mirrors.js";
 import { provisionWorkspace } from "../workspace/plain.js";
 import { defaultMachineMax, scheduleProject } from "./scheduling.js";
 import { validateSessionEnv } from "./session-env.js";
-import { hiringStep, SANDBOX_NEEDED } from "./hiring.js";
+import { hiringStep, leadPrompt, SANDBOX_NEEDED } from "./hiring.js";
 import { machineRunning } from "./scheduling.js";
 import { mintAgentToken } from "./tokens.js";
 import { newOpaqueId } from "../crypto.js";
@@ -504,7 +504,12 @@ export const createAgentSupervisor = (deps: {
         await startAgentNow(
           projectId,
           start.agentId,
-          `You joined the team as ${start.role}. Call check_inbox, then get_my_task; HQ assigns your tasks.`,
+          start.role === "lead"
+            ? leadPrompt(
+                project.engine.state("spec").current?.status ?? "none",
+                (project.engine.state("spec").current?.inputs.length ?? 0) > 0,
+              )
+            : `You joined the team as ${start.role}. Call check_inbox, then get_my_task; HQ assigns your tasks.`,
         );
         restartAt.delete(backoffKey);
         logger.info({ projectId, agentId: start.agentId, role: start.role }, "team agent started");

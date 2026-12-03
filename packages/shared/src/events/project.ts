@@ -7,6 +7,7 @@ import {
   Sha256Schema,
 } from "../ids.js";
 import { GitProviderKindSchema } from "../states.js";
+import { SpecQuestionSchema } from "../mcp.js";
 import { defineEvent } from "./common.js";
 
 /** Project lifecycle, PRD and plan events (§1.5, §1.9; pause events from ADR 0002). */
@@ -30,6 +31,15 @@ export const PrdIngested = defineEvent("prd.ingested", {
   source: z.enum(["pdf", "markdown", "paste"]),
   path: RelPathSchema,
   sha256: Sha256Schema,
+});
+
+/** The lead's spec, stored in HQ's home, waiting for approval 1 (ADR 0039). */
+export const SpecSubmitted = defineEvent("spec.submitted", {
+  version: z.number().int().positive(),
+  path: RelPathSchema,
+  sha256: Sha256Schema,
+  actionId: OpaqueIdSchema,
+  questions: z.array(SpecQuestionSchema).max(30),
 });
 
 export const SpecApproved = defineEvent("spec.approved", {
@@ -62,6 +72,7 @@ export const projectEvents = [
   ProjectPaused,
   ProjectResumed,
   PrdIngested,
+  SpecSubmitted,
   SpecApproved,
   PlanCreated,
   MilestoneCompleted,

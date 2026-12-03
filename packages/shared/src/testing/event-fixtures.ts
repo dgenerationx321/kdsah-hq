@@ -121,6 +121,16 @@ export const EVENT_FIXTURES: Readonly<Record<HqEventType, Record<string, unknown
     taskId: "M1-T01",
     reason: "Covered by M1-T02",
   },
+  "spec.submitted": {
+    type: "spec.submitted",
+    version: 1,
+    path: "input/spec-1.md",
+    sha256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    actionId: "act_spec_0001",
+    questions: [
+      { id: "Q1", question: "Which payment provider?", suggestedDefault: "Stripe test mode" },
+    ],
+  },
   "plan.change.discarded": {
     type: "plan.change.discarded",
     taskId: "M1-T01",

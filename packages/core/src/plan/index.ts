@@ -5,6 +5,7 @@ export {
   nextTaskId,
   prioritize,
   reviseTask,
+  specPending,
   type PlannerOutcome,
   type PlannerState,
 } from "./planner.js";

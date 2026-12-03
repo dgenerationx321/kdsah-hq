@@ -1,4 +1,5 @@
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import type { HqHome } from "../home.js";
 import type { FastifyInstance } from "fastify";
 import { HqError } from "@kdsah-hq/shared";
 import { identifyAgent } from "../agents/identify.js";
@@ -18,6 +19,8 @@ export const registerMcpRoutes = (
   wake?: (projectId: string, agentId: string) => void,
   /** The machine's agent limit, for team proposals (§1.9). */
   machineMax?: () => number,
+  /** HQ's home, for tools that store files there (the spec, ADR 0039). */
+  home?: HqHome,
 ): void => {
   app.post("/mcp", { config: { auth: "agent" } }, async (request, reply) => {
     const caller = identifyAgent(registry, bearerToken(request));
@@ -29,6 +32,7 @@ export const registerMcpRoutes = (
       wake: (agentId) => wake?.(caller.projectId, agentId),
       config: () => registry.config(caller.projectId),
       ...(machineMax === undefined ? {} : { machineMax }),
+      ...(home === undefined ? {} : { home }),
     });
     // No sessionIdGenerator: stateless mode.
     const transport = new StreamableHTTPServerTransport({ enableJsonResponse: true });
