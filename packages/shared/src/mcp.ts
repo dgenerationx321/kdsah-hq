@@ -53,6 +53,19 @@ export const submitSpec = z.object({
 });
 export type SubmitSpecInput = z.infer<typeof submitSpec>;
 
+/**
+ * `submit_milestone_review` (lead; OQ-19, ADR 0040): the review of a milestone whose tasks are all done —
+ * what was built, how to see it, each acceptance criterion with its status. HQ asks the user (approval 4).
+ */
+export const submitMilestoneReview = z.object({
+  milestoneId: MilestoneIdSchema,
+  markdown: z
+    .string()
+    .min(50, { error: "must be the whole review (at least 50 characters)" })
+    .max(100_000, { error: "must be at most 100000 characters" }),
+});
+export type SubmitMilestoneReviewInput = z.infer<typeof submitMilestoneReview>;
+
 /** The milestone fields `create_milestone` needs unless it removes the milestone. */
 const MILESTONE_FIELDS = ["title", "goal", "acceptance"] as const;
 

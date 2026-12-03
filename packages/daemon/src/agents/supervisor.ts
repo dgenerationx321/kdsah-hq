@@ -22,6 +22,7 @@ import {
   type GateDispatch,
   type ReviewGate,
   type WatchdogDecision,
+  milestoneFinished,
 } from "@kdsah-hq/core";
 import {
   HqError,
@@ -57,7 +58,8 @@ import type { TerminalMirrors } from "../terminals/mirrors.js";
 import { provisionWorkspace } from "../workspace/plain.js";
 import { defaultMachineMax, scheduleProject } from "./scheduling.js";
 import { validateSessionEnv } from "./session-env.js";
-import { hiringStep, leadPrompt, SANDBOX_NEEDED } from "./hiring.js";
+import { leadStartPrompt, milestoneReadyEvents } from "../actions/milestone.js";
+import { hiringStep, SANDBOX_NEEDED } from "./hiring.js";
 import { machineRunning } from "./scheduling.js";
 import { mintAgentToken } from "./tokens.js";
 import { newOpaqueId } from "../crypto.js";
@@ -429,6 +431,79 @@ export const createAgentSupervisor = (deps: {
 
   const machineMax = wiring.machineMax ?? defaultMachineMax();
 
+  /** When each milestone review was last asked for (project/milestone): reminders at most every 10 min. */
+  const reviewAskedAt = new Map<string, number>();
+  const REVIEW_REMINDER_MS = 10 * 60_000;
+
+  /**
+   * Milestone reviews (ADR 0040), in an active project: a milestone whose work is finished gets
+   * `milestone.ready` and the lead is asked; while a review is due and not sent, an idle lead (or one
+   * without a session) is asked again at most every 10 minutes, within the machine's free agents.
+   */
+  const reviewsNow = async (projectId: string): Promise<void> => {
+    if (registry.get(projectId).status !== "active") return;
+    const project = registry.runtime(projectId);
+    const ready = milestoneReadyEvents(project);
+    if (ready.length > 0) append(project, ready);
+    const engine = project.engine;
+    const due = Object.values(engine.state("milestoneReviews")).filter(
+      (r) =>
+        r.status === "ready" ||
+        (r.status === "sent_back" &&
+          milestoneFinished(
+            {
+              milestones: engine.state("milestones"),
+              tasks: engine.state("tasks"),
+              draftTasks: engine.state("draftTasks"),
+              planChanges: engine.state("planChanges"),
+              milestoneReviews: engine.state("milestoneReviews"),
+            },
+            r.milestoneId,
+          )),
+    );
+    const lead = Object.values(engine.state("agents")).find(
+      (a) => a.role === "lead" && a.status !== "stopped",
+    );
+    if (lead === undefined) return;
+    const now = Date.now();
+    const toAsk = due.filter(
+      (r) => now - (reviewAskedAt.get(`${projectId}/${r.milestoneId}`) ?? 0) >= REVIEW_REMINDER_MS,
+    );
+    if (toAsk.length === 0) return;
+    const runtime = runtimeFor(projectId);
+    const alive = await runtime.sessionHost.isAlive(lead.id);
+    if (alive && lead.status !== "idle") return; // busy: it reads its inbox at its next stop
+    for (const r of toAsk) reviewAskedAt.set(`${projectId}/${r.milestoneId}`, now);
+    if (ready.length === 0) {
+      append(project, [
+        {
+          type: "message.sent",
+          messageId: newOpaqueId("msg"),
+          threadId: newOpaqueId("thr"),
+          fromId: "hq",
+          toId: "lead",
+          kind: "info",
+          body: `The review of milestone ${toAsk.map((r) => r.milestoneId).join(", ")} is still due: send it with submit_milestone_review.`,
+        },
+      ]);
+    }
+    if (alive) {
+      runtime.sessionHost.write(lead.id, WAKE_NUDGE);
+      return;
+    }
+    if (machineMax - machineRunning(registry, wiredProjects()) <= 0) return;
+    await startAgentNow(
+      projectId,
+      lead.id,
+      "Call check_inbox: HQ asked you for a milestone review.",
+    ).catch((error: unknown) => {
+      logger.warn(
+        { err: error, projectId, agentId: lead.id },
+        "could not start the lead for a review",
+      );
+    });
+  };
+
   /** Projects whose user was told hiring waits for a sandbox mode (once per daemon run). */
   const sandboxTold = new Set<string>();
   /** When a team agent whose start failed may be tried again, and how many tries so far. */
@@ -505,10 +580,7 @@ export const createAgentSupervisor = (deps: {
           projectId,
           start.agentId,
           start.role === "lead"
-            ? leadPrompt(
-                project.engine.state("spec").current?.status ?? "none",
-                (project.engine.state("spec").current?.inputs.length ?? 0) > 0,
-              )
+            ? leadStartPrompt(project)
             : `You joined the team as ${start.role}. Call check_inbox, then get_my_task; HQ assigns your tasks.`,
         );
         restartAt.delete(backoffKey);
@@ -535,6 +607,9 @@ export const createAgentSupervisor = (deps: {
     // Hiring can never stop assignment: a failure is logged and the next pass tries again.
     await hireNow(projectId).catch((error: unknown) => {
       logger.warn({ err: error, projectId }, "hiring pass failed");
+    });
+    await reviewsNow(projectId).catch((error: unknown) => {
+      logger.warn({ err: error, projectId }, "milestone review pass failed");
     });
     const { assignments, events } = scheduleProject(projectId, {
       registry,

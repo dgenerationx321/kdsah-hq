@@ -38,6 +38,8 @@ const SPEC_TOOLS = [
   "submit_gate_report",
   // ADR 0039 (OQ-19)
   "submit_spec",
+  // ADR 0040 (OQ-19)
+  "submit_milestone_review",
 ];
 
 interface Sent {

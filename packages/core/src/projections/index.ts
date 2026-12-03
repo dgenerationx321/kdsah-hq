@@ -35,6 +35,7 @@ import {
 } from "./team-proposals.js";
 import { planChangesProjection, type PlanChangesState } from "./plan-changes.js";
 import { specProjection, type SpecState } from "./spec.js";
+import { milestoneReviewsProjection, type MilestoneReviewsState } from "./milestone-reviews.js";
 import { tasksProjection, type TasksState } from "./tasks.js";
 
 export * from "./access.js";
@@ -51,6 +52,7 @@ export * from "./task-numbers.js";
 export * from "./team-proposals.js";
 export * from "./plan-changes.js";
 export * from "./spec.js";
+export * from "./milestone-reviews.js";
 export * from "./costs.js";
 export * from "./plan-draft.js";
 export * from "./signins.js";
@@ -83,6 +85,7 @@ export const HQ_PROJECTIONS: {
   planChanges: ProjectionRegistration<PlanChangesState>;
   approvedTeam: ProjectionRegistration<ApprovedTeamState>;
   spec: ProjectionRegistration<SpecState>;
+  milestoneReviews: ProjectionRegistration<MilestoneReviewsState>;
 } = {
   // v2: rows carry implements and sizeReason (ADR 0036).
   tasks: { projection: tasksProjection, initial: {}, version: 2 },
@@ -127,6 +130,8 @@ export const HQ_PROJECTIONS: {
   approvedTeam: { projection: approvedTeamProjection, initial: {}, version: 1 },
   // The project's input and spec (ADR 0039).
   spec: { projection: specProjection, initial: {}, version: 1 },
+  // Milestone reviews (ADR 0040).
+  milestoneReviews: { projection: milestoneReviewsProjection, initial: {}, version: 1 },
 };
 
 export type HqProjections = typeof HQ_PROJECTIONS;

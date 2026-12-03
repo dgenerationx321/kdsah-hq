@@ -233,7 +233,7 @@ CREATE TABLE snapshots (                      -- ADR 0002: projection snapshots 
 CREATE TABLE schema_version (version INTEGER NOT NULL);   -- ADR 0002
 ```
 
-**Event types (v1):** `project.created`, `project.paused`, `project.resumed` (ADR 0002), `prd.ingested`, `spec.approved`, `plan.created`, `team.proposed`, `team.approved`, `agent.hired`, `agent.state`, `task.created`, `task.assigned`, `task.status`, `message.sent`, `message.delivered`, `tool.used`, `handoff.written`, `pr.opened`, `gate.started`, `gate.passed`, `gate.failed`, `pr.merged`, `task.reverted`, `action.created`, `action.resolved`, `usage.recorded`, `budget.warning`, `ratelimit.paused`, `ratelimit.resumed`, `watchdog.stuck`, `emergency.stop`, `milestone.completed`, and (ADR 0007) `access.requested`, `access.granted`, `access.revoked`, `account.signin`, and (ADR 0018) `network.blocked`, `credential.issued`, and (ADR 0025) the lead's draft plan: `plan.milestone.drafted`, `plan.milestone.removed`, `plan.task.drafted`, `plan.task.revised`, `plan.task.removed` — nothing in a draft is scheduled; approval turns it into `plan.created` and `task.created` — and (ADR 0027) `tasks.prioritized` (the lead's `set_priority` order); (ADR 0035) a `teamProposals` projection keeps each proposal and whether it was approved or sent back, and `team.approved` may name the agents; (ADR 0039) `spec.submitted` (the lead's spec waiting for approval 1) and a `spec` projection; (ADR 0036) `plan.change.drafted`, `plan.cancel.drafted` and `task.revised` carry changes to approved `todo` tasks through the same approval, held by the scheduler while they wait; (ADR 0030) `gate.started` also names the gate agent and the PR head, and a `gateRuns` projection keeps every run and report. `tool.used` carries the `PreToolUse` decision and rule id.
+**Event types (v1):** `project.created`, `project.paused`, `project.resumed` (ADR 0002), `prd.ingested`, `spec.approved`, `plan.created`, `team.proposed`, `team.approved`, `agent.hired`, `agent.state`, `task.created`, `task.assigned`, `task.status`, `message.sent`, `message.delivered`, `tool.used`, `handoff.written`, `pr.opened`, `gate.started`, `gate.passed`, `gate.failed`, `pr.merged`, `task.reverted`, `action.created`, `action.resolved`, `usage.recorded`, `budget.warning`, `ratelimit.paused`, `ratelimit.resumed`, `watchdog.stuck`, `emergency.stop`, `milestone.completed`, and (ADR 0007) `access.requested`, `access.granted`, `access.revoked`, `account.signin`, and (ADR 0018) `network.blocked`, `credential.issued`, and (ADR 0025) the lead's draft plan: `plan.milestone.drafted`, `plan.milestone.removed`, `plan.task.drafted`, `plan.task.revised`, `plan.task.removed` — nothing in a draft is scheduled; approval turns it into `plan.created` and `task.created` — and (ADR 0027) `tasks.prioritized` (the lead's `set_priority` order); (ADR 0035) a `teamProposals` projection keeps each proposal and whether it was approved or sent back, and `team.approved` may name the agents; (ADR 0040) `milestone.ready` and `milestone.review.submitted` with a `milestoneReviews` projection; (ADR 0039) `spec.submitted` (the lead's spec waiting for approval 1) and a `spec` projection; (ADR 0036) `plan.change.drafted`, `plan.cancel.drafted` and `task.revised` carry changes to approved `todo` tasks through the same approval, held by the scheduler while they wait; (ADR 0030) `gate.started` also names the gate agent and the PR head, and a `gateRuns` projection keeps every run and report. `tool.used` carries the `PreToolUse` decision and rule id.
 
 ## 1.6 Agent runtime
 
@@ -335,6 +335,7 @@ Agents talk to HQ only through the Team MCP server and lifecycle hooks; HQ check
 | `set_priority`                                   | Lead                   | Reorders ready tasks; the scheduler still does the assigning                     |
 | `submit_gate_report`                             | QA, Security, Reviewer | Pass/fail with findings for one PR                                               |
 | `submit_spec`                                    | Lead                   | Sends the spec and its questions for approval 1 (ADR 0039)                       |
+| `submit_milestone_review`                        | Lead                   | Sends a finished milestone's review for approval 4 (ADR 0040)                    |
 
 Tools the lead never gets: create or stop agents, change budgets, grant network or secrets, merge to the default branch.
 
@@ -430,6 +431,8 @@ Validation: roles must exist in the role catalog (a new role is flagged as custo
 - Ready tasks go to a free agent of the matching role, ordered by milestone, then lead priority, then size.
 - One task per agent at a time; shared-file locks are taken on assignment and released on merge or abandon.
 - Global limits (machine, account, project priority) apply before any assignment.
+
+**Milestones** (ADR 0040): when every task of a milestone is finished HQ asks the lead for the review (`submit_milestone_review`); the user approves it (approval 4) or sends it back; approval completes the milestone, the next milestone's tasks may then start, and the lead restarts with a summary HQ builds from events.
 
 **Progress** is computed, never self-reported: task progress = merged task size ÷ total size; feature progress = passing acceptance tests ÷ total acceptance criteria.
 
@@ -1100,6 +1103,7 @@ The daemon binds to 127.0.0.1 only; browser calls carry the per-start browser to
 | POST   | `/api/projects/:id/pause` / `resume`     | UI, CLI, Telegram | Stop or start a project's agents                      |
 | POST   | `/api/projects/:id/prd`                  | UI                | Upload PDF/Markdown or pasted text (ADR 0039: up to 10 documents; refused while a spec waits or once it is approved) |
 | GET    | `/api/projects/:id/spec`                 | UI                | The inputs, the current spec in full and its questions (ADR 0039) |
+| GET    | `/api/projects/:id/milestones/:milestoneId/review` | UI      | A milestone review in full (ADR 0040)                 |
 | GET    | `/api/projects/:id/snapshot`             | UI                | Full projections once, on connect; `sessions` says whether agents survive a daemon restart (ADR 0012) |
 | POST   | `/api/projects/:id/actions/:actionId`    | UI                | Resolve an Inbox item (approve, edit, deny + payload); needs a passkey approval (ADR 0011) |
 | POST   | `/api/approvals/options`                 | UI                | A passkey challenge bound to one decision, its payload and the PR head (ADR 0011) |
