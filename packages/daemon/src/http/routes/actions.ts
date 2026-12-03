@@ -22,6 +22,7 @@ import {
 import type { AgentSupervisor } from "../../agents/supervisor.js";
 import type { ApprovalService } from "../../approvals/approval-service.js";
 import { actionBinding, openAction } from "../../approvals/binding.js";
+import type { HqHome } from "../../home.js";
 import type { ProjectRegistry } from "../../projects/registry.js";
 import type { ProjectRuntime } from "../../projects/runtime.js";
 
@@ -108,6 +109,8 @@ export const registerActionRoutes = (
   clock: Clock,
   /** The machine's agent limit, for checking an edited team (§1.9). */
   machineMax: () => number,
+  /** HQ's home (spec answers are stored there, ADR 0039). */
+  home: HqHome,
 ): void => {
   app.post<{ Params: { id: string; actionId: string } }>(
     "/api/projects/:id/actions/:actionId",
@@ -158,7 +161,7 @@ export const registerActionRoutes = (
           return reply.send(runtime.engine.state("actions")[action.id]);
         }
         case "spec": {
-          resolveSpec(runtime, action, run.decision);
+          resolveSpec(home, project.id, runtime, action, run.decision);
           wakeLead(runtime, (agentId) => supervisor?.wake(project.id, agentId));
           return reply.send(runtime.engine.state("actions")[action.id]);
         }

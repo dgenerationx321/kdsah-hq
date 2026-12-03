@@ -1,7 +1,7 @@
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { hiringStep } from "../agents/hiring.js";
+import { hiringStep, leadPrompt } from "../agents/hiring.js";
 import { deliverInput, extractPdfText, WORKSPACE_INPUT } from "../projects/input.js";
 import { createAgentWorld, resultJson, resultText } from "../testing/agent-world.js";
 import { createHarness } from "../testing/harness.js";
@@ -106,10 +106,86 @@ describe("input and spec (ADR 0039)", () => {
     );
   });
 
-  it("wants a lead once there is input", async () => {
+  it("hires a lead once there is input, when the project has none", async () => {
     const w = await specWorld();
-    // The world already has a lead (leela); without one, the input asks for a lead first.
+    writeFileSync(
+      join(w.home.root, "settings.json"),
+      JSON.stringify({ version: 1, sandboxMode: "lite" }),
+    );
+    w.runtime.store.append(
+      { type: "agent.state", agentId: "leela" as never, status: "stopped" },
+      { actor: "hq" },
+    );
     expect(hiringStep(w.runtime, w.home, []).hires).toEqual([]);
+    await w.upload([{ name: "Tasks.md", kind: "markdown", content: "1. Fix the cart total" }]);
+    const step = hiringStep(w.runtime, w.home, []);
+    expect(step.hires.map((x) => [x.role, x.cli])).toEqual([["lead", "claude-code"]]);
+  });
+
+  it("tells a (re)started lead what fits the spec's state", () => {
+    expect(leadPrompt("none", true)).toMatch(/write the spec/u);
+    expect(leadPrompt("sent_back", true)).toMatch(/write the spec/u);
+    expect(leadPrompt("waiting", true)).toMatch(/waiting for the user's approval/u);
+    expect(leadPrompt("approved", true)).toMatch(/carry on leading/u);
+    expect(leadPrompt("none", false)).toMatch(/carry on leading/u);
+  });
+
+  it("refreshes a running lead's copy at once when new input arrives", async () => {
+    const w = await specWorld();
+    const workspace = w.workspaceOf("leela");
+    mkdirSync(workspace, { recursive: true });
+    await w.upload([{ name: "Tasks.md", kind: "markdown", content: "1. Fix the cart total" }]);
+    await w.upload([{ name: "More.md", kind: "markdown", content: "2. Add coupons" }]);
+    expect(readFileSync(join(workspace, WORKSPACE_INPUT, "02-more.md"), "utf8")).toContain(
+      "coupons",
+    );
+    expect(w.leadInbox().map((m) => m.body)).toContainEqual(
+      expect.stringContaining("now in .hq-input/: 02-more.md"),
+    );
+  });
+
+  it("refuses an upload while the spec waits, and after it is approved", async () => {
+    const w = await specWorld();
+    await w.upload([{ name: "PRD", kind: "paste", content: "A small shop." }]);
+    await w.call(w.lead, "submit_spec", SPEC);
+    const waiting = await w.upload([{ name: "More", kind: "paste", content: "More." }]);
+    expect(waiting.status).toBe(409);
+    expect(((await waiting.json()) as { message: string }).message).toMatch(
+      /waiting for your decision/u,
+    );
+    await w.resolve(w.specItem()?.id ?? "", { decision: "approve" });
+    expect((await w.upload([{ name: "Late", kind: "paste", content: "Late." }])).status).toBe(409);
+  });
+
+  it("keeps a long spec item within its limit and every long answer in full", async () => {
+    const w = await specWorld();
+    const workspace = w.workspaceOf("leela");
+    mkdirSync(workspace, { recursive: true });
+    await w.upload([{ name: "PRD", kind: "paste", content: "A small shop." }]);
+    const questions = Array.from({ length: 30 }, (_, i) => ({
+      id: `Q${String(i + 1)}`,
+      question: `${"Q".repeat(990)} ${String(i)}`,
+      suggestedDefault: "D".repeat(1000),
+    }));
+    expect(
+      resultJson<{ version: number }>(
+        await w.call(w.lead, "submit_spec", { markdown: "S".repeat(150_000), questions }),
+      ).version,
+    ).toBe(1);
+    const item = w.specItem();
+    expect((item?.body ?? "").length).toBeLessThanOrEqual(10_000);
+    const answers = Object.fromEntries(
+      Array.from({ length: 5 }, (_, i) => [`Q${String(i + 1)}`, `${String(i)}${"a".repeat(1500)}`]),
+    );
+    expect(
+      (await w.resolve(item?.id ?? "", { decision: "approve", payload: { answers } })).status,
+    ).toBe(200);
+    const file = readFileSync(join(workspace, WORKSPACE_INPUT, "answers-1.md"), "utf8");
+    expect(file).toContain(`4${"a".repeat(1500)}`);
+    expect(file).toContain("No answer: your suggested default applies");
+    expect(w.leadInbox().map((m) => m.body)).toContainEqual(
+      expect.stringContaining("Every answer in full is in .hq-input/answers-1.md"),
+    );
   });
 
   it("refuses to plan before approval 1; the spec item; answers go to the lead; then planning", async () => {
@@ -154,7 +230,7 @@ describe("input and spec (ADR 0039)", () => {
       .map((m) => m.body)
       .join("\n");
     expect(told).toContain("Q1: Razorpay test mode");
-    expect(told).toContain("Q2: your suggested default applies (Yes, behind a flag)");
+    expect(told).toContain("Q2: default (Yes, behind a flag)");
     expect(
       resultJson<{ recorded: string }>(await w.call(w.lead, "create_milestone", MILESTONE))
         .recorded,

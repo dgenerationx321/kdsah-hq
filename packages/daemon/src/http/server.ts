@@ -110,6 +110,7 @@ export const buildServer = async (deps: ServerDeps): Promise<FastifyInstance> =>
     deps.approvals,
     deps.clock ?? systemClock,
     machineMax,
+    deps.home,
   );
   registerApprovalRoutes(app, {
     approvals: deps.approvals,

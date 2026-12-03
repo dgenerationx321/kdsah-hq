@@ -4,7 +4,7 @@ import { readSpec } from "../../actions/spec.js";
 import type { AgentSupervisor } from "../../agents/supervisor.js";
 import { newOpaqueId } from "../../crypto.js";
 import type { HqHome } from "../../home.js";
-import { ingestDocuments } from "../../projects/input.js";
+import { ingestDocuments, refreshInput } from "../../projects/input.js";
 import type { ProjectRegistry } from "../../projects/registry.js";
 
 /** PDFs arrive as base64 inside JSON: room for about 10 MB of documents per call. */
@@ -34,6 +34,11 @@ export const registerInputRoutes = (
       const project = registry.get(request.params.id);
       const runtime = registry.runtime(project.id);
       const spec = runtime.engine.state("spec").current;
+      if (spec?.status === "waiting") {
+        throw new HqError("CONFLICT", "The lead's spec is waiting for your decision", {
+          fix: "Approve it, or send it back with a comment saying new documents are coming, then upload them.",
+        });
+      }
       if (spec?.status === "approved") {
         throw new HqError("CONFLICT", "This project's spec is already approved", {
           fix: "Tell the lead about new work through the Inbox; a second input arrives with a later version.",
@@ -45,6 +50,8 @@ export const registerInputRoutes = (
         (a) => a.role === "lead" && a.status !== "stopped",
       );
       if (lead !== undefined) {
+        // The running lead reads the new documents at once (its workspace copy is refreshed).
+        refreshInput(home, project.id, lead.id);
         runtime.store.append(
           {
             type: "message.sent",
@@ -53,7 +60,7 @@ export const registerInputRoutes = (
             fromId: "user",
             toId: "lead",
             kind: "info",
-            body: `New input: ${events.map((e) => (e.type === "prd.ingested" ? e.path : "")).join(", ")}. It is in .hq-input/ after your next start; include it in your spec.`,
+            body: `New input from the user, now in .hq-input/: ${events.map((e) => (e.type === "prd.ingested" ? e.path.replace(/^input\//u, "") : "")).join(", ")}. Include it in your spec.`,
           },
           { actor: "user" },
         );

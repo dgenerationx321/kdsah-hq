@@ -6,8 +6,11 @@ import { ok, parseInput, refused, type Guard, type ToolContext } from "./common.
 
 /** What the spec item shows (the full spec is read through the API): the questions, then the start. */
 const itemBody = (input: SubmitSpecInput): string => {
+  const cut = (text: string, max: number): string =>
+    text.length > max ? `${text.slice(0, max - 1)}…` : text;
+  // Each question shortened on the item (the full text is in the spec and the API).
   const questions = input.questions.map(
-    (q) => `- ${q.id}: ${q.question} (suggested: ${q.suggestedDefault})`,
+    (q) => `- ${q.id}: ${cut(q.question, 200)} (suggested: ${cut(q.suggestedDefault, 100)})`,
   );
   const head = [
     questions.length === 0 ? "No questions." : "Questions (each has a suggested default):",
@@ -21,7 +24,7 @@ const itemBody = (input: SubmitSpecInput): string => {
     input.markdown.length > room
       ? `${input.markdown.slice(0, Math.max(0, room))}\n… (the full spec is in HQ)`
       : input.markdown;
-  return `${head}${spec}`;
+  return cut(`${head}${spec}`, 10_000);
 };
 
 /**
