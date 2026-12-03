@@ -1061,5 +1061,9 @@ describe("stopping one agent (OQ-30, ADR 0044)", () => {
     expect(lead.status).toBe(409);
     expect(await lead.text()).toMatch(/Pause the project/u);
     expect((await stop("nobody")).status).toBe(404);
+    // Ids are checked before any lookup: a built-in object name never reaches the projections.
+    expect((await stop("constructor")).status).toBe(400);
+    expect((await stop("Not_An_Id")).status).toBe(400);
+    expect(s.runtime.engine.state("agents")).not.toHaveProperty("constructor");
   });
 });

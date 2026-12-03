@@ -4,7 +4,6 @@ import {
   HqError,
   hqErrorFromZod,
   PutSettingsBodySchema,
-  settingsFromFiles,
   type ProjectSettings,
   type SettingsView,
 } from "@kdsah-hq/shared";
@@ -13,12 +12,24 @@ import type { ApprovalService } from "../../approvals/approval-service.js";
 import type { ProjectRegistry } from "../../projects/registry.js";
 import { readFileSettings, settingsHash } from "../../projects/settings.js";
 
-/** What HQ applies while a project has no settings yet (its files cannot be read): the defaults. */
-const DEFAULTS: ProjectSettings = settingsFromFiles(undefined, undefined);
-
-/** The settings a change is measured from: the project's, or the defaults while it has none. */
-export const currentSettings = (registry: ProjectRegistry, projectId: string): ProjectSettings =>
-  registry.settings(projectId) ?? DEFAULTS;
+/**
+ * The settings a change is measured from. A project without settings yet (its `project.json` cannot be
+ * read, so nothing could be seeded) refuses changes: measuring them from defaults would let a change drop
+ * a budget the file still enforces, with no passkey.
+ */
+export const currentSettings = (registry: ProjectRegistry, projectId: string): ProjectSettings => {
+  const settings = registry.settings(projectId);
+  if (settings === undefined) {
+    throw new HqError(
+      "CONFLICT",
+      "This project has no settings yet: its project.json cannot be read",
+      {
+        fix: "Fix or restore .kdsah-hq/project.json in the project's folder, then open Settings again.",
+      },
+    );
+  }
+  return settings;
+};
 
 /** The passkey binding of a settings change (ADR 0043): from exactly these settings to those. */
 export const settingsBinding = (
@@ -35,7 +46,7 @@ export const settingsBinding = (
 const view = (registry: ProjectRegistry, projectId: string): SettingsView => {
   const project = registry.get(projectId);
   const row = registry.runtime(projectId).engine.state("settings").current;
-  const settings = registry.settings(projectId) ?? DEFAULTS;
+  const settings = registry.settings(projectId) ?? null;
   const file = readFileSettings(project.repoRoot);
   return {
     settings,

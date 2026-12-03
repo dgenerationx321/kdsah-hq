@@ -324,7 +324,8 @@ export type PutSettingsBody = z.infer<typeof PutSettingsBodySchema>;
 
 /** `GET /api/projects/:id/settings`. */
 export interface SettingsView {
-  settings: ProjectSettings;
+  /** null while the project has no settings (its `project.json` cannot be read; changes are refused). */
+  settings: ProjectSettings | null;
   source: "file" | "user";
   /** The committed files right now: their settings and hash, or why they could not be read. */
   file: { settings: ProjectSettings; hash: string } | { error: string };

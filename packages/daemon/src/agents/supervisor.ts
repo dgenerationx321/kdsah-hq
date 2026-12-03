@@ -731,7 +731,10 @@ export const createAgentSupervisor = (deps: {
     // The team's gate roles (ADR 0030 §1); a wiring may fix them (tests).
     const gates =
       runtime.requiredGates?.filter((g): g is ReviewGate => g !== "checks") ??
-      requiredGates(project.engine.state("agents"));
+      requiredGates(
+        project.engine.state("agents"),
+        project.engine.state("approvedTeam").current?.approvedAt,
+      );
     if (task.status === "gates" && gates.length > 0) {
       const pr =
         task.prNumber === undefined
@@ -893,6 +896,18 @@ export const createAgentSupervisor = (deps: {
     const alive = new Map<string, boolean>();
     for (const agent of Object.values(agents)) {
       let isAlive = await runtime.sessionHost.isAlive(agent.id);
+      // A stopped agent whose session outlived its stop (a failed kill, a crash between the stop and
+      // the kill) is ended now; its token was already revoked (ADR 0044).
+      if (isAlive && agent.status === "stopped") {
+        await runtime.sessionHost.kill(agent.id).catch((error: unknown) => {
+          logger.warn(
+            { err: error, projectId, agentId: agent.id },
+            "could not end a stopped agent",
+          );
+        });
+        alive.set(agent.id, false);
+        continue;
+      }
       // A session that outlived the daemon needs its sandbox back as it was (a Lite agent still points
       // at its old proxy port); if that cannot be, it restarts with a new one (ADR 0018).
       const sandbox = runtime.sandboxFor?.(agent);
@@ -1540,13 +1555,11 @@ export const createAgentSupervisor = (deps: {
     }
   };
 
-  /**
-   * Reverts a done task (§1.12 "Revert task", ADR 0033 §4): the provider opens a revert PR for its merged
-   * PR (with the user's rate reserve), and the task goes back to `todo`.
-   */
+  /** Stopping one agent (ADR 0044); see `AgentSupervisor.stopAgent`. */
   const stopAgentNow = async (projectId: string, agentId: string): Promise<AgentView> => {
     const project = registry.runtime(projectId);
-    const agent = project.engine.state("agents")[agentId];
+    const agents = project.engine.state("agents");
+    const agent = Object.hasOwn(agents, agentId) ? agents[agentId] : undefined;
     if (agent === undefined) {
       throw new HqError("NOT_FOUND", `No agent ${agentId} in this project`);
     }
@@ -1630,6 +1643,10 @@ export const createAgentSupervisor = (deps: {
       logger.warn({ err: error, projectId }, "could not reach the lead");
     });
 
+  /**
+   * Reverts a done task (§1.12 "Revert task", ADR 0033 §4): the provider opens a revert PR for its merged
+   * PR (with the user's rate reserve), and the task goes back to `todo`.
+   */
   const revertTaskNow = async (
     projectId: string,
     taskId: string,

@@ -18,6 +18,13 @@ afterEach(async () => {
 const get = async (w: AgentWorld): Promise<SettingsView> =>
   (await (await h.api(w.daemon, `/api/projects/${w.project.id}/settings`)).json()) as SettingsView;
 
+/** The project's settings (seeded at registration). */
+const seeded = async (w: AgentWorld): Promise<ProjectSettings> => {
+  const { settings } = await get(w);
+  if (settings === null) throw new Error("the project has no settings");
+  return settings;
+};
+
 const withLimits = (s: ProjectSettings, limits: Partial<ProjectSettings["limits"]>) => ({
   ...s,
   limits: { ...s.limits, ...limits },
@@ -52,7 +59,7 @@ describe("project settings", () => {
 
   it("applies a narrowing change at once, without a passkey", async () => {
     const w = await createAgentWorld(h);
-    const { settings } = await get(w);
+    const settings = await seeded(w);
     const narrower = withLimits(settings, { maxParallel: 1 });
     const res = await putSettings(h, w.daemon, w.project.id, narrower);
     expect(res.status).toBe(200);
@@ -68,7 +75,7 @@ describe("project settings", () => {
 
   it("refuses a widening change without the passkey, naming what widens; accepts it with one", async () => {
     const w = await createAgentWorld(h);
-    const { settings } = await get(w);
+    const settings = await seeded(w);
     const wider = { ...withLimits(settings, { maxParallel: 6 }), mode: "autopilot" as const };
     const refused = await putSettings(h, w.daemon, w.project.id, wider);
     expect(refused.status).toBe(403);
@@ -82,7 +89,7 @@ describe("project settings", () => {
 
   it("binds the passkey to exactly one change from exactly the current settings", async () => {
     const w = await createAgentWorld(h);
-    const { settings } = await get(w);
+    const settings = await seeded(w);
     const url = `/api/projects/${w.project.id}/settings`;
     // Approved for 6 parallel agents, used for 9: refused.
     const forSix = await approvalFor(w, withLimits(settings, { maxParallel: 6 }));
@@ -105,7 +112,7 @@ describe("project settings", () => {
     expect(w.daemon.registry.settings(w.project.id)?.limits.maxParallel).toBe(3);
     // No challenge for a change that needs none.
     const none = await h.api(w.daemon, "/api/approvals/options", {
-      body: { projectId: w.project.id, purpose: "settings", settings: (await get(w)).settings },
+      body: { projectId: w.project.id, purpose: "settings", settings: await seeded(w) },
     });
     expect(none.status).toBe(409);
   });
@@ -118,7 +125,7 @@ describe("project settings", () => {
     writeFileSync(path, JSON.stringify({ ...json, limits: { maxParallel: 1 } }));
     const view = await get(w);
     expect(view.fileDiffers).toBe(true);
-    expect(view.settings.limits.maxParallel).toBe(3);
+    expect(view.settings?.limits.maxParallel).toBe(3);
     if (!("hash" in view.file)) throw new Error("files unreadable");
     const { settings, hash } = view.file;
     // Accepting means taking the files' values exactly, as they are now.
@@ -133,18 +140,18 @@ describe("project settings", () => {
     );
     const after = await get(w);
     expect(after.fileDiffers).toBe(false);
-    expect(after.settings.limits.maxParallel).toBe(1);
+    expect(after.settings?.limits.maxParallel).toBe(1);
     // A broken file is reported, never guessed from.
     writeFileSync(path, "{ broken");
     const broken = await get(w);
     expect("error" in broken.file).toBe(true);
     expect(broken.fileDiffers).toBe(false);
-    expect(broken.settings.limits.maxParallel).toBe(1);
+    expect(broken.settings?.limits.maxParallel).toBe(1);
   });
 
   it("validates the body and the project", async () => {
     const w = await createAgentWorld(h);
-    const { settings } = await get(w);
+    const settings = await seeded(w);
     const url = `/api/projects/${w.project.id}/settings`;
     const bad = await h.api(w.daemon, url, {
       method: "PUT",

@@ -14,7 +14,7 @@ export const agentsProjection: Projection<AgentsState> = {
   apply(state, e: StoredEvent) {
     switch (e.type) {
       case "agent.hired": {
-        if (state[e.agentId] !== undefined) throw illegal(`Agent ${e.agentId} already exists`);
+        if (Object.hasOwn(state, e.agentId)) throw illegal(`Agent ${e.agentId} already exists`);
         return {
           ...state,
           [e.agentId]: {
@@ -32,7 +32,7 @@ export const agentsProjection: Projection<AgentsState> = {
         };
       }
       case "agent.state": {
-        const row = state[e.agentId];
+        const row = Object.hasOwn(state, e.agentId) ? state[e.agentId] : undefined;
         if (row === undefined) throw illegal(`Agent ${e.agentId} does not exist`);
         if (row.status === "stopped") {
           throw illegal(`Agent ${e.agentId} is stopped; it cannot become ${e.status}`);

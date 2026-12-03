@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { HqError } from "@kdsah-hq/shared";
+import { AgentIdSchema, HqError, hqErrorFromZod } from "@kdsah-hq/shared";
 import type { AgentSupervisor } from "../../agents/supervisor.js";
 import type { ProjectRegistry } from "../../projects/registry.js";
 
@@ -46,7 +46,11 @@ export const registerTaskRoutes = (
           fix: "Connect the project's git host first (npx kdsah-hq doctor).",
         });
       }
-      return supervisor.stopAgent(id, request.params.agentId);
+      const agentId = AgentIdSchema.safeParse(request.params.agentId);
+      if (!agentId.success) {
+        throw hqErrorFromZod("VALIDATION_FAILED", "The agent id is not valid", agentId.error);
+      }
+      return supervisor.stopAgent(id, agentId.data);
     },
   );
 };

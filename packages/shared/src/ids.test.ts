@@ -13,7 +13,7 @@ describe("ids", () => {
     },
   );
 
-  it.each(["user", "hq", "lead", "all"])("rejects reserved agent id %s", (id) => {
+  it.each(["user", "hq", "lead", "all", "constructor"])("rejects reserved agent id %s", (id) => {
     expect(AgentIdSchema.safeParse(id).success).toBe(false);
   });
 
