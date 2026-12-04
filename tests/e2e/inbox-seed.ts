@@ -129,7 +129,7 @@ export const INBOX_EVENTS: HqEvent[] = [
         { role: "frontend-dev", count: 2, cli: "claude", why: "Checkout page and cart polish" },
         { role: "backend-dev", count: 1, cli: "codex", why: "Orders API and payments" },
       ],
-      parallelMax: 3,
+      parallelMax: 2,
       estimate: { milestones: 1, tokensByMilestone: ["medium"] },
     },
   }),
