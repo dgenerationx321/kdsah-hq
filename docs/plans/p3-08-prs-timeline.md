@@ -6,8 +6,8 @@ events scroll smoothly), §2.3 (events paging, revert); ADR 0029 (checks), ADR 0
 0033 / 0042 (revert), ADR 0041 (escalation), ADR 0045 (events paging, the audit's passkey id), ADR 0048
 (projections in the browser); docs/plans/phase-3.md P3-08.
 Branch: `feat/p3-prs` (part A), `feat/p3-timeline` (part B)
-Status: In progress
-Stopped at / next step: part A merged (PR #77); part B in review (PR open).
+Status: Done
+Stopped at / next step: merged (part A PR #77, part B PR #78).
 
 Two PRs:
 

@@ -19,6 +19,7 @@ const Inbox = lazy(() => import("../screens/Inbox.js").then((m) => ({ default: m
 const Prd = lazy(() => import("../screens/Prd.js").then((m) => ({ default: m.Prd })));
 const Plan = lazy(() => import("../screens/Plan.js").then((m) => ({ default: m.Plan })));
 const Team = lazy(() => import("../screens/Team.js").then((m) => ({ default: m.Team })));
+const Cost = lazy(() => import("../screens/Cost.js").then((m) => ({ default: m.Cost })));
 const Timeline = lazy(() =>
   import("../screens/Timeline.js").then((m) => ({ default: m.Timeline })),
 );
@@ -51,6 +52,8 @@ const ScreenBody = ({ projectId, screen }: { projectId: string; screen: Screen }
     <Plan projectId={projectId} />
   ) : screen === "team" ? (
     <Team projectId={projectId} />
+  ) : screen === "cost" ? (
+    <Cost projectId={projectId} />
   ) : screen === "timeline" ? (
     <Timeline key={projectId} projectId={projectId} />
   ) : screen === "prs" ? (

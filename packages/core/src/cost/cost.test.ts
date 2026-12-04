@@ -187,6 +187,13 @@ describe("cost projections", () => {
     });
     expect(state["day:2026-12-03"]?.apiUsd).toBe(0.25);
     expect(state["agent:ravi"]?.outputTokens).toBe(105);
+    // Per model (ADR 0055): the unpriced model has its own row, with no spend.
+    expect(state["model:gpt-5-codex"]).toMatchObject({
+      kind: "model",
+      inputTokens: 10,
+      unpricedTokens: 15,
+    });
+    expect(Object.keys(state).filter((k) => k.startsWith("model:"))).toHaveLength(2);
   });
 
   it("remembers where each transcript was read up to", () => {

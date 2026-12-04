@@ -263,7 +263,7 @@ export type WatchdogState = Readonly<Record<string, WatchdogRow>>;
 /** Tokens and spend for one agent, task, day (UTC) or the whole project (ADR 0032). */
 export interface CostRow {
   key: string;
-  kind: "agent" | "task" | "day" | "project";
+  kind: "agent" | "task" | "day" | "model" | "project";
   inputTokens: number;
   outputTokens: number;
   cacheRead: number;
