@@ -510,7 +510,6 @@ export const en = {
   "team.connect.thisProject": "Use this token for this project only",
   "team.connect.submit": "Connect",
   "team.connect.done": "Account connected.",
-<<<<<<< HEAD
   "prs.state.open": "Open",
   "prs.state.merged": "Merged",
   "prs.state.closed": "Closed",
@@ -529,7 +528,6 @@ export const en = {
   "prs.neverChecked": "HQ's checks have not run yet",
   "prs.noneMatch": "No pull request matches this filter.",
   "prs.revert.opened": "Revert PR #{n} opened.",
-=======
   "drawer.terminal": "Terminal",
   "drawer.terminal.label": "{name}'s terminal",
   "drawer.terminal.notHere":
@@ -539,7 +537,6 @@ export const en = {
     "Read-only: HQ never types into an agent's terminal, except the one fixed nudge.",
   "drawer.terminal.readOnlyStops":
     "Read-only. On this computer agents stop when HQ stops, so the terminal starts fresh after a restart.",
->>>>>>> origin/master
 } as const;
 
 export type MessageKey = keyof typeof en;
