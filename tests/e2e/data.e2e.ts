@@ -15,36 +15,30 @@ test("the token leaves the address bar, the project loads and follows live chang
 }) => {
   const violations = await watchCsp(page);
   const base = env("HQ_E2E_URL");
-  await page.goto(`${base}/#t=${env("HQ_E2E_TOKEN")}`);
-  await expect(page).toHaveURL(`${base}/`);
-  const connection = page.getByTestId("connection");
-  await expect(connection).toHaveText("Live");
-  const figures = page.getByTestId("project-figures");
-  await expect(figures).toContainText("Agents at once: up to 3");
-  // A change on the daemon (a narrowing settings change needs no passkey) reaches the page by WebSocket.
+  const home = `${base}/p/${env("HQ_E2E_PROJECT")}/home`;
+  await page.goto(`${home}#t=${env("HQ_E2E_TOKEN")}`);
+  await expect(page).toHaveURL(home);
+  await expect(page.getByTestId("connection")).toHaveText("Live");
+  const run = page.getByTestId("run-state");
+  await expect(run).toContainText("Running");
+  // A change on the daemon reaches the page by WebSocket (the project status projection, ADR 0049).
   const auth = { authorization: `Bearer ${env("HQ_E2E_TOKEN")}` };
-  const url = `${base}/api/projects/${env("HQ_E2E_PROJECT")}/settings`;
-  const current = (await (await request.get(url, { headers: auth })).json()) as {
-    settings: { limits: Record<string, unknown> };
-  };
-  const res = await request.put(url, {
-    headers: auth,
-    data: {
-      settings: { ...current.settings, limits: { ...current.settings.limits, maxParallel: 1 } },
-    },
-  });
-  expect(res.status()).toBe(200);
-  await expect(figures).toContainText("Agents at once: up to 1");
+  const project = `${base}/api/projects/${env("HQ_E2E_PROJECT")}`;
+  expect((await request.post(`${project}/pause`, { headers: auth })).status()).toBe(200);
+  await expect(run).toContainText("Paused");
+  expect((await request.post(`${project}/resume`, { headers: auth })).status()).toBe(200);
+  await expect(run).toContainText("Running");
   expect(await violations()).toEqual([]);
 });
 
 test("a second tab without the token gets it from the first", async ({ context }) => {
   const base = env("HQ_E2E_URL");
+  const home = `${base}/p/${env("HQ_E2E_PROJECT")}/home`;
   const first = await context.newPage();
-  await first.goto(`${base}/#t=${env("HQ_E2E_TOKEN")}`);
+  await first.goto(`${home}#t=${env("HQ_E2E_TOKEN")}`);
   await expect(first.getByTestId("connection")).toHaveText("Live");
   const second = await context.newPage();
-  await second.goto(`${base}/`);
+  await second.goto(home);
   await expect(second.getByTestId("connection")).toHaveText("Live");
 });
 

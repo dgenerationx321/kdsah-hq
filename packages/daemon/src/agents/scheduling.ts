@@ -1,37 +1,18 @@
 import { availableParallelism, totalmem } from "node:os";
-import { orphanedTasks, tick, WORKING, type Assignment } from "@kdsah-hq/core";
-import type { AgentStatus, HqEvent } from "@kdsah-hq/shared";
+import { orphanedTasks, runningAgents, tick, type Assignment } from "@kdsah-hq/core";
+import type { HqEvent } from "@kdsah-hq/shared";
 import { newOpaqueId } from "../crypto.js";
 import type { ProjectRegistry } from "../projects/registry.js";
 import type { ProjectRuntime } from "../projects/runtime.js";
 import { suggestedMaxAgents } from "../setup/checks.js";
-
-/** Agent states that run a session doing work (the lead and gate agents count too, §1.4). */
-const RUNNING: ReadonlySet<AgentStatus> = new Set<AgentStatus>([
-  "provisioning",
-  "signing_in",
-  "working",
-  "needs_input",
-  "stuck",
-]);
 
 /** The machine's agent limit (§1.17 suggestion: CPUs and RAM) when the wiring sets none. */
 export const defaultMachineMax = (): number =>
   suggestedMaxAgents(availableParallelism(), Math.round(totalmem() / 1024 ** 3));
 
 /** The agents of one project that count against the machine limit (see `machineRunning`). */
-export const runningAgentIds = (runtime: ProjectRuntime): Set<string> => {
-  const engine = runtime.engine;
-  const running = new Set(
-    Object.values(engine.state("agents"))
-      .filter((a) => RUNNING.has(a.status))
-      .map((a) => a.id as string),
-  );
-  for (const t of Object.values(engine.state("tasks"))) {
-    if (WORKING.has(t.status) && t.assignee !== undefined) running.add(t.assignee);
-  }
-  return running;
-};
+export const runningAgentIds = (runtime: ProjectRuntime): Set<string> =>
+  runningAgents(runtime.engine.state("agents"), runtime.engine.state("tasks"));
 
 /**
  * Agents running across every project this daemon runs (§1.4): each agent running a session for work,

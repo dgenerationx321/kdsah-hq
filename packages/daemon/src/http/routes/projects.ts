@@ -16,7 +16,7 @@ import {
   type RegisterProjectResult,
 } from "@kdsah-hq/shared";
 import { redactEvent, toAgentView } from "../../agents/view.js";
-import { limitsView, lobbySummary } from "../../projects/lobby.js";
+import { limitsView, lobbyLine } from "../../projects/lobby.js";
 import { eventsBefore, messagesBefore } from "../../storage/sqlite/history-queries.js";
 import { budgetStatus } from "../../cost/status.js";
 import type { ProjectRegistry } from "../../projects/registry.js";
@@ -41,7 +41,7 @@ export const registerProjectRoutes = (
     // One project whose database cannot be opened must not hide the others.
     const items: ProjectListItem[] = registry.list().map((project) => {
       try {
-        return { ...project, lobby: lobbySummary(registry.runtime(project.id)) };
+        return { ...project, lobby: lobbyLine(registry.runtime(project.id)) };
       } catch (error) {
         request.log.warn(
           { err: error, projectId: project.id },
@@ -170,6 +170,7 @@ export const registerProjectRoutes = (
       signins: { ...state("signins") },
       watchdog: { ...state("watchdog") },
       settings: state("settings").current ?? null,
+      projectStatus: state("projectStatus").current ?? null,
     };
     return reply.send(body);
   });

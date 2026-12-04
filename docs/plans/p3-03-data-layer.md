@@ -4,8 +4,8 @@ Spec: full-project.md §1.3 (engine/UI split), §1.16 (snapshot once, then delta
 §2.2 (packages and their imports), §2.3 (API, WebSocket, ADR 0005 subprotocol token); ADR 0024 (token in
 the fragment), ADR 0045 (snapshot, redaction, paging), ADR 0046 (UI package); docs/plans/phase-3.md §3.
 Branch: `feat/p3-data-layer`
-Status: In progress
-Stopped at / next step: built (ADR 0048), in review.
+Status: Done
+Stopped at / next step: merged (PR #68).
 
 ## Design (ADR 0048)
 

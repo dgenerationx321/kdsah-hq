@@ -283,6 +283,11 @@ describe("pause, resume and snapshot", () => {
       ).json()) as ProjectSummary;
       expect(paused.status).toBe("paused");
     }
+    // The snapshot carries the status and why (ADR 0049), for the HUD and the Lobby.
+    const snapshot = (await (
+      await h.api(daemon, `/api/projects/${project.id}/snapshot`)
+    ).json()) as ProjectSnapshot;
+    expect(snapshot.projectStatus).toMatchObject({ status: "paused", reason: "user" });
     await h.api(daemon, `/api/projects/${project.id}/resume`, { method: "POST" });
     await h.api(daemon, `/api/projects/${project.id}/resume`, { method: "POST" });
     const types = [...daemon.registry.runtime(project.id).store.since(0)].map((e) => e.type);

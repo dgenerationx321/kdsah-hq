@@ -8,7 +8,7 @@ The only page today is `/passkey` (ADR 0024); the daemon already serves most of 
 WebSocket (ADR 0005, ADR 0012); §4 lists what is missing.
 
 Status: In progress (autonomous mode; Phase 3 started by the user 2026-12-03)
-Stopped at / next step: P3-03 (P3-01, P3-02 done).
+Stopped at / next step: P3-04 (P3-01 … P3-03 done).
 
 ---
 

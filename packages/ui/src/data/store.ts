@@ -76,6 +76,7 @@ export const seedFromSnapshot = (
     signins: s.signins,
     watchdog: s.watchdog,
     settings: one(s.settings),
+    projectStatus: one(s.projectStatus),
   };
 };
 
@@ -101,9 +102,20 @@ export interface Hq {
   /** Snapshot, then live deltas over the WebSocket, until `closeProject`. */
   openProject(projectId: string): Promise<void>;
   closeProject(projectId: string): void;
+  /**
+   * Keeps a project open while held (ADR 0049): opened on the first hold, closed `HOLD_GRACE_MS` after
+   * the last release, so moving from the Lobby into the project (one screen releases, the next holds)
+   * reuses the open stream instead of taking a new snapshot.
+   */
+  hold(projectId: string): () => void;
+  /** Reloads the project list (window focus, after a pause or resume). */
+  refreshProjects(): Promise<void>;
   socket(projectId: string): ProjectSocket | undefined;
   api(): Api | undefined;
 }
+
+/** How long a released project stays open, in case the next screen holds it again (ADR 0049). */
+export const HOLD_GRACE_MS = 5_000;
 
 /** One open project: its view and socket; a close or a reopen replaces the session object. */
 interface Session {
@@ -126,8 +138,17 @@ export const createHq = (
     api?: (token: string, onUnauthorized: () => void) => Api;
     openSocket?: SocketOpener;
     token?: () => string | undefined;
+    setTimer?: (fn: () => void, ms: number) => unknown;
+    clearTimer?: (handle: unknown) => void;
   } = {},
 ): Hq => {
+  const setTimer = deps.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
+  const clearTimer =
+    deps.clearTimer ??
+    ((handle) => {
+      clearTimeout(handle as ReturnType<typeof setTimeout>);
+    });
+  const holds = new Map<string, { count: number; timer?: unknown }>();
   const store = createStore<HqState>(() => ({ auth: "checking", projects: [], connections: {} }));
   let api: Api | undefined;
   let token: string | undefined;
@@ -278,10 +299,38 @@ export const createHq = (
     try {
       const [projects, limits] = await Promise.all([api.projects(), api.limits()]);
       store.setState({ auth: "ready", projects, limits });
+      // Screens may hold projects before the token is known: open them now.
+      for (const [id, held] of holds) if (held.count > 0) void openProject(id);
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) unauthorized();
       else store.setState({ auth: "unreachable" });
     }
+  };
+
+  const openProject = async (id: string): Promise<void> => {
+    if (api === undefined || sessions.has(id)) return;
+    const session: Session = { resyncing: false };
+    sessions.set(id, session);
+    setConnection(id, { status: "loading" });
+    try {
+      if (!(await loadSnapshot(id, session))) return;
+    } catch (error) {
+      fail(id, error);
+      return;
+    }
+    if (live(id, session)) openSocket(id, session);
+  };
+
+  const closeProject = (id: string): void => {
+    const session = sessions.get(id);
+    sessions.delete(id);
+    session?.socket?.close();
+    store.setState((s) => {
+      const rest = { ...s.connections };
+      // eslint-disable-next-line @typescript-eslint/no-dynamic-delete -- a fresh copy, keyed by project id
+      delete rest[id];
+      return { connections: rest };
+    });
   };
 
   return {
@@ -294,30 +343,44 @@ export const createHq = (
       return booting;
     },
 
-    async openProject(id) {
-      if (api === undefined || sessions.has(id)) return;
-      const session: Session = { resyncing: false };
-      sessions.set(id, session);
-      setConnection(id, { status: "loading" });
-      try {
-        if (!(await loadSnapshot(id, session))) return;
-      } catch (error) {
-        fail(id, error);
-        return;
-      }
-      if (live(id, session)) openSocket(id, session);
-    },
+    openProject,
 
     closeProject(id) {
-      const session = sessions.get(id);
-      sessions.delete(id);
-      session?.socket?.close();
-      store.setState((s) => {
-        const rest = { ...s.connections };
-        // eslint-disable-next-line @typescript-eslint/no-dynamic-delete -- a fresh copy, keyed by project id
-        delete rest[id];
-        return { connections: rest };
-      });
+      const held = holds.get(id);
+      if (held !== undefined) clearTimer(held.timer);
+      holds.delete(id);
+      closeProject(id);
+    },
+
+    hold(id) {
+      const held = holds.get(id) ?? { count: 0 };
+      holds.set(id, held);
+      clearTimer(held.timer);
+      delete held.timer;
+      held.count += 1;
+      if (held.count === 1) void openProject(id);
+      let released = false;
+      return () => {
+        if (released) return;
+        released = true;
+        held.count -= 1;
+        if (held.count > 0) return;
+        held.timer = setTimer(() => {
+          if (holds.get(id) !== held || held.count > 0) return;
+          holds.delete(id);
+          closeProject(id);
+        }, HOLD_GRACE_MS);
+      };
+    },
+
+    async refreshProjects() {
+      if (api === undefined) return;
+      try {
+        store.setState({ projects: await api.projects() });
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 401) unauthorized();
+        // Otherwise the list stays as it was; the next focus tries again.
+      }
     },
   };
 };

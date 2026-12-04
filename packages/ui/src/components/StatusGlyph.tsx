@@ -64,15 +64,26 @@ const SHAPES: Record<Status, readonly (readonly [number, number, number, number]
   stopped: [[1, 3, 6, 2]],
 };
 
-/** The status shape alone; decorative when a label sits next to it. */
-export const StatusGlyph = ({ status, size = 12 }: { status: Status; size?: number }) => (
+/**
+ * The status shape alone; decorative when a label sits next to it. `inherit` takes the surrounding text
+ * colour (on a filled badge, where the status colour would vanish into the fill).
+ */
+export const StatusGlyph = ({
+  status,
+  size = 12,
+  inherit = false,
+}: {
+  status: Status;
+  size?: number;
+  inherit?: boolean;
+}) => (
   <svg
     width={size}
     height={size}
     viewBox="0 0 8 8"
     shapeRendering="crispEdges"
     aria-hidden="true"
-    className={`${COLOUR[status]} shrink-0 fill-current`}
+    className={`${inherit ? "" : COLOUR[status]} shrink-0 fill-current`}
   >
     {SHAPES[status].map(([x, y, w, h]) => (
       <rect key={`${String(x)}-${String(y)}`} x={x} y={y} width={w} height={h} />

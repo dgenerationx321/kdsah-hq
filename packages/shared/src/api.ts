@@ -20,6 +20,7 @@ import type {
   PrioritiesState,
   PullRequestRow,
   SettingsRow,
+  ProjectStatusRow,
   SigninsState,
   SpecRow,
   TaskRow,
@@ -271,6 +272,8 @@ export interface ProjectSnapshot {
   watchdog: WatchdogState;
   /** The project's settings (ADR 0043); null while its project.json cannot be read. */
   settings: SettingsRow | null;
+  /** Whether the project runs, and why it is paused (ADR 0049); null: active since it was created. */
+  projectStatus: ProjectStatusRow | null;
 }
 
 /** `GET /api/projects/:id/events` (ADR 0045): older events, newest first, token hashes removed. */

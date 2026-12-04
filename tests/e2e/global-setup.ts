@@ -25,6 +25,14 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     });
     const { project } = (await registered.json()) as { project: { id: string } };
     process.env.HQ_E2E_PROJECT = project.id;
+    // A second project in the middle of its work, for the Lobby, HUD and Home (and their screenshots).
+    const demo = await h.api(daemon, "/api/projects", {
+      body: { path: await h.repo("e2e-studio") },
+    });
+    const { project: studio } = (await demo.json()) as { project: { id: string } };
+    const { DEMO_EVENTS } = await import("./seed.js");
+    daemon.registry.runtime(studio.id).store.appendMany(DEMO_EVENTS, { actor: "hq" });
+    process.env.HQ_E2E_DEMO = studio.id;
   } catch (error) {
     await h.cleanup();
     throw error;

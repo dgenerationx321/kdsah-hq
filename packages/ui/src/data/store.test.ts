@@ -35,6 +35,7 @@ const snapshotAt = (lastEventId: number): ProjectSnapshot =>
     signins: empty,
     watchdog: empty,
     settings: null,
+    projectStatus: null,
   }) as unknown as ProjectSnapshot;
 
 /** An event no UI projection changes: only the ids matter here. */
@@ -65,8 +66,13 @@ const world = () => {
       return snapshotAt(nextSnapshot);
     },
   } as unknown as Api;
+  const timers: (() => void)[] = [];
   const hq = createHq({
     token: () => "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789",
+    setTimer: (fn) => timers.push(fn),
+    clearTimer: (handle) => {
+      if (typeof handle === "number") timers[handle - 1] = () => undefined;
+    },
     api: () => api,
     openSocket: (input) => {
       const entry = { input, closed: false };
@@ -95,6 +101,10 @@ const world = () => {
     hold: (on: boolean) => (hold = on),
     release: () => release?.(),
     refuseToken: () => (limitsStatus = 401),
+    /** Runs every pending timer (the hold grace). */
+    runTimers: () => {
+      for (const fn of timers.splice(0)) fn();
+    },
   };
 };
 
@@ -161,5 +171,29 @@ describe("store", () => {
     expect(a).toBe(b);
     await a;
     expect(w.hq.store.getState().auth).toBe("ready");
+  });
+
+  it("keeps a held project open across screens and closes it after the last release", async () => {
+    const w = world();
+    const id = "shop-7f3a2c";
+    // Held before the token is known: opened once boot finishes.
+    const lobby = w.hq.hold(id);
+    await w.hq.boot();
+    await tick();
+    expect(w.snapshots()).toBe(1);
+    // The Lobby releases and the project screen holds in the same commit: no new snapshot.
+    lobby();
+    const screen = w.hq.hold(id);
+    w.runTimers();
+    await tick();
+    expect(w.snapshots()).toBe(1);
+    expect(w.sockets[0]?.closed).toBe(false);
+    // A second release of the same hold changes nothing.
+    screen();
+    screen();
+    expect(w.sockets[0]?.closed).toBe(false);
+    w.runTimers();
+    expect(w.sockets[0]?.closed).toBe(true);
+    expect(w.hq.store.getState().connections).toEqual({});
   });
 });
