@@ -11,3 +11,6 @@ reference/
 test-results/
 playwright-report/
 tests/e2e/screenshots/
+
+# Reviewer and agent worktrees made by Claude Code (never part of the repo).
+.claude/worktrees/
