@@ -231,6 +231,14 @@ describe("input and spec (ADR 0039)", () => {
       .join("\n");
     expect(told).toContain("Q1: Razorpay test mode");
     expect(told).toContain("Q2: default (Yes, behind a flag)");
+    // The PRD screen reads the answers file with the approved spec (ADR 0052); none before approval.
+    expect(read).not.toHaveProperty("answers");
+    const approved = (await (
+      await h.api(w.daemon, `/api/projects/${w.project.id}/spec`)
+    ).json()) as { status: string; answers?: string };
+    expect(approved.status).toBe("approved");
+    expect(approved.answers).toContain("Razorpay test mode");
+    expect(approved.answers).toContain("No answer: your suggested default applies");
     expect(
       resultJson<{ recorded: string }>(await w.call(w.lead, "create_milestone", MILESTONE))
         .recorded,

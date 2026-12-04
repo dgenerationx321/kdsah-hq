@@ -12,7 +12,7 @@ import {
 } from "@kdsah-hq/shared";
 import { newOpaqueId } from "../crypto.js";
 import type { HqHome } from "../home.js";
-import { refreshInput, storeAnswers } from "../projects/input.js";
+import { inputDir, refreshInput, storeAnswers } from "../projects/input.js";
 import type { ProjectRuntime } from "../projects/runtime.js";
 
 export type SpecDecision =
@@ -175,15 +175,21 @@ export const readSpec = (
   home: HqHome,
   projectId: string,
   runtime: ProjectRuntime,
-): (SpecRow & { markdown?: string }) | undefined => {
+): (SpecRow & { markdown?: string; answers?: string }) | undefined => {
   const spec = runtime.engine.state("spec").current;
   if (spec === undefined) return undefined;
   if (spec.path === undefined) return spec;
+  // The answers file of an approved spec, as the lead reads it (ADR 0039, ADR 0052).
+  const answersFile = join(inputDir(home, projectId), `answers-${String(spec.version)}.md`);
+  const answers =
+    spec.status === "approved" && existsSync(answersFile)
+      ? { answers: readFileSync(answersFile, "utf8") }
+      : {};
   const file = join(home.projectDir(projectId), spec.path);
   if (!existsSync(file)) {
     throw new HqError("NOT_FOUND", `The spec file ${spec.path} is missing from HQ's home`, {
       fix: "Ask the lead to send the spec again.",
     });
   }
-  return { ...spec, markdown: readFileSync(file, "utf8") };
+  return { ...spec, markdown: readFileSync(file, "utf8"), ...answers };
 };

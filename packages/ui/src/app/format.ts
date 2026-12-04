@@ -14,6 +14,8 @@ export interface Format {
   time(iso: string): string;
   /** A day and time in the reader's zone: "4 Dec 2026, 14:30". */
   dateTime(iso: string): string;
+  /** A size: "820 byte", "12 kB", "1.4 MB". */
+  bytes(n: number): string;
 }
 
 export const formatFor = (lang: Lang): Format => {
@@ -39,6 +41,20 @@ export const formatFor = (lang: Lang): Format => {
     },
     time: (iso) => clock.format(new Date(iso)),
     dateTime: (iso) => stamp.format(new Date(iso)),
+    bytes: (n) => {
+      const [value, unit] =
+        n < 1000
+          ? [n, "byte"]
+          : n < 1_000_000
+            ? [n / 1000, "kilobyte"]
+            : [n / 1_000_000, "megabyte"];
+      return new Intl.NumberFormat(locale, {
+        style: "unit",
+        unit,
+        unitDisplay: "short",
+        maximumFractionDigits: 1,
+      }).format(value);
+    },
   };
 };
 

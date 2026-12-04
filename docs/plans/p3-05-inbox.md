@@ -7,8 +7,8 @@ ADR 0011 (passkey ceremony), ADR 0035 (team edit), ADR 0039 (spec), ADR 0040 (mi
 (escalation), ADR 0042 (revert merge item), ADR 0045 §8 (the PR diff moves here); docs/plans/phase-3.md
 §3 "Approvals", P3-05.
 Branch: `feat/p3-inbox` (part A), `feat/p3-inbox-cards` (part B)
-Status: In progress
-Stopped at / next step: part A merged (PR #71); part B in review (PR open).
+Status: Done
+Stopped at / next step: merged (part A PR #71, part B PR #72).
 
 Two PRs, so each review stays readable:
 
