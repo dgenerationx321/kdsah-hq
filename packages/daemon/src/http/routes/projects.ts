@@ -153,6 +153,7 @@ export const registerProjectRoutes = (
       messages: { ...runtime.engine.state("messages") },
       accessRequests: { ...runtime.engine.state("accessRequests") },
       grants: { ...runtime.engine.state("grants") },
+      networkBlocked: { ...state("networkBlocked") },
       sessions: sessionsOf(project.id),
       allowlists: allowlistsOf(project.id),
       networkConfigError: networkErrorOf(project.id),

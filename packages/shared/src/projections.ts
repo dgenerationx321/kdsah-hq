@@ -169,6 +169,18 @@ export interface GrantRow {
 
 export type GrantsState = Readonly<Record<string, GrantRow>>;
 
+/** A request an agent's proxy or sandbox refused (§1.7 Visibility, ADR 0057), by its event id. */
+export interface NetworkBlockedRow {
+  id: number;
+  agentId: AgentId;
+  host: string;
+  port?: number;
+  via: "proxy" | "sbx";
+  at: string;
+}
+
+export type NetworkBlockedState = Readonly<Record<string, NetworkBlockedRow>>;
+
 /** A milestone (§1.5 `milestones`, §1.9): created with the plan, completed once. */
 export interface MilestoneRow {
   id: MilestoneId;

@@ -62,6 +62,7 @@ export const seedFromSnapshot = (
     messages: s.messages,
     accessRequests: s.accessRequests,
     grants: s.grants,
+    networkBlocked: s.networkBlocked,
     milestones: s.milestones,
     milestoneReviews: s.milestoneReviews,
     spec: one(s.spec),

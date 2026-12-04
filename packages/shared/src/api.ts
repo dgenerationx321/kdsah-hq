@@ -15,6 +15,7 @@ import type {
   DraftTasksState,
   GateRunsState,
   GrantRow,
+  NetworkBlockedState,
   MessageRow,
   MilestoneReviewsState,
   MilestonesState,
@@ -258,6 +259,8 @@ export interface ProjectSnapshot {
   accessRequests: Record<string, AccessRequestRow>;
   /** Grants, active and revoked (§1.7; the audit view reads revoked ones too). */
   grants: Record<string, GrantRow>;
+  /** The newest blocked requests (ADR 0057). */
+  networkBlocked: NetworkBlockedState;
   /**
    * Where the project's agents run (ADR 0012): `survivesRestart: false` (node-pty on Windows) means
    * agents stop with the daemon, and the UI says so (§1.6). null: no agents are run for it.
@@ -441,6 +444,21 @@ export const PutSettingsBodySchema = z.strictObject({
   approval: ApprovalProofSchema.optional(),
 });
 export type PutSettingsBody = z.infer<typeof PutSettingsBodySchema>;
+
+/** `GET /api/projects/:id/network` (ADR 0057): every agent's allowlist right now. */
+export interface NetworkView {
+  allowlists: Record<string, AllowlistView>;
+  /** Why `.kdsah-hq/network.yaml` was refused; agents get the strict preset until it is fixed. */
+  configError: string | null;
+}
+
+/** `POST /api/projects/:id/access-requests` (ADR 0057): a domain asked for on an agent's behalf. */
+export const RequestOnBehalfBodySchema = z.strictObject({
+  agentId: AgentIdSchema,
+  kind: z.literal("domain"),
+  value: z.string().min(1).max(253),
+});
+export type RequestOnBehalfBody = z.infer<typeof RequestOnBehalfBodySchema>;
 
 /** `GET /api/settings`: this machine's choices (ADR 0056). */
 export interface MachineSettingsView {

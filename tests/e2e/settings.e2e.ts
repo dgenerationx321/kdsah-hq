@@ -139,6 +139,32 @@ test("a change made elsewhere never replaces unsaved edits", async ({ page }) =>
   await expect(page.getByLabel("Largest team it may approve")).toHaveValue("");
 });
 
+test("network: each agent's list with its layers; a blocked site asked for on its behalf", async ({
+  page,
+}) => {
+  const violations = await watchCsp(page);
+  await open(page);
+  const net = page.getByTestId("network");
+  const kabir = net.getByTestId("allowlist").filter({ hasText: "Kabir" });
+  await kabir.locator("summary").click();
+  await expect(kabir).toContainText("docs.stripe.com");
+  await expect(kabir).toContainText("your grant");
+  await expect(net.getByTestId("grants")).toContainText("docs.stripe.com");
+  const blocked = net.getByTestId("blocked");
+  await expect(blocked).toHaveCount(3);
+  await expect(blocked.filter({ hasText: "10.0.0.8" })).toContainText("An address, not a website");
+  await expect(blocked.filter({ hasText: "pastebin.com" })).toContainText("can send data out");
+  const npm = blocked.filter({ hasText: "uploads.example.net" });
+  await npm.getByRole("button", { name: "Ask for it on Kabir's behalf" }).click();
+  await expect(npm.getByRole("link", { name: "Waiting in your Inbox" })).toBeVisible();
+  await expect(net.getByTestId("requests")).toContainText("uploads.example.net");
+  await page.screenshot({ path: `${SHOTS}settings-network-dark-en.png`, fullPage: true });
+  // The Inbox item it opened, with the passkey decision like any request.
+  await npm.getByRole("link", { name: "Waiting in your Inbox" }).click();
+  await expect(page.getByText("Kabir asks for domain uploads.example.net").first()).toBeVisible();
+  expect(await violations()).toEqual([]);
+});
+
 for (const theme of ["dark", "light"] as const) {
   for (const lang of ["en", "hi"] as const) {
     test(`Settings screenshot (${theme}, ${lang})`, async ({ page }) => {

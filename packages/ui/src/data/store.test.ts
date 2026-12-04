@@ -18,6 +18,7 @@ const snapshotAt = (lastEventId: number): ProjectSnapshot =>
     messages: empty,
     accessRequests: empty,
     grants: empty,
+    networkBlocked: empty,
     sessions: null,
     allowlists: empty,
     networkConfigError: null,
