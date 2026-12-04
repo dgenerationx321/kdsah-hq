@@ -23,6 +23,9 @@
       "path": "packages/office"
     },
     {
+      "path": "packages/office/tsconfig.render.json"
+    },
+    {
       "path": "packages/ui"
     },
     {

@@ -70,10 +70,9 @@ for (const theme of ["dark", "light"] as const) {
 test("every screen is one click away and marked as the current one", async ({ page }) => {
   await open(page, `/p/${env("HQ_E2E_DEMO")}`);
   const nav = page.getByRole("navigation", { name: "Screens" });
-  // The office is the main screen; until it lands it points to Home.
+  // The office is the main screen.
   await expect(nav.getByRole("link", { name: "Office" })).toHaveAttribute("aria-current", "page");
-  await expect(page.getByTestId("later")).toBeVisible();
-  await page.screenshot({ path: `${SHOTS}office-placeholder-dark-en.png`, fullPage: true });
+  await expect(page.getByTestId("office")).toBeVisible();
   const screens: [string, string][] = [
     ["Home", "/home"],
     ["Inbox", "/inbox"],

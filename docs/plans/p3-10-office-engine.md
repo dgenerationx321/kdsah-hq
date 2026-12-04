@@ -6,7 +6,7 @@ off the render path), §1.20 (`packages/office`, PixiJS v8), §2.1 (agent states
 §2.2 (`office` imports `shared` and pure `core`); docs/plans/phase-3.md P3-10.
 Branch: `feat/p3-office-engine` (part A), `feat/p3-office-render` (part B)
 Status: In progress
-Stopped at / next step: part A (pure engine) in progress.
+Stopped at / next step: part A merged (PR #82); part B (renderer, Office screen) in review.
 
 Two PRs:
 
@@ -64,7 +64,19 @@ makes the office the default view.
 
 ## Design (B)
 
-Added when part A merges. Notes from the part A review: textures use nearest-neighbour sampling, no
+ADR 0059. `packages/office/src/render` (own tsconfig with DOM types) with PixiJS 8.23.0: the atlas as
+one nearest-neighbour texture; the static room in one `cacheAsTexture` container; monitors and pooled,
+depth-sorted, culled agent sprites; 60 fps while someone walks, 30 idle, stopped in a hidden tab (frames
+counted, not the display rate); `walk` via the A* worker, instant with reduced motion; desks kept per
+agent in hiring order. `pixi.js/unsafe-eval` keeps it under the CSP; PixiJS's accessibility overlay is
+off (the page owns Tab; the team is listed for screen readers). The Office screen (`/p/:id`) loads the
+renderer and worker as lazy chunks and replaces the placeholder; without WebGL it points to Home.
+
+Tests (B): `render/plan.test.ts` (zoom, desks, walking, looks); `tests/e2e/office.e2e.ts` (WebGL draws
+the room under the CSP with no page errors, the team in the screen-reader list, idle cap 30 fps and a
+hidden tab stops the ticker, focus, screenshots in both themes and languages).
+
+Notes from the part A review: textures use nearest-neighbour sampling, no
 mipmaps and whole-pixel positions (the atlas gutter is 1 px); the grid sent to the worker is fixed per
 layout (a new layout makes a new pathfinder).
 

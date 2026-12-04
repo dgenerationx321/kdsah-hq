@@ -17,6 +17,12 @@
     },
     {
       "path": "../core"
+    },
+    {
+      "path": "../office"
+    },
+    {
+      "path": "../office/tsconfig.render.json"
     }
   ]
 }

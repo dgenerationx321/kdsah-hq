@@ -14,6 +14,11 @@
       "@kdsah-hq/source": "./src/path/worker.ts",
       "types": "./dist/path/worker.d.ts",
       "default": "./dist/path/worker.js"
+    },
+    "./render": {
+      "@kdsah-hq/source": "./src/render/index.ts",
+      "types": "./dist/render/index.d.ts",
+      "default": "./dist/render/index.js"
     }
   },
   "files": [
@@ -21,9 +26,10 @@
     "!dist/**/*.test.*"
   ],
   "scripts": {
-    "build": "tsc -b"
+    "build": "tsc -b tsconfig.json tsconfig.render.json"
   },
   "dependencies": {
-    "@kdsah-hq/shared": "workspace:*"
+    "@kdsah-hq/shared": "workspace:*",
+    "pixi.js": "8.23.0"
   }
 }

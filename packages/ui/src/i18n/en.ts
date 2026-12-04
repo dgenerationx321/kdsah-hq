@@ -54,11 +54,6 @@ export const en = {
   "screen.timeline": "Timeline",
   "screen.cost": "Cost",
   "screen.settings": "Settings",
-  "later.title": "{screen} arrives in a later update",
-  "later.body": "Until then, Home shows what is happening now and what waits for you.",
-  "later.office":
-    "The office opens here: your agents at their desks, live. Until it arrives, Home shows the same picture as lists.",
-  "later.toHome": "Go to Home",
   "notFound.title": "Nothing here",
   "notFound.project": "No project with this id. It may have been removed from HQ.",
   "notFound.page": "This address does not lead anywhere in HQ.",
@@ -802,6 +797,13 @@ export const en = {
   "network.blocked.times": "{n} times",
   "network.blocked.notDomain":
     "Not a website name, so it cannot be allowed (an address, or a local name).",
+  "office.label": "The office: {n} agents at work",
+  "office.hint":
+    "Your team at their desks. Soon they move as work happens; the dashboard is one key away.",
+  "office.unavailable": "The office cannot be drawn here",
+  "office.unavailable.body":
+    "This browser has no WebGL (or it is turned off), which the office needs. Home shows the same team and work as lists.",
+  "office.toHome": "Go to Home",
 } as const;
 
 export type MessageKey = keyof typeof en;

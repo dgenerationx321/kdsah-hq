@@ -77,7 +77,7 @@ export const woodTile = (variant: number): PixelImage => {
   }
   for (let board = 0; board < 4; board += 1) {
     const seam = (board * 5 + variant * 3) % T;
-    fill(img, seam, board * 4, 1, 4, SURFACES.wallLine);
+    fill(img, seam, board * 4, 1, 4, SURFACES.woodSeam);
     fill(img, 0, board * 4 + 3, T, 1, b);
   }
   return img;
