@@ -102,6 +102,7 @@ export const ConnectAccount = ({
 
   return (
     <form
+      autoComplete="off"
       className="flex flex-col gap-3 border-t border-border pt-4"
       aria-labelledby={`${id}-title`}
       onSubmit={(event) => {
@@ -177,13 +178,18 @@ export const ConnectAccount = ({
             id={`${id}-secret`}
             ref={secret}
             type="password"
-            autoComplete="off"
+            // A browser or extension must never offer to save the key (ADR 0010: only the keychain).
+            autoComplete="new-password"
+            data-1p-ignore=""
+            data-lpignore="true"
+            data-bwignore=""
+            data-form-type="other"
             spellCheck={false}
             minLength={8}
             maxLength={1024}
             required
             aria-describedby={`${id}-secret-hint`}
-            className="h-10 rounded-sm border-2 border-border-input bg-surface px-3 text-sm"
+            className="h-10 rounded-sm border-2 border-border-input bg-surface px-3 text-sm text-text"
           />
           <p id={`${id}-secret-hint`} className="text-xs text-text-muted">
             {t("team.connect.secretHint")}

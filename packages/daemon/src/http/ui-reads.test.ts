@@ -311,6 +311,7 @@ describe("task handoff (ADR 0053)", () => {
       [
         fixtureEvent("handoff.written", { summary: "First try at the greeting file" }),
         fixtureEvent("handoff.written", { summary: "Greeting file with the README line" }),
+        fixtureEvent("handoff.written", { taskId: "M1-T02", summary: "Another task's handoff" }),
       ],
       { actor: "hq" },
     );

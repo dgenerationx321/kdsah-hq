@@ -1125,7 +1125,7 @@ describe("an assigned agent left idle (ADR 0047)", () => {
     });
     expect(await s.sessions.isAlive("meera")).toBe(false);
     expect(task(s.daemon, s.projectId)?.status).toBe("assigned");
-    await until(() => s.sessions.isAlive("meera"), "HQ to start the idle assigned agent", 15_000);
+    await until(() => s.sessions.isAlive("meera"), "HQ to start the idle assigned agent");
     await until(
       () => task(s.daemon, s.projectId)?.status !== "assigned",
       "the agent to take up its task",
