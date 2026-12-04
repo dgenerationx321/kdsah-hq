@@ -263,7 +263,7 @@ export type WatchdogState = Readonly<Record<string, WatchdogRow>>;
 /** Tokens and spend for one agent, task, day (UTC) or the whole project (ADR 0032). */
 export interface CostRow {
   key: string;
-  kind: "agent" | "task" | "day" | "project";
+  kind: "agent" | "task" | "day" | "model" | "project";
   inputTokens: number;
   outputTokens: number;
   cacheRead: number;
@@ -303,6 +303,10 @@ export interface TeamProposalRow {
   status: "open" | "approved" | "sent_back";
   proposedAt: string;
   resolvedAt?: string;
+  /** The id of its `team.approved` event: the `plan.created` right after it is this approval's plan. */
+  approvedEventId?: number;
+  /** The milestones this approval created, in the order of `estimate.tokensByMilestone` (ADR 0055). */
+  milestoneIds?: string[];
 }
 export type TeamProposalsState = Readonly<Record<string, TeamProposalRow>>;
 

@@ -125,12 +125,13 @@ export const HQ_PROJECTIONS: {
   // Each agent's last own activity and watchdog strike (ADR 0031).
   watchdog: { projection: watchdogProjection, initial: {}, version: 1 },
   // Tokens and spend, and where each transcript was read up to (ADR 0032).
-  costs: { projection: costsProjection, initial: {}, version: 1 },
+  // v2: rows per model (ADR 0055).
+  costs: { projection: costsProjection, initial: {}, version: 2 },
   usageOffsets: { projection: usageOffsetsProjection, initial: {}, version: 1 },
   // The highest task number per milestone, so planner ids are never reused (ADR 0025).
   taskNumbers: { projection: taskNumbersProjection, initial: {}, version: 1 },
   // Team proposals and their approval (ADR 0035).
-  teamProposals: { projection: teamProposalsProjection, initial: {}, version: 1 },
+  teamProposals: { projection: teamProposalsProjection, initial: {}, version: 2 },
   // Changes to approved todo tasks waiting for approval (ADR 0036).
   planChanges: { projection: planChangesProjection, initial: {}, version: 1 },
   // The team as last approved, for hiring (ADR 0037).

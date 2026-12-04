@@ -18,6 +18,8 @@ export interface Format {
   count(n: number): string;
   /** A size: "820 byte", "12 kB", "1.4 MB". */
   bytes(n: number): string;
+  /** A UTC day (`YYYY-MM-DD`, the budget day) as a short date: "5 Dec" / "5 दिस॰". */
+  day(utcDay: string): string;
 }
 
 export const formatFor = (lang: Lang): Format => {
@@ -32,6 +34,12 @@ export const formatFor = (lang: Lang): Format => {
   const clock = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" });
   const stamp = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" });
   const whole = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 });
+  // Day before month in both languages, so "12-05" is never read as 12 May.
+  const shortDay = new Intl.DateTimeFormat(lang === "en" ? "en-GB" : locale, {
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC",
+  });
   return {
     usd: (amount) => money.format(amount),
     ago: (iso, now) => {
@@ -45,6 +53,7 @@ export const formatFor = (lang: Lang): Format => {
     time: (iso) => clock.format(new Date(iso)),
     dateTime: (iso) => stamp.format(new Date(iso)),
     count: (n) => whole.format(n),
+    day: (utcDay) => shortDay.format(new Date(`${utcDay}T00:00:00Z`)),
     bytes: (n) => {
       const [value, unit] =
         n < 1000

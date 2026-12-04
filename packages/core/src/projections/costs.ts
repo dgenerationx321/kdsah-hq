@@ -20,7 +20,10 @@ const empty = (key: string, kind: CostRow["kind"]): CostRow => ({
   unpricedTokens: 0,
 });
 
-/** Tokens and spend per agent, task, day (UTC) and project, from `usage.recorded` (ADR 0032 §4). */
+/**
+ * Tokens and spend per agent, task, day (UTC), model and project, from `usage.recorded` (ADR 0032 §4;
+ * per model since ADR 0055, for the Cost screen).
+ */
 export const costsProjection: Projection<CostsState> = {
   name: "costs",
   snapshotEvery: 500,
@@ -34,6 +37,7 @@ export const costsProjection: Projection<CostsState> = {
       [`agent:${e.agentId}`, "agent"],
       [`day:${e.at.slice(0, 10)}`, "day"],
       ["project", "project"],
+      [`model:${u.model}`, "model"],
       ...(e.taskId === undefined
         ? []
         : [[`task:${e.taskId}`, "task"] as [string, CostRow["kind"]]]),
