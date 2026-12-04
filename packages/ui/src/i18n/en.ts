@@ -361,6 +361,7 @@ export const en = {
   "prd.refused.kind": "{name}: only Markdown, plain text or PDF files can be sent.",
   "prd.refused.empty": "{name}: the file is empty.",
   "prd.refused.tooLarge": "{name}: too large to send (about 10 MB at most).",
+  "prd.refused.unreadable": "{name}: could not be read (moved or in use?). Choose it again.",
   "prd.send": "Send to the lead ({n})",
   "prd.sent": "Sent {n} documents to the lead.",
   "prd.tooMany": "At most {max} documents at a time: remove some, send, then add the rest.",

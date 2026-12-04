@@ -51,6 +51,22 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     }
     daemon.registry.runtime(inboxProject.id).store.appendMany(INBOX_EVENTS, { actor: "hq" });
     process.env.HQ_E2E_INBOX = inboxProject.id;
+    // A project with no input yet, for the PRD upload (so no other test depends on what it sends).
+    const docs = await h.api(daemon, "/api/projects", { body: { path: await h.repo("e2e-docs") } });
+    process.env.HQ_E2E_DOCS = ((await docs.json()) as { project: { id: string } }).project.id;
+    // And one whose spec was approved with answers (P3-06).
+    const specRes = await h.api(daemon, "/api/projects", {
+      body: { path: await h.repo("e2e-blog") },
+    });
+    const { project: blog } = (await specRes.json()) as { project: { id: string } };
+    const { SPEC_EVENTS, SPEC_FILES } = await import("./spec-seed.js");
+    for (const [path, text] of Object.entries(SPEC_FILES)) {
+      const file = join(home.projectDir(blog.id), path);
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, text);
+    }
+    daemon.registry.runtime(blog.id).store.appendMany(SPEC_EVENTS, { actor: "hq" });
+    process.env.HQ_E2E_BLOG = blog.id;
   } catch (error) {
     await h.cleanup();
     throw error;

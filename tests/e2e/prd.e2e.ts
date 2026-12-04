@@ -33,7 +33,7 @@ test("documents go to the lead: a Markdown file and pasted text, checked before 
   page,
 }) => {
   const violations = await watchCsp(page);
-  await open(page, env("HQ_E2E_PROJECT"));
+  await open(page, env("HQ_E2E_DOCS"));
   await expect(page.getByText("No documents yet")).toBeVisible();
   await page.getByLabel("Files").setInputFiles([
     { name: "PRD.md", mimeType: "text/markdown", buffer: Buffer.from("# Shop\n\nA small shop.") },
@@ -64,6 +64,14 @@ test("while a spec waits or once it is approved, uploading says why it is closed
   await expect(page.getByRole("region", { name: "The spec in full" })).toContainText(
     "A small shop",
   );
+});
+
+test("an approved spec shows the answers in full; uploading is closed", async ({ page }) => {
+  await open(page, env("HQ_E2E_BLOG"));
+  await expect(page.getByTestId("upload-closed")).toContainText("spec is approved");
+  await expect(page.getByTestId("spec")).toContainText("Approved");
+  await expect(page.getByTestId("inputs")).toContainText("01-brief.md");
+  await expect(page.getByTestId("answers")).toContainText("No comments in the first version.");
 });
 
 test("a milestone review opens in full", async ({ page }) => {

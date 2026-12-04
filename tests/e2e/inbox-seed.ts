@@ -41,6 +41,7 @@ const task = (taskId: string, title: string, role: string): HqEvent =>
   });
 
 export const INBOX_FILES: Record<string, string> = {
+  "input/01-prd.md": "# Shop\n\nBrowse products, keep a cart, pay with a test card.",
   "input/spec-1.md": [
     "# Shop — spec v1",
     "",
