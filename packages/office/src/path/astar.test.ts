@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { findPath, type Grid } from "./astar.js";
 import { createPathfinder } from "./pathfinder.js";
 import { createPathServer } from "./serve.js";
-import type { PathRequest, PathWorker } from "./protocol.js";
+import { isPathAnswer, type PathRequest, type PathWorker } from "./protocol.js";
 
 /** A* on the office grid and the pathfinder around it (§1.16). */
 
@@ -78,9 +78,13 @@ const shortest = (
 
 /** A worker that runs the real server in a microtask (or fails on demand). */
 const fakeWorker = (fail = false) => {
-  const listeners: Record<"message" | "error", ((e: { data: unknown }) => void)[]> = {
+  const listeners: Record<
+    "message" | "error" | "messageerror",
+    ((e: { data: unknown }) => void)[]
+  > = {
     message: [],
     error: [],
+    messageerror: [],
   };
   const serve = createPathServer();
   let terminated = false;
@@ -98,7 +102,10 @@ const fakeWorker = (fail = false) => {
         if (answer !== undefined) for (const l of listeners.message) l({ data: answer });
       });
     },
-    addEventListener(type: "message" | "error", listener: (e: { data: unknown }) => void) {
+    addEventListener(
+      type: "message" | "error" | "messageerror",
+      listener: (e: { data: unknown }) => void,
+    ) {
       listeners[type].push(listener);
     },
     terminate() {
@@ -135,5 +142,25 @@ describe("createPathfinder", () => {
       throw new Error("no workers here");
     });
     expect((await broken.find({ x: 0, y: 0 }, { x: 9, y: 0 }))?.length).toBe(want);
+  });
+});
+
+describe("worker messages", () => {
+  it("the server ignores a grid whose mask does not match its size", () => {
+    const serve = createPathServer();
+    serve({ type: "grid", cols: 3, rows: 3, walkable: new Uint8Array(4).fill(1) });
+    expect(serve({ type: "find", id: 1, from: { x: 0, y: 0 }, to: { x: 1, y: 0 } })).toEqual({
+      id: 1,
+      path: null,
+    });
+  });
+
+  it("only well-formed answers are taken", () => {
+    expect(isPathAnswer({ id: 1, path: null })).toBe(true);
+    expect(isPathAnswer({ id: 1, path: [{ x: 0, y: 1 }] })).toBe(true);
+    expect(isPathAnswer({ id: 1, path: [{ x: "0", y: 1 }] })).toBe(false);
+    expect(isPathAnswer({ id: "1", path: null })).toBe(false);
+    expect(isPathAnswer({ id: 1 })).toBe(false);
+    expect(isPathAnswer(null)).toBe(false);
   });
 });

@@ -5,6 +5,10 @@ import { isPathAnswer, type PathWorker } from "./protocol.js";
 export interface Pathfinder {
   /** The shortest walk, or null when there is none. */
   find(from: Point, to: Point): Promise<Point[] | null>;
+  /**
+   * Stops the worker. Questions still waiting answer null (the office is going away: nobody walks);
+   * later questions are answered on this thread.
+   */
   dispose(): void;
 }
 
@@ -39,6 +43,7 @@ export const createPathfinder = (grid: Grid, createWorker?: () => PathWorker): P
         job.resolve(event.data.path);
       });
       worker.addEventListener("error", fallBack);
+      worker.addEventListener("messageerror", fallBack);
       worker.postMessage({
         type: "grid",
         cols: grid.cols,

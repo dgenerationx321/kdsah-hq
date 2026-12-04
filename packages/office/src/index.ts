@@ -8,9 +8,27 @@ export * from "./layout/types.js";
 export { findPath, reachable, type Grid } from "./path/astar.js";
 export { createPathfinder, type Pathfinder } from "./path/pathfinder.js";
 export { createPathServer } from "./path/serve.js";
-export type { PathAnswer, PathRequest, PathWorker } from "./path/protocol.js";
-export { agentFrameName, agentImage, lookOf, ROLES, AGENT_FRAME_NAMES } from "./sprites/agents.js";
+export {
+  isPathAnswer,
+  type PathAnswer,
+  type PathRequest,
+  type PathWorker,
+} from "./path/protocol.js";
+export {
+  agentFrameName,
+  agentImage,
+  agentRows,
+  lookOf,
+  ROLES,
+  AGENT_FRAME_NAMES,
+} from "./sprites/agents.js";
 export { AGENT_FRAMES, PROP_ART, type AgentFrame } from "./sprites/art.js";
-export { buildOfficeAtlas, officeImages, packAtlas, type Atlas } from "./sprites/atlas.js";
+export {
+  buildOfficeAtlas,
+  furnitureFrame,
+  officeImages,
+  packAtlas,
+  type Atlas,
+} from "./sprites/atlas.js";
 export type { PixelImage } from "./sprites/image.js";
 export { VARIANTS } from "./sprites/palette.js";

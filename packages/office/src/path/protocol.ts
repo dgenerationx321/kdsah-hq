@@ -14,12 +14,19 @@ export interface PathAnswer {
 export interface PathWorker {
   postMessage(message: PathRequest): void;
   addEventListener(type: "message", listener: (event: { data: unknown }) => void): void;
-  addEventListener(type: "error", listener: (event: unknown) => void): void;
+  addEventListener(type: "error" | "messageerror", listener: (event: unknown) => void): void;
   terminate(): void;
 }
 
-export const isPathAnswer = (data: unknown): data is PathAnswer =>
-  typeof data === "object" &&
-  data !== null &&
-  typeof (data as { id?: unknown }).id === "number" &&
-  "path" in data;
+const isPoint = (p: unknown): boolean =>
+  typeof p === "object" &&
+  p !== null &&
+  Number.isInteger((p as { x?: unknown }).x) &&
+  Number.isInteger((p as { y?: unknown }).y);
+
+/** An answer from the worker: an id and a path of whole-number points, or null. */
+export const isPathAnswer = (data: unknown): data is PathAnswer => {
+  if (typeof data !== "object" || data === null) return false;
+  const { id, path } = data as { id?: unknown; path?: unknown };
+  return typeof id === "number" && (path === null || (Array.isArray(path) && path.every(isPoint)));
+};

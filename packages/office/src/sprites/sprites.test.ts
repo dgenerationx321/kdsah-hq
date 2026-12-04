@@ -1,8 +1,16 @@
 import { describe, expect, it } from "vitest";
 import type { Rect } from "../layout/types.js";
-import { AGENT_FRAME_NAMES, agentFrameName, agentImage, lookOf, ROLES } from "./agents.js";
+import { generateLayout } from "../layout/generate.js";
+import {
+  AGENT_FRAME_NAMES,
+  agentFrameName,
+  agentImage,
+  agentRows,
+  lookOf,
+  ROLES,
+} from "./agents.js";
 import { AGENT_FRAMES, PROP_ART } from "./art.js";
-import { buildOfficeAtlas, officeImages, packAtlas } from "./atlas.js";
+import { buildOfficeAtlas, furnitureFrame, officeImages, packAtlas } from "./atlas.js";
 import { blank, paint } from "./image.js";
 import { VARIANTS } from "./palette.js";
 
@@ -37,6 +45,30 @@ describe("pixel art", () => {
   });
 });
 
+/**
+ * A frame's shape with colour taken away: each letter becomes the order it first appears in. Two roles
+ * with the same pattern differ only by colour (§1.15: never by colour alone).
+ */
+const shape = (rows: readonly string[]): string => {
+  const seen = new Map<string, string>();
+  return rows
+    .join("|")
+    .split("")
+    .map((c) => {
+      if (c === "." || c === "|") return c;
+      if (!seen.has(c)) seen.set(c, String.fromCharCode(65 + seen.size));
+      return seen.get(c) ?? c;
+    })
+    .join("");
+};
+
+describe("roles by shape", () => {
+  it.each(AGENT_FRAME_NAMES)("every role has its own shape in frame %s, colours aside", (frame) => {
+    const shapes = new Set(ROLES.map((role) => shape(agentRows(role, frame))));
+    expect(shapes.size).toBe(ROLES.length);
+  });
+});
+
 const overlaps = (a: Rect, b: Rect): boolean =>
   a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
@@ -57,6 +89,17 @@ describe("atlas", () => {
       for (let j = i + 1; j < rects.length; j += 1) {
         const b = rects[j];
         if (b !== undefined) expect(overlaps(a, b)).toBe(false);
+      }
+    }
+  });
+
+  it("has a frame for every piece of furniture any office uses", () => {
+    const frames = buildOfficeAtlas().frames;
+    for (const n of [1, 9, 21]) {
+      for (const seed of ["a", "proj_x", "proj_y", "proj_z"]) {
+        for (const f of generateLayout({ seed, desks: n }).furniture) {
+          expect(frames[furnitureFrame(f)], `${f.kind} ${String(f.variant)}`).toBeDefined();
+        }
       }
     }
   });

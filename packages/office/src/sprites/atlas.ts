@@ -1,4 +1,4 @@
-import type { Rect } from "../layout/types.js";
+import type { Furniture, Rect } from "../layout/types.js";
 import { AGENT_FRAME_NAMES, agentFrameName, agentImage, ROLES } from "./agents.js";
 import { PROP_ART } from "./art.js";
 import {
@@ -17,7 +17,7 @@ import {
   woodTile,
   type PixelImage,
 } from "./image.js";
-import { SURFACES, VARIANTS } from "./palette.js";
+import { COLORS, PROP_VARIANTS, SURFACES, VARIANTS } from "./palette.js";
 
 /** Every frame packed into one RGBA image (§1.16: one texture atlas), with each frame's rectangle. */
 export interface Atlas {
@@ -29,6 +29,7 @@ export interface Atlas {
 
 const GUTTER = 1;
 const WIDTH = 512;
+const MAX_HEIGHT = 4096;
 
 const nextPow2 = (n: number): number => 2 ** Math.ceil(Math.log2(Math.max(1, n)));
 
@@ -38,10 +39,13 @@ const nextPow2 = (n: number): number => 2 ** Math.ceil(Math.log2(Math.max(1, n))
  * bleeding into each other when scaled.
  */
 export const packAtlas = (images: Readonly<Record<string, PixelImage>>): Atlas => {
+  // Code-point order for ties, never the runtime's locale: the same atlas on every machine.
   const names = Object.keys(images).sort((a, b) => {
     const ia = images[a];
     const ib = images[b];
-    return (ib?.h ?? 0) - (ia?.h ?? 0) || (ib?.w ?? 0) - (ia?.w ?? 0) || a.localeCompare(b);
+    return (
+      (ib?.h ?? 0) - (ia?.h ?? 0) || (ib?.w ?? 0) - (ia?.w ?? 0) || (a < b ? -1 : a > b ? 1 : 0)
+    );
   });
   const frames: Record<string, Rect> = {};
   let x = GUTTER;
@@ -61,6 +65,9 @@ export const packAtlas = (images: Readonly<Record<string, PixelImage>>): Atlas =
     shelf = Math.max(shelf, img.h);
   }
   const h = nextPow2(y + shelf + GUTTER);
+  // WebGL guarantees at least 4096 px textures on every GPU HQ supports; stay under it.
+  if (h > MAX_HEIGHT)
+    throw new Error(`The atlas is ${String(h)} px tall, over ${String(MAX_HEIGHT)}`);
   const atlas = blank(WIDTH, h);
   for (const [name, r] of Object.entries(frames)) {
     const img = images[name];
@@ -83,7 +90,16 @@ export const officeImages = (): Record<string, PixelImage> => {
       }
     }
   }
-  for (const [name, rows] of Object.entries(PROP_ART)) images[`prop:${name}`] = paint(rows);
+  for (const [name, rows] of Object.entries(PROP_ART)) {
+    const variants = PROP_VARIANTS[name];
+    if (variants === undefined) {
+      images[`prop:${name}`] = paint(rows);
+      continue;
+    }
+    variants.forEach((swap, v) => {
+      images[`prop:${name}:${String(v)}`] = paint(rows, { ...COLORS, ...swap });
+    });
+  }
   for (let v = 0; v < 2; v += 1) {
     images[`tile:floor:${String(v)}`] = floorTile(SURFACES.floor, v);
     images[`tile:carpet:${String(v)}`] = floorTile(SURFACES.carpet, v);
@@ -108,6 +124,34 @@ export const officeImages = (): Record<string, PixelImage> => {
   images["prop:costMeter:ok"] = costMeter(false);
   images["prop:costMeter:hot"] = costMeter(true);
   return images;
+};
+
+/** The atlas frame a piece of furniture is drawn with (gates start with their lamp off). */
+export const furnitureFrame = (f: Furniture): string => {
+  const v = String(f.variant);
+  switch (f.kind) {
+    case "desk":
+    case "chair":
+    case "plant":
+    case "shelf":
+    case "sofa":
+    case "serverRack":
+    case "testBench":
+      return `prop:${f.kind}:${v}`;
+    case "rug":
+      return `prop:rug:${String(f.w)}x${String(f.h)}:${v}`;
+    case "gate":
+      return "prop:gate:off";
+    case "costMeter":
+      return "prop:costMeter:ok";
+    case "whiteboard":
+    case "chaiCounter":
+    case "inboxDesk":
+    case "lectern":
+    case "mainSign":
+    case "clock":
+      return `prop:${f.kind}`;
+  }
 };
 
 /** The office atlas, built once at start (pure: the renderer uploads it as one texture). */

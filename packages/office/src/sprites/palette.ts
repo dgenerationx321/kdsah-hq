@@ -62,15 +62,37 @@ export const ROLE_COLORS: Readonly<Record<RoleId, { shirt: Rgba; shade: Rgba; ac
     "frontend-dev": { shirt: hex("#5b8def"), shade: hex("#3d68c0"), accessory: hex("#f2a53a") },
     "backend-dev": { shirt: hex("#4a6f8a"), shade: hex("#334f66"), accessory: hex("#3a4060") },
     qa: { shirt: hex("#3fb8b0"), shade: hex("#2a8a84"), accessory: hex("#c0c6d8") },
+    // Not the alert coral or the lamp amber: a role is never read as a status.
     "security-engineer": {
-      shirt: hex("#e0604f"),
-      shade: hex("#b44535"),
+      shirt: hex("#6f5a8a"),
+      shade: hex("#52426a"),
       accessory: hex("#f2c070"),
     },
     reviewer: { shirt: hex("#8c7a5b"), shade: hex("#665840"), accessory: hex("#f6f0e4") },
   };
 
 export const VARIANTS = 3;
+
+/**
+ * Furniture variants are palette swaps of one drawing (decor variety, ADR 0058): each entry replaces
+ * the named letters. Index 0 is the drawing's own colours.
+ */
+export const PROP_VARIANTS: Readonly<Record<string, readonly Readonly<Record<string, Rgba>>[]>> = {
+  desk: [
+    {},
+    { W: hex("#8f6a4a"), v: hex("#b48a62"), d: hex("#5e4228") },
+    { W: hex("#c9b08a"), v: hex("#e2cfaa"), d: hex("#957a58") },
+  ],
+  chair: [{}, { R: hex("#4a78b8"), r: hex("#7aa4dc") }, { R: hex("#3f8f5a"), r: hex("#7cc48a") }],
+  plant: [
+    {},
+    { L: hex("#2f7a6a"), l: hex("#5fb8a0") },
+    { L: hex("#5a8f3f"), l: hex("#9cc46a"), T: hex("#4a78b8"), t: hex("#7aa4dc") },
+  ],
+  shelf: [{}, { B: hex("#c9573f"), b: hex("#e07a5f") }, { N: hex("#3f8f5a"), n: hex("#7cc48a") }],
+  sofa: [{}, { S: hex("#8a5a35"), s: hex("#b9824f") }],
+  serverRack: [{}, { g: hex("#f2a53a") }],
+};
 
 /** Floors, walls and fixed surfaces. */
 export const SURFACES = {

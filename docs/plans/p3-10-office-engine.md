@@ -28,7 +28,7 @@ makes the office the default view.
   (whiteboard with PRD and milestones), QA lab, Security room, Review desk along the top; the PR conveyor
   along the corridor below them, passing the QA → Security → Review gates and leaving through `main`;
   the dev floor (desk pods of four, as many as the team needs, at least two pods), the user's desk with
-  its inbox by the door, and the chai lounge.
+  its inbox (next to the dev floor), and the chai lounge.
 - Sized by team size (desks = team size rounded up to pods of four, capped at the 20-agent budget plus
   the lead); deterministic per project: a seeded PRNG (FNV-1a of the project id → mulberry32) picks
   decor (plants, rugs, shelf variants, which desks get a plant); the same seed and size give the same
@@ -59,16 +59,29 @@ makes the office the default view.
   chai counter, shelf, test bench, server rack, review lectern, belt segment, gate arch (amber / green /
   red lamp), parcel, inbox tray, door, `main` sign, wall cost meter, "!" bubble.
 - `buildAtlas()` packs every frame into one RGBA buffer (shelf packing, power-of-two width, 1 px gutter)
-  and returns frame rectangles by name. Pure: tested for no overlaps, every frame present and every
-  pixel either transparent or a palette colour.
+  and returns frame rectangles by name. Pure: tested for no overlaps, every frame present, every art
+  letter a known colour, and a frame for every piece of furniture any office uses.
 
 ## Design (B)
 
-Added when part A merges.
+Added when part A merges. Notes from the part A review: textures use nearest-neighbour sampling, no
+mipmaps and whole-pixel positions (the atlas gutter is 1 px); the grid sent to the worker is fixed per
+layout (a new layout makes a new pathfinder).
+
+## Art P3-11 still needs
+
+A key icon for `signing_in`, a turned chair for `offline`, the lounge clock's reset face, the
+whiteboard's milestone ticks, the inbox desk's red dot, and a step for pacing (`stuck`).
 
 ## Tests (A)
 
-- `layout.test.ts`, `astar.test.ts`, `pathfinder.test.ts`, `sprites.test.ts`, `atlas.test.ts` (Node).
+- `layout/layout.test.ts`: rooms for 0-40 agents; reachability of every seat and spot for 40 seeds and
+  four sizes; no plant on or beside a door, seat or spot; desks never move as the team grows; room in
+  the lounge for the whole team; determinism; the belt (unwalkable, through the gates).
+- `path/astar.test.ts`: A* against breadth-first lengths, determinism, nulls; the pathfinder with a fake
+  worker, a failing worker and none; malformed grids and answers.
+- `sprites/sprites.test.ts`: frame sizes and colours; every role has its own shape in every frame with
+  colour taken away (§1.15); atlas packing; a frame for every furniture item.
 
 ## Decisions
 

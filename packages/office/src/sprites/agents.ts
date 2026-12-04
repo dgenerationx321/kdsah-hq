@@ -45,15 +45,17 @@ export const agentImage = (role: RoleId, variant: number, frame: AgentFrame): Pi
     p: PANTS,
     f: SHOES,
   };
+  return paint(agentRows(role, frame), colors);
+};
+
+/** A frame's letter rows with the role's marks drawn in (before colours: its shape). */
+export const agentRows = (role: RoleId, frame: AgentFrame): string[] => {
   const rows = AGENT_FRAMES[frame].map((r) => r.split(""));
   for (const [x, y, letter] of ROLE_MARKS[role][facingOf(frame)]) {
     const row = rows[y];
     if (row !== undefined) row[x] = letter;
   }
-  return paint(
-    rows.map((r) => r.join("")),
-    colors,
-  );
+  return rows.map((r) => r.join(""));
 };
 
 /** An agent's atlas frame name. */

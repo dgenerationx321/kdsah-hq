@@ -84,11 +84,15 @@ export interface Desk {
 export interface Spots {
   /** Just inside the front door: agents walk in and leave here. */
   door: Point;
-  /** In front of the war-room whiteboard (PRD ingested: the lead and PM meet here). */
-  whiteboard: Point;
+  /** The front door tile itself (agents appear and leave through it). */
+  frontDoor: Point;
+  /** In front of the war-room whiteboard, two places (PRD ingested: the lead and PM meet here). */
+  whiteboard: Point[];
   /** At the user's desk, by the inbox. */
   inbox: Point;
-  /** Seats in the chai lounge (rate-limit pauses). */
+  /** The inbox desk tile (its red dot when something needs the user). */
+  inboxDesk: Point;
+  /** Places in the chai lounge for paused agents: sofa seats first, room for the whole team. */
   lounge: Point[];
   /** Beside each gate on the belt. */
   qaGate: Point;

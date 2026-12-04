@@ -6,7 +6,14 @@ export const createPathServer = (): ((request: PathRequest) => PathAnswer | unde
   let grid: Grid | undefined;
   return (request) => {
     if (request.type === "grid") {
-      grid = { cols: request.cols, rows: request.rows, walkable: request.walkable };
+      // A grid whose mask does not match its size is not used: every find then answers null.
+      const ok =
+        Number.isInteger(request.cols) &&
+        Number.isInteger(request.rows) &&
+        request.walkable.length === request.cols * request.rows;
+      grid = ok
+        ? { cols: request.cols, rows: request.rows, walkable: request.walkable }
+        : undefined;
       return undefined;
     }
     return {
