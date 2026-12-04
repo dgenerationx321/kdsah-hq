@@ -657,7 +657,7 @@ export const createAgentSupervisor = (deps: {
         body:
           step.settingsError === undefined
             ? SANDBOX_NEEDED
-            : `HQ cannot hire the approved team: ~/.kdsah-hq/settings.json is not valid (${step.settingsError.slice(0, 300)}). Run \`kdsah-hq sandbox sbx\` or \`kdsah-hq sandbox lite\` to write it again.`,
+            : `HQ cannot hire the approved team: ~/.kdsah-hq/settings.json is not valid (${step.settingsError.slice(0, 300)}). Fix or delete that file, then choose where agents run in Settings (or with \`kdsah-hq sandbox sbx|lite\`).`,
       });
     }
     // Team agents whose start failed are started again, with back-off (1, 2, 4 … 30 minutes).

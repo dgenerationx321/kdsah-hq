@@ -4,13 +4,52 @@ import { parseConfig } from "./parse.js";
 
 export const SETTINGS_JSON_VERSION = 1;
 
+/** What Telegram may notify (§1.18 "Sent"), each one a toggle in Settings. */
+export const NOTIFY_EVENTS = [
+  "needsYou",
+  "milestoneDone",
+  "gateFailed",
+  "budget",
+  "rateLimit",
+  "watchdog",
+] as const;
+export type NotifyEvent = (typeof NOTIFY_EVENTS)[number];
+
+const ClockSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/u, { error: "must be HH:MM" });
+
+/**
+ * Notification choices (§1.18 "Per-event toggles and quiet hours in Settings", ADR 0056): which events
+ * are sent, and a daily window in this machine's local time when nothing is sent (it may cross
+ * midnight). Telegram pairing (P3-12) reads them.
+ */
+export const NotificationSettingsSchema = z.strictObject({
+  events: z.strictObject(
+    Object.fromEntries(NOTIFY_EVENTS.map((e) => [e, z.boolean()])) as Record<
+      NotifyEvent,
+      z.ZodBoolean
+    >,
+  ),
+  quietHours: z
+    .strictObject({ from: ClockSchema, to: ClockSchema })
+    .refine((q) => q.from !== q.to, { error: "quiet hours must start and end at different times" })
+    .optional(),
+});
+export type NotificationSettings = z.infer<typeof NotificationSettingsSchema>;
+
+/** Every event on, no quiet hours: what a machine that never chose has. */
+export const DEFAULT_NOTIFICATIONS: NotificationSettings = {
+  events: Object.fromEntries(NOTIFY_EVENTS.map((e) => [e, true])) as Record<NotifyEvent, boolean>,
+};
+
 /**
  * `~/.kdsah-hq/settings.json`: this machine's choices (§1.17 wizard), never committed. `sandboxMode` is
- * where hired agents run; until it is chosen HQ hires no one (ADR 0037, OQ-24).
+ * where hired agents run; until it is chosen HQ hires no one (ADR 0037, OQ-24). `notifications` are the
+ * Telegram choices (ADR 0056).
  */
 export const SettingsJsonSchema = z.strictObject({
   version: z.literal(SETTINGS_JSON_VERSION),
   sandboxMode: SandboxModeSchema.optional(),
+  notifications: NotificationSettingsSchema.optional(),
 });
 export type SettingsJson = z.infer<typeof SettingsJsonSchema>;
 

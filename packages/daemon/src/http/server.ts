@@ -20,6 +20,7 @@ import { registerEmergencyRoutes } from "./routes/emergency.js";
 import { registerPrRoutes } from "./routes/prs.js";
 import { registerTaskRoutes } from "./routes/tasks.js";
 import { registerSettingsRoutes } from "./routes/settings.js";
+import { registerMachineSettingsRoutes } from "./routes/machine-settings.js";
 import { registerGitCredentialRoute } from "./routes/git-credential.js";
 import { registerActionRoutes } from "./routes/actions.js";
 import { registerInputRoutes } from "./routes/input.js";
@@ -141,6 +142,11 @@ export const buildServer = async (deps: ServerDeps): Promise<FastifyInstance> =>
   registerSettingsRoutes(app, {
     registry: deps.registry,
     approvals: deps.approvals,
+    supervisor: deps.supervisor,
+  });
+  registerMachineSettingsRoutes(app, {
+    home: deps.home,
+    registry: deps.registry,
     supervisor: deps.supervisor,
   });
   registerInputRoutes(app, deps.registry, deps.home, deps.supervisor);

@@ -4,7 +4,7 @@ export interface TextAreaProps extends Omit<TextareaHTMLAttributes<HTMLTextAreaE
   label: string;
   hint?: string;
   /** What went wrong and how to fix it; marks the field invalid. */
-  error?: string;
+  error?: string | undefined;
 }
 
 /** A labelled multi-line text field with an optional hint and error, wired for screen readers. */

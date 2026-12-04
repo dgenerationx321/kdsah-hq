@@ -20,6 +20,9 @@ const Prd = lazy(() => import("../screens/Prd.js").then((m) => ({ default: m.Prd
 const Plan = lazy(() => import("../screens/Plan.js").then((m) => ({ default: m.Plan })));
 const Team = lazy(() => import("../screens/Team.js").then((m) => ({ default: m.Team })));
 const Cost = lazy(() => import("../screens/Cost.js").then((m) => ({ default: m.Cost })));
+const Settings = lazy(() =>
+  import("../screens/Settings.js").then((m) => ({ default: m.Settings })),
+);
 const Timeline = lazy(() =>
   import("../screens/Timeline.js").then((m) => ({ default: m.Timeline })),
 );
@@ -54,6 +57,8 @@ const ScreenBody = ({ projectId, screen }: { projectId: string; screen: Screen }
     <Team projectId={projectId} />
   ) : screen === "cost" ? (
     <Cost projectId={projectId} />
+  ) : screen === "settings" ? (
+    <Settings projectId={projectId} />
   ) : screen === "timeline" ? (
     <Timeline key={projectId} projectId={projectId} />
   ) : screen === "prs" ? (
@@ -108,7 +113,8 @@ export const ProjectShell = ({ projectId, screen }: { projectId: string; screen:
           </ChunkBoundary>
         </main>
       </div>
-      <PrefsBar />
+      {/* Settings shows these in its own "This browser" section. */}
+      {screen === "settings" ? null : <PrefsBar />}
       <Drawer projectId={projectId} />
     </div>
   );

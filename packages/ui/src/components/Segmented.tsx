@@ -2,7 +2,8 @@ import { useId } from "react";
 
 export interface SegmentedProps<T extends string> {
   label: string;
-  value: T;
+  /** null: none chosen yet (no option is checked). */
+  value: T | null;
   /** `lang`: the label's own language (a language named in its own script). */
   options: readonly { value: T; label: string; lang?: string }[];
   onChange: (value: T) => void;
