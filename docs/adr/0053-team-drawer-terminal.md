@@ -22,11 +22,28 @@ Date: 2026-12-04 · Status: Accepted · Phase plan: docs/plans/phase-3.md P3-07 
    palette select the agent and open its drawer where the user is. Leaving the page closes it. The keys'
    WCAG rules are unchanged (no key fires in a dialog). The drawer is its own lazy chunk, loaded when it
    first opens.
-3. **The terminal under the CSP** (part B). Each `<style>` element created while xterm.js runs gets the
-   page's CSP nonce, the same nonce Radix's scroll lock receives. The CSP keeps `style-src 'self'
-'nonce-…'`, with no `unsafe-inline`. Parsed HTML still cannot carry inline styles. Only script that
-   already runs in the page can create a nonced element, and such script could do worse anyway. The
-   terminal is read-only: no input reaches the session (§1.6, ADR 0012).
+3. **The terminal under the CSP** (part B).
+   - **Style elements:** xterm.js adds `<style>` elements, lazily as it renders, and has no nonce option.
+     Once the terminal chunk has loaded, every `<style>` element that script creates for the rest of the
+     page's life gets the page's CSP nonce (the one Radix's scroll lock receives).
+     - The CSP keeps `style-src 'self' 'nonce-…'`, with no `unsafe-inline`.
+     - Parsed HTML and `innerHTML` still cannot add a style element.
+     - The consequence: a JSX `<style>` or a library injecting CSS would also pass from then on. The UI
+       has none, and terminal output cannot reach CSS text (xterm.js parses colours to `#rrggbb`).
+   - **Truecolour:** a nonce never covers style _attributes_, and xterm.js's DOM renderer draws 24-bit
+     colours with them. The terminal therefore draws with `@xterm/addon-webgl` 0.19.0 (MIT, pinned), on
+     a canvas. Without WebGL, the DOM renderer draws instead, and truecolour SGR is first rewritten to the
+     nearest 256-palette colour (drawn with classes). A sequence split between chunks is held until it
+     completes.
+   - **Size:** the view is the session's size, 200×50 (`TERMINAL_SIZE` in shared, used by tmux,
+     node-pty, the daemon's mirror and the browser). A TUI's cursor moves therefore land where they were
+     meant, and the box scrolls instead of reflowing.
+   - **History frames:** the hub marks a `term` message `history: true`, and the client clears before
+     it. A reconnect, a resync, a second view of the same agent (it follows again) or a stale chunk from
+     an earlier subscription therefore never doubles the output.
+   - **Read-only:** stdin is disabled. Every key goes on to the page (Tab moves focus, Escape closes the
+     drawer). The input textarea is hidden from tabbing and from screen readers, which read the last
+     lines as plain text instead.
 4. **Secrets in the connect form.** The secret lives only in an uncontrolled password field. It is never
    in React state, a store or storage, and the field is emptied the moment the request leaves.
 

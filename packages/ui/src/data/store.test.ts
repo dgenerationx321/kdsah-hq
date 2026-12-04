@@ -48,7 +48,7 @@ const event = (id: number) => ({
 });
 
 const world = () => {
-  const sockets: { input: SocketInput; closed: boolean }[] = [];
+  const sockets: { input: SocketInput; closed: boolean; terms: string[] }[] = [];
   let snapshotCalls = 0;
   let nextSnapshot = 5;
   let release: (() => void) | undefined;
@@ -77,12 +77,16 @@ const world = () => {
     },
     api: () => api,
     openSocket: (input) => {
-      const entry = { input, closed: false };
+      const entry = { input, closed: false, terms: [] as string[] };
       sockets.push(entry);
       return {
         resumeFrom: () => undefined,
-        subscribeTerminal: () => undefined,
-        unsubscribeTerminal: () => undefined,
+        subscribeTerminal: (agentId: string) => {
+          entry.terms.push(`sub:${agentId}`);
+        },
+        unsubscribeTerminal: (agentId: string) => {
+          entry.terms.push(`unsub:${agentId}`);
+        },
         close: () => {
           entry.closed = true;
         },
@@ -217,5 +221,41 @@ describe("store", () => {
     expect(connection?.error).toBeUndefined();
     expect(connection?.lastEventId).toBe(5);
     expect(w.sockets).toHaveLength(1);
+  });
+
+  it("follows a terminal, clears on each history, re-follows for a late listener and after a resync", async () => {
+    const w = world();
+    await w.hq.boot();
+    await w.hq.openProject("shop-7f3a2c");
+    const seen: string[] = [];
+    const listen = (tag: string) =>
+      w.hq.terminal("shop-7f3a2c", "meera", (chunk) => {
+        seen.push("reset" in chunk ? `${tag}:reset` : `${tag}:${chunk.data}`);
+      });
+    const stopA = listen("a");
+    expect(w.sockets[0]?.terms).toEqual(["sub:meera"]);
+    w.handlers(0).onTerminal("meera", "history", true);
+    w.handlers(0).onTerminal("meera", "chunk", false);
+    w.handlers(0).onTerminal("ravi", "not followed", false);
+    expect(seen).toEqual(["a:reset", "a:history", "a:chunk"]);
+    // A second view follows again, so both get a fresh history.
+    seen.length = 0;
+    const stopB = listen("b");
+    expect(w.sockets[0]?.terms).toEqual(["sub:meera", "unsub:meera", "sub:meera"]);
+    w.handlers(0).onTerminal("meera", "history 2", true);
+    expect(seen).toEqual(["a:reset", "a:history 2", "b:reset", "b:history 2"]);
+    // A resync opens a fresh socket, which follows the terminal again.
+    w.handlers(0).onEvents(5, [event(6)] as never);
+    w.setSnapshot(9);
+    w.handlers(0).onEvents(8, [event(9)] as never);
+    await tick();
+    await tick();
+    expect(w.sockets).toHaveLength(2);
+    expect(w.sockets[1]?.terms).toEqual(["sub:meera"]);
+    stopA();
+    stopA();
+    expect(w.sockets[1]?.terms).toEqual(["sub:meera"]);
+    stopB();
+    expect(w.sockets[1]?.terms).toEqual(["sub:meera", "unsub:meera"]);
   });
 });

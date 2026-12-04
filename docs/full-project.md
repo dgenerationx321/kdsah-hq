@@ -1138,7 +1138,7 @@ The daemon binds to 127.0.0.1 only; browser calls carry the per-start browser to
 ```ts
 // server → client
 { t: 'events', from: number, events: StoredEvent[] }        // batched every ~50 ms
-{ t: 'term', agentId: string, data: string }                  // subscribed terminals: history first, then chunks every ~50 ms (ADR 0012)
+{ t: 'term', agentId: string, data: string, history?: true } // subscribed terminals: history first (marked), then chunks every ~50 ms (ADR 0012, 0053)
 { t: 'limits', machine: MachineUsage, accounts: AccountUsage[] }
 // client → server
 { t: 'sub-term', agentId: string } | { t: 'unsub-term', agentId: string }
