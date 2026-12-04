@@ -22,7 +22,18 @@ interface StopResult {
 const ProjectAgents = ({ projectId }: { projectId: string }) => {
   const t = useT();
   const state = useHqState((s) => s.connections[projectId]?.state);
-  const working = state === undefined ? [] : workingNow(state);
+  const listed = useHqState((s) => s.projects.find((p) => p.id === projectId)?.lobby);
+  if (state === undefined) {
+    // No live data (loading, or the stream failed): never claim nothing runs during an emergency.
+    return (
+      <p className="text-sm">
+        {listed === undefined
+          ? t("emergency.unknown")
+          : t("emergency.countOnly", { n: listed.agentsWorking })}
+      </p>
+    );
+  }
+  const working = workingNow(state);
   if (working.length === 0) {
     return <p className="text-sm">{t("emergency.none")}</p>;
   }
@@ -50,11 +61,15 @@ const AllProjects = () => {
       {projects.map((p) => {
         const state = connections[p.id]?.state;
         const running =
-          state === undefined ? (p.lobby?.agentsWorking ?? 0) : figures(state, now).agentsWorking;
+          state === undefined ? p.lobby?.agentsWorking : figures(state, now).agentsWorking;
         return (
           <li key={p.id} className="flex items-center gap-2">
-            <StatusGlyph status={running > 0 ? "working" : "waiting"} />
-            <span>{t("emergency.projectLine", { name: p.name, n: running })}</span>
+            <StatusGlyph status={running === 0 ? "waiting" : "working"} />
+            <span>
+              {running === undefined
+                ? t("emergency.projectUnknown", { name: p.name })
+                : t("emergency.projectLine", { name: p.name, n: running })}
+            </span>
           </li>
         );
       })}
@@ -88,7 +103,10 @@ export const EmergencyDialog = ({ projectId }: { projectId?: string }) => {
 
   const stop = async (): Promise<void> => {
     const api = hq.api();
-    if (api === undefined) return;
+    if (api === undefined) {
+      setError(t("app.noToken"));
+      return;
+    }
     setBusy(true);
     setError(undefined);
     try {
@@ -108,7 +126,13 @@ export const EmergencyDialog = ({ projectId }: { projectId?: string }) => {
       }
       void hq.refreshProjects();
     } catch (e) {
-      setError(e instanceof ApiError || e instanceof Error ? e.message : String(e));
+      setError(
+        e instanceof ApiError
+          ? [e.message, e.fix].filter((x) => x !== undefined).join(" ")
+          : e instanceof Error
+            ? e.message
+            : String(e),
+      );
     } finally {
       setBusy(false);
     }

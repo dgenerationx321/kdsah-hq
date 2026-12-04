@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useHq } from "../data/react.js";
 import { teamOrder } from "../data/selectors.js";
 import type { Hq } from "../data/store.js";
@@ -61,17 +61,22 @@ const act = (hq: Hq, route: Route, action: HotkeyAction): boolean => {
 export const HotkeyLayer = ({ route }: { route: Route }) => {
   const hq = useHq();
   const { shortcuts } = usePrefs();
+  // The listener reads the latest route and preference without re-subscribing on every render.
+  const latest = useRef({ route, shortcuts });
+  latest.current = { route, shortcuts };
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
-      if (event.defaultPrevented) return;
       const target = event.target instanceof Element ? event.target : null;
-      const action = decideHotkey(event, focusPlace(target), shortcuts);
-      if (action !== undefined && act(hq, route, action)) event.preventDefault();
+      const action = decideHotkey(event, focusPlace(target), latest.current.shortcuts);
+      if (action === undefined) return;
+      // A dismissable layer (a tooltip) may have taken Escape first; the emergency stop still opens.
+      if (event.defaultPrevented && action.kind !== "emergency") return;
+      if (act(hq, latest.current.route, action)) event.preventDefault();
     };
     window.addEventListener("keydown", onKey);
     return () => {
       window.removeEventListener("keydown", onKey);
     };
-  }, [hq, route, shortcuts]);
+  }, [hq]);
   return null;
 };

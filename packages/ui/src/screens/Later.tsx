@@ -18,7 +18,6 @@ export const Later = ({ projectId, screen }: { projectId: string; screen: Screen
         </p>
         <Link
           href={projectPath(projectId, "home")}
-          aria-keyshortcuts={screen === "office" && shortcuts ? "Tab" : undefined}
           className="inline-flex h-10 items-center gap-2 rounded-sm bg-accent px-4 text-sm font-medium text-on-accent shadow-[2px_2px_0_var(--shadow)]"
         >
           {t("later.toHome")}

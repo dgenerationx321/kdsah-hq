@@ -14,21 +14,26 @@ shortcuts can be turned off, remapped, or work only while their component has fo
 ## Decision
 
 1. **Where a key counts** (`decideHotkey`, unit-tested): focus is classified as the page body (nothing
-   focused, a page heading focused after a navigation, or later the office canvas), a control, an
-   editable field, or an open dialog.
-   - `Space` and `Tab` act only on the page body; on a control they keep their browser meaning.
+   focused, or later the office canvas), the page heading (focused after a navigation, ADR 0049), a
+   control, an editable field, or an open dialog.
+   - `Tab` acts only on the page body. From the heading it moves into the page, so after `Tab` switches
+     office and dashboard the next `Tab` reaches the controls: never a keyboard trap (WCAG 2.1.2).
      `Shift`+`Tab` is never taken.
-   - `1`–`9`, `N` and `/` act on the body or a control, never in an editable field.
+   - `Space` acts on the body or the heading; on a control it presses the control.
+   - `1`–`9`, `N` and `/` act anywhere but an editable field. `N` also matches its physical key on
+     layouts without a Latin N.
    - No hotkey fires inside a dialog, with Ctrl / Alt / Meta held, while text is being composed, or on
      key repeat.
-   - `Shift`+`Esc` works everywhere except inside a dialog (where Escape belongs to the dialog).
+   - `Shift`+`Esc` works everywhere except inside a dialog (where Escape belongs to the dialog), even
+     after a tooltip took Escape.
 2. **Turning them off:** a "Keyboard shortcuts" switch beside theme, language and motion (kept in this
    browser, OQ-28's browser preferences; Settings shows it in P3-09) turns off every hotkey except the
    emergency stop. A safety stop is not a character key and must stay one keypress away. Key caps
    hide while the shortcuts are off.
 3. **Every hotkey has a visible twin:** the HUD's "Pause all" (`Space`), "Commands" (`/`) and
    "Emergency stop" (`Shift`+`Esc`); the navigation's Office / Home (`Tab`) and Inbox (`N`); Home's team
-   rows (`1`–`9`). Each carries `aria-keyshortcuts` and a key cap hidden from assistive technology.
+   rows (`1`–`9`). Each carries a key cap hidden from assistive technology, and `aria-keyshortcuts`
+   where the key works with that control focused (not `Tab`, which a focused link keeps).
 4. **Meaning per page:**
    - In a project, `1`–`9` select the nth team member (hire time, then id) and show them on Home. The
      agent drawer of P3-07 opens the selected one.
@@ -43,6 +48,8 @@ shortcuts can be turned off, remapped, or work only while their component has fo
    count.
    - Cancel has the focus, so a stray Enter stops nothing. "Stop now" calls the project's or the global
      `emergency-stop` (§2.3).
+   - Without live data it never claims nothing runs: it shows the last count, or says it cannot see.
+   - A route change closes it, so it never silently changes what it would stop.
    - Projects where an agent could not be stopped are named. They stay paused.
    - The status arrives from the stream (ADR 0049) as "Stopped (emergency)".
 

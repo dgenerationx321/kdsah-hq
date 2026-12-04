@@ -1,4 +1,4 @@
-import { lazy, Suspense, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, type ReactNode } from "react";
 import { useHqState } from "../data/react.js";
 import { Lobby } from "../screens/Lobby.js";
 import { NotFound } from "../screens/NotFound.js";
@@ -8,7 +8,8 @@ import { ProjectShell } from "../shell/ProjectShell.js";
 import { HotkeyLayer } from "./HotkeyLayer.js";
 import { useT } from "./prefs.js";
 import { PrefsBar } from "./PrefsBar.js";
-import { useRoute } from "./router.js";
+import { openEmergency, openPalette } from "./controls.js";
+import { usePathname, useRoute } from "./router.js";
 
 /** The component gallery (a separate chunk: it never weighs on the first load). */
 const Gallery = lazy(() =>
@@ -41,6 +42,13 @@ const AuthGate = ({ children }: { children: ReactNode }) => {
 /** Routes (ADR 0049): the gallery, the Lobby, a project's screens. */
 export const App = () => {
   const route = useRoute();
+  const path = usePathname();
+  // A dialog belongs to the page it opened on: Back or a link closes it, so the emergency stop never
+  // silently changes what it would stop.
+  useEffect(() => {
+    openEmergency(false);
+    openPalette(false);
+  }, [path]);
   if (window.location.pathname.startsWith("/__gallery")) {
     return (
       <Suspense fallback={null}>

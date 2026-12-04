@@ -136,6 +136,11 @@ export const en = {
   "agent.stuck": "Stuck",
   "agent.offline": "Offline",
   "agent.stopped": "Stopped",
+  "emergency.unknown":
+    "HQ cannot see this project's agents right now. Stop now stops whatever runs.",
+  "emergency.countOnly": "{n} agents were running at the last count. Stop now stops whatever runs.",
+  "emergency.projectUnknown": "{name}: not known right now",
+  "palette.count": "{n} commands match",
   "prefs.theme": "Theme",
   "prefs.theme.system": "System",
   "prefs.theme.light": "Light",

@@ -59,3 +59,16 @@ describe("hotkeys", () => {
     expect(decideHotkey(key("Escape"), "body", true)).toBeUndefined();
   });
 });
+
+describe("hotkeys from a page heading (focused after a navigation)", () => {
+  it("lets Tab move into the page, so office and dashboard never bounce focus", () => {
+    expect(decideHotkey(key("Tab"), "heading", true)).toBeUndefined();
+    expect(decideHotkey(key(" "), "heading", true)).toEqual({ kind: "pause" });
+    expect(decideHotkey(key("2"), "heading", true)).toEqual({ kind: "agent", position: 2 });
+  });
+
+  it("finds N by its physical key on a layout without a Latin N", () => {
+    expect(decideHotkey(key("ल", { code: "KeyN" }), "body", true)).toEqual({ kind: "inbox" });
+    expect(decideHotkey(key("b", { code: "KeyN" }), "body", true)).toBeUndefined();
+  });
+});

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { useFormat, useNow } from "../app/format.js";
-import { useT } from "../app/prefs.js";
+import { usePrefs, useT } from "../app/prefs.js";
 import { Link, projectPath } from "../app/router.js";
 import { RunBadge, RunToggle } from "../app/run.js";
 import { Meter } from "../components/Meter.js";
@@ -38,7 +38,7 @@ const Stat = ({
 );
 
 const Figures = ({ projectId, state }: { projectId: string; state: ProjectState }) => {
-  const t = useT();
+  const { t, shortcuts } = usePrefs();
   const f = useFormat();
   const now = useNow();
   const line = figures(state, now);
@@ -87,7 +87,7 @@ const Figures = ({ projectId, state }: { projectId: string; state: ProjectState 
       <Link
         href={projectPath(projectId, "inbox")}
         data-testid="hud-needs-you"
-        aria-keyshortcuts="N"
+        aria-keyshortcuts={shortcuts ? "N" : undefined}
         className={[
           "inline-flex items-center gap-2 rounded-sm px-3 py-1.5 text-sm font-medium",
           line.needsYou > 0

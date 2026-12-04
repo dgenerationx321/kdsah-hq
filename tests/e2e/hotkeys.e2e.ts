@@ -40,11 +40,18 @@ test("number keys select an agent, Tab switches office and dashboard, N opens th
   // Team order: hire time, then id — asha, kabir, meera, ravi.
   await page.keyboard.press("2");
   await expect(team.getByRole("button", { name: /Kabir/u })).toHaveAttribute(
-    "aria-pressed",
+    "aria-current",
     "true",
   );
   await page.keyboard.press("Tab");
   await expect(page).toHaveURL(url(`/p/${demo}`));
+  // Focus is now on the office's heading: the next Tab moves into the page, never back (no trap).
+  await expect(page.getByRole("heading", { name: "Office", level: 2 })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page).toHaveURL(url(`/p/${demo}`));
+  expect(await page.evaluate(() => document.activeElement?.tagName)).toMatch(/^(A|BUTTON)$/u);
+  // From the page body again (a click on empty space), Tab switches back.
+  await page.locator("body").click({ position: { x: 5, y: 5 } });
   await page.keyboard.press("Tab");
   await expect(page).toHaveURL(url(`/p/${demo}/home`));
   // On a control, Tab keeps its browser meaning: focus moves, the page stays.
@@ -56,7 +63,7 @@ test("number keys select an agent, Tab switches office and dashboard, N opens th
   // A number key from another screen selects the agent and shows it on Home.
   await page.keyboard.press("4");
   await expect(page).toHaveURL(url(`/p/${demo}/home`));
-  await expect(team.getByRole("button", { name: /Ravi/u })).toHaveAttribute("aria-pressed", "true");
+  await expect(team.getByRole("button", { name: /Ravi/u })).toHaveAttribute("aria-current", "true");
 });
 
 test("the palette finds a command by name; typing in it never fires a hotkey", async ({ page }) => {
@@ -69,8 +76,8 @@ test("the palette finds a command by name; typing in it never fires a hotkey", a
   const input = palette.getByRole("combobox");
   await expect(input).toBeFocused();
   await page.screenshot({ path: `${SHOTS}palette-dark-en.png` });
-  // "n" and "2" are letters of a search here, not hotkeys.
-  await input.fill("go to set");
+  // Real key presses: "n" is a letter of the search here, not the Inbox hotkey.
+  await input.pressSequentially("n set");
   await expect(page).toHaveURL(url(`/p/${demo}/home`));
   await expect(palette.getByRole("option")).toHaveCount(1);
   await page.keyboard.press("Enter");

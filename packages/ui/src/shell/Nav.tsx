@@ -44,7 +44,8 @@ export const Nav = ({ projectId, current }: { projectId: string; current: Screen
               <Link
                 href={projectPath(projectId, screen)}
                 aria-current={active ? "page" : undefined}
-                aria-keyshortcuts={keys}
+                // A focused link keeps Tab, so only N is a shortcut from here (ADR 0050).
+                aria-keyshortcuts={keys === "N" && shortcuts ? "N" : undefined}
                 className={[
                   "flex items-center justify-between gap-3 rounded-sm border-l-[3px] px-3 py-2 text-sm",
                   active

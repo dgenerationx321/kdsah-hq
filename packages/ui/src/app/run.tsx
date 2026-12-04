@@ -9,6 +9,7 @@ import {
   toggleAll,
   toggleRunning,
   useUi,
+  visibleRunError,
   type RunStatus,
 } from "./controls.js";
 import { usePrefs, useT } from "./prefs.js";
@@ -39,7 +40,9 @@ export const RunBadge = ({ projectId }: { projectId: string }) => {
 
 /** Why the last pause / resume was refused, beside its button. */
 const RunError = ({ projectId }: { projectId: string }) => {
-  const error = useUi((s) => s.run[projectId]?.error);
+  const status = useRunStatus(projectId).status;
+  // A refusal goes stale once the status changes (resumed from another tab, Telegram or the CLI).
+  const error = useUi((s) => visibleRunError(s.run[projectId], status));
   if (error === undefined) return null;
   return (
     <span role="alert" className="max-w-xs text-right text-xs text-danger">

@@ -88,7 +88,7 @@ const Now = ({ projectId, state }: { projectId: string; state: ProjectState }) =
               <li key={agent.id} className="border-b border-border last:border-b-0">
                 <button
                   type="button"
-                  aria-pressed={isSelected}
+                  aria-current={isSelected ? "true" : undefined}
                   aria-keyshortcuts={position <= 9 && shortcuts ? String(position) : undefined}
                   onClick={() => {
                     selectAgent(projectId, agent.id);

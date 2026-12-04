@@ -1,6 +1,7 @@
 import { Dialog as Radix } from "radix-ui";
 import { useId, useMemo, useState, type KeyboardEvent } from "react";
 import {
+  anyRunning,
   openEmergency,
   openPalette,
   runStatusOf,
@@ -37,7 +38,11 @@ const useCommands = (route: Route): Command[] => {
   const paused = useHqState((s) =>
     projectId === undefined ? false : runStatusOf(s, projectId).status === "paused",
   );
+  const someRunning = useHqState(anyRunning);
+  const shortcuts = prefs.shortcuts;
   return useMemo(() => {
+    /** A command's key cap, only while the shortcuts are on. */
+    const cap = (keys: string): { keys?: string } => (shortcuts ? { keys } : {});
     const list: Command[] = [];
     if (route.kind === "project") {
       const id = route.projectId;
@@ -46,7 +51,7 @@ const useCommands = (route: Route): Command[] => {
         list.push({
           id: `go:${screen}`,
           label: t("palette.go", { screen: t(screenLabel(screen)) }),
-          ...(screen === "inbox" ? { keys: "N" } : {}),
+          ...(screen === "inbox" ? cap("N") : {}),
           run: () => {
             navigate(projectPath(id, screen));
           },
@@ -55,7 +60,7 @@ const useCommands = (route: Route): Command[] => {
       list.push({
         id: "run",
         label: t(paused ? "action.resume" : "action.pause"),
-        keys: t("key.space"),
+        ...cap(t("key.space")),
         run: () => void toggleRunning(hq, id),
       });
       if (state !== undefined) {
@@ -63,7 +68,7 @@ const useCommands = (route: Route): Command[] => {
           list.push({
             id: `agent:${agent.id}`,
             label: t("palette.select", { name: agent.name, role: agent.role }),
-            ...(i < 9 ? { keys: String(i + 1) } : {}),
+            ...(i < 9 ? cap(String(i + 1)) : {}),
             run: () => {
               selectAgent(id, agent.id);
               navigate(projectPath(id, "home"));
@@ -81,12 +86,8 @@ const useCommands = (route: Route): Command[] => {
     } else {
       list.push({
         id: "run-all",
-        label: t(
-          projects.some((p) => runStatusOf(hq.store.getState(), p.id).status === "active")
-            ? "palette.pauseAll"
-            : "palette.resumeAll",
-        ),
-        keys: t("key.space"),
+        label: t(someRunning ? "palette.pauseAll" : "palette.resumeAll"),
+        ...cap(t("key.space")),
         run: () => void toggleAll(hq),
       });
     }
@@ -103,6 +104,7 @@ const useCommands = (route: Route): Command[] => {
     list.push({
       id: "emergency",
       label: t("action.emergencyStop"),
+      // The emergency stop keeps its key with the shortcuts off.
       keys: t("key.shiftEsc"),
       run: () => {
         openEmergency();
@@ -141,7 +143,7 @@ const useCommands = (route: Route): Command[] => {
       },
     );
     return list;
-  }, [route, projects, projectId, state, paused, hq, prefs, t]);
+  }, [route, projects, projectId, state, paused, someRunning, shortcuts, hq, prefs, t]);
 };
 
 /** Commands whose label holds every word typed, in any order (case-insensitive). */
@@ -184,7 +186,7 @@ const PaletteBody = ({ route }: { route: Route }) => {
       event.preventDefault();
       setActive(next);
       document.getElementById(`${listId}-${String(next)}`)?.scrollIntoView({ block: "nearest" });
-    } else if (event.key === "Enter") {
+    } else if (event.key === "Enter" && !event.nativeEvent.isComposing) {
       event.preventDefault();
       run(shown[current]);
     }
@@ -208,10 +210,15 @@ const PaletteBody = ({ route }: { route: Route }) => {
         onKeyDown={onKeyDown}
         className="h-10 w-full rounded-sm border-2 border-border-input bg-surface px-3 text-sm text-text placeholder:text-text-muted"
       />
-      {shown.length === 0 ? (
-        <p className="px-1 py-2 text-sm text-text-muted">{t("palette.empty")}</p>
-      ) : null}
+      {/* The match count is announced as it changes; the list is left out when nothing matches. */}
+      <p
+        role="status"
+        className={shown.length === 0 ? "px-1 py-2 text-sm text-text-muted" : "sr-only"}
+      >
+        {shown.length === 0 ? t("palette.empty") : t("palette.count", { n: shown.length })}
+      </p>
       <ul
+        hidden={shown.length === 0}
         id={listId}
         role="listbox"
         aria-label={t("palette.results")}
