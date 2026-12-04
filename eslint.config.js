@@ -28,6 +28,67 @@ const bannedNodeModules = [
   "process",
 ];
 
+/**
+ * The office (§2.2, ADR 0058) imports only `shared` and pure `core`; its engine (layout, paths, sprites)
+ * touches no I/O and no DOM, so it runs in Node, in a worker and in the page alike.
+ */
+const officeImports = {
+  files: ["packages/office/src/**/*.ts"],
+  rules: {
+    "no-restricted-imports": [
+      "error",
+      {
+        patterns: [
+          {
+            group: [
+              "@kdsah-hq/daemon",
+              "@kdsah-hq/daemon/*",
+              "@kdsah-hq/adapters-*",
+              "@kdsah-hq/ui",
+              "@kdsah-hq/cli",
+            ],
+            message: "The office imports only @kdsah-hq/shared and pure @kdsah-hq/core (§2.2).",
+          },
+        ],
+      },
+    ],
+  },
+};
+const officeEnginePurity = {
+  files: ["packages/office/src/{layout,path,sprites}/**/*.ts"],
+  ignores: ["**/*.test.ts"],
+  rules: {
+    "no-restricted-imports": [
+      "error",
+      {
+        paths: bannedNodeModules.flatMap((name) => [
+          { name, message: "The office engine is pure: no I/O." },
+          { name: `node:${name}`, message: "The office engine is pure: no I/O." },
+        ]),
+        patterns: [
+          {
+            group: [
+              "@kdsah-hq/daemon",
+              "@kdsah-hq/daemon/*",
+              "@kdsah-hq/adapters-*",
+              "@kdsah-hq/ui",
+              "@kdsah-hq/cli",
+            ],
+            message: "The office imports only @kdsah-hq/shared and pure @kdsah-hq/core (§2.2).",
+          },
+        ],
+      },
+    ],
+    "no-restricted-globals": [
+      "error",
+      ...["window", "document", "fetch", "process", "localStorage", "navigator"].map((name) => ({
+        name,
+        message: "The office engine is pure: the renderer (part B) owns the DOM.",
+      })),
+    ],
+  },
+};
+
 const corePurity = {
   files: ["packages/core/**/*.ts"],
   rules: {
@@ -147,6 +208,8 @@ export default tseslint.config(
     },
   },
   corePurity,
+  officeImports,
+  officeEnginePurity,
   uiRules,
   playwrightSetup,
   {
