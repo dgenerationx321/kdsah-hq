@@ -6,8 +6,8 @@ states), §2.3 (prd, spec and review routes); ADR 0023 (locks), ADR 0025 (draft 
 (priorities), ADR 0036 (plan changes held), ADR 0039 (input and spec, OQ-25), ADR 0040 (milestone
 reviews), ADR 0042 (revert hold); docs/plans/phase-3.md P3-06.
 Branch: `feat/p3-prd-plan` (part A), `feat/p3-plan` (part B)
-Status: In progress
-Stopped at / next step: part A merged (PR #73); part B in review (PR open).
+Status: Done
+Stopped at / next step: merged (part A PR #73, part B PR #74).
 
 Two PRs:
 

@@ -1,10 +1,11 @@
 import { useFormat, useNow } from "../app/format.js";
-import { selectAgent, useUi } from "../app/controls.js";
+import { openAgent, useUi } from "../app/controls.js";
 import { usePrefs, useT } from "../app/prefs.js";
 import { Link, projectPath } from "../app/router.js";
 import { Kbd } from "../components/Kbd.js";
 import { DataPanel } from "../components/Panel.js";
-import { StatusGlyph, type Status } from "../components/StatusGlyph.js";
+import { StatusGlyph } from "../components/StatusGlyph.js";
+import { AGENT_STATUS, STATUS_LABEL } from "../shell/agent-status.js";
 import { useHqState } from "../data/react.js";
 import {
   idleReason,
@@ -15,18 +16,6 @@ import {
   type ProjectState,
 } from "../data/selectors.js";
 import type { MessageKey } from "../i18n/en.js";
-import type { AgentStatus } from "@kdsah-hq/shared";
-
-const AGENT_STATUS: Partial<Record<AgentStatus, Status>> = {
-  working: "working",
-  needs_input: "needsYou",
-  stuck: "failed",
-  provisioning: "waiting",
-  signing_in: "waiting",
-  idle: "waiting",
-  paused: "paused",
-  offline: "stopped",
-};
 
 const IDLE: Record<IdleReason["kind"] | `paused.${"user" | "emergency" | "budget"}`, MessageKey> = {
   paused: "home.idle.paused.user",
@@ -36,18 +25,6 @@ const IDLE: Record<IdleReason["kind"] | `paused.${"user" | "emergency" | "budget
   rateLimit: "home.idle.rateLimitSoon",
   noTeam: "home.idle.noTeam",
   idle: "home.idle.idle",
-};
-
-const STATUS_LABEL: Record<AgentStatus, MessageKey> = {
-  provisioning: "agent.provisioning",
-  signing_in: "agent.signing_in",
-  idle: "agent.idle",
-  working: "agent.working",
-  needs_input: "agent.needs_input",
-  paused: "agent.paused",
-  stuck: "agent.stuck",
-  offline: "agent.offline",
-  stopped: "agent.stopped",
 };
 
 /** Why nobody works, when nobody does. */
@@ -91,7 +68,7 @@ const Now = ({ projectId, state }: { projectId: string; state: ProjectState }) =
                   aria-current={isSelected ? "true" : undefined}
                   aria-keyshortcuts={position <= 9 && shortcuts ? String(position) : undefined}
                   onClick={() => {
-                    selectAgent(projectId, agent.id);
+                    openAgent(projectId, agent.id);
                   }}
                   className={[
                     "flex w-full items-start gap-3 border-l-[3px] py-2.5 pr-2 pl-2 text-left",

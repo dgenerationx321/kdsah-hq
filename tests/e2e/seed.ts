@@ -88,6 +88,26 @@ export const DEMO_EVENTS: HqEvent[] = [
   { type: "milestone.completed", milestoneId: "M1", actionId: "act_mile01" } as unknown as HqEvent,
   ...working("M2-T01", "meera", "product-grid"),
   ...working("M2-T02", "kabir", "cart-api"),
+  // For the agent drawer (P3-07): Meera's last handoff and a message to her.
+  {
+    type: "handoff.written",
+    taskId: "M2-T01",
+    agentId: "meera",
+    summary: "The grid renders products with price and stock; filters are next.",
+    howToTest: ["pnpm dev, open /products", "Toggle the in-stock filter"],
+    risky: ["The stock badge reads a field the API may rename"],
+    leftOut: ["Sorting"],
+    files: ["src/products/grid.tsx"],
+  } as unknown as HqEvent,
+  {
+    type: "message.sent",
+    messageId: "msg_demo01",
+    threadId: "thr_demo01",
+    fromId: "lead",
+    toId: "meera",
+    kind: "info",
+    body: "Keep the filter state in the URL so a shared link shows the same products.",
+  } as unknown as HqEvent,
   {
     type: "action.created",
     actionId: "act_q00001",

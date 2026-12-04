@@ -10,7 +10,7 @@ import { ProjectShell } from "../shell/ProjectShell.js";
 import { HotkeyLayer } from "./HotkeyLayer.js";
 import { useT } from "./prefs.js";
 import { PrefsBar } from "./PrefsBar.js";
-import { openEmergency, openPalette } from "./controls.js";
+import { closeAgent, openEmergency, openPalette } from "./controls.js";
 import { usePathname, useRoute } from "./router.js";
 
 /** The passkeys screen (its own chunk, like the screens past Home). */
@@ -55,6 +55,7 @@ export const App = () => {
   useEffect(() => {
     openEmergency(false);
     openPalette(false);
+    closeAgent();
   }, [path]);
   if (window.location.pathname.startsWith("/__gallery")) {
     return (

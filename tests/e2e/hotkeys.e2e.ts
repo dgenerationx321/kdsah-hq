@@ -39,10 +39,15 @@ test("number keys select an agent, Tab switches office and dashboard, N opens th
   await expect(team.getByRole("button")).toHaveCount(4);
   // Team order: hire time, then id — asha, kabir, meera, ravi.
   await page.keyboard.press("2");
+  // The key selects the agent and opens its drawer where the user is (ADR 0053).
+  await expect(page.getByRole("dialog", { name: "Kabir" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toBeHidden();
   await expect(team.getByRole("button", { name: /Kabir/u })).toHaveAttribute(
     "aria-current",
     "true",
   );
+  await page.locator("body").click({ position: { x: 5, y: 5 } });
   await page.keyboard.press("Tab");
   await expect(page).toHaveURL(url(`/p/${demo}`));
   // Focus is now on the office's heading: the next Tab moves into the page, never back (no trap).
@@ -60,10 +65,10 @@ test("number keys select an agent, Tab switches office and dashboard, N opens th
   await expect(page).toHaveURL(url(`/p/${demo}/home`));
   await page.keyboard.press("n");
   await expect(page).toHaveURL(url(`/p/${demo}/inbox`));
-  // A number key from another screen selects the agent and shows it on Home.
+  // A number key on another screen opens that agent's drawer there.
   await page.keyboard.press("4");
-  await expect(page).toHaveURL(url(`/p/${demo}/home`));
-  await expect(team.getByRole("button", { name: /Ravi/u })).toHaveAttribute("aria-current", "true");
+  await expect(page.getByRole("dialog", { name: "Ravi" })).toBeVisible();
+  await expect(page).toHaveURL(url(`/p/${demo}/inbox`));
 });
 
 test("the palette finds a command by name; typing in it never fires a hotkey", async ({ page }) => {

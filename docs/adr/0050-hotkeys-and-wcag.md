@@ -35,8 +35,8 @@ shortcuts can be turned off, remapped, or work only while their component has fo
    rows (`1`–`9`). Each carries a key cap hidden from assistive technology, and `aria-keyshortcuts`
    where the key works with that control focused (not `Tab`, which a focused link keeps).
 4. **Meaning per page:**
-   - In a project, `1`–`9` select the nth team member (hire time, then id) and show them on Home. The
-     agent drawer of P3-07 opens the selected one.
+   - In a project, `1`–`9` select the nth team member (hire time, then id) and open its drawer on the
+     current screen (ADR 0053).
    - In the Lobby, `Space` pauses every running project, or resumes every paused one when none runs;
      `N` opens the Inbox of the first project that needs the user; `Tab` keeps its browser meaning.
 5. **Command palette:** a dialog with a combobox and a listbox (ARIA 1.2), filtering commands whose

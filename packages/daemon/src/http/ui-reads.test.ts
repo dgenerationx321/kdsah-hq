@@ -301,3 +301,28 @@ describe("PR diff", () => {
     expect(await res.json()).toMatchObject({ code: "CONFLICT" });
   });
 });
+
+describe("task handoff (ADR 0053)", () => {
+  it("returns the task's latest handoff, 404 before one, 400 for a bad id", async () => {
+    const w = await createAgentWorld(h);
+    const path = `/api/projects/${w.project.id}/tasks/M1-T01/handoff`;
+    expect((await h.api(w.daemon, path)).status).toBe(404);
+    w.runtime.store.appendMany(
+      [
+        fixtureEvent("handoff.written", { summary: "First try at the greeting file" }),
+        fixtureEvent("handoff.written", { summary: "Greeting file with the README line" }),
+        fixtureEvent("handoff.written", { taskId: "M1-T02", summary: "Another task's handoff" }),
+      ],
+      { actor: "hq" },
+    );
+    const res = await h.api(w.daemon, path);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      taskId: "M1-T01",
+      summary: "Greeting file with the README line",
+    });
+    expect((await h.api(w.daemon, `/api/projects/${w.project.id}/tasks/nope/handoff`)).status).toBe(
+      400,
+    );
+  });
+});

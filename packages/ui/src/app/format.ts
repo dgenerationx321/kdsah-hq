@@ -14,6 +14,8 @@ export interface Format {
   time(iso: string): string;
   /** A day and time in the reader's zone: "4 Dec 2026, 14:30". */
   dateTime(iso: string): string;
+  /** A whole number with the reader's grouping: "120,000" / "1,20,000". */
+  count(n: number): string;
   /** A size: "820 byte", "12 kB", "1.4 MB". */
   bytes(n: number): string;
 }
@@ -29,6 +31,7 @@ export const formatFor = (lang: Lang): Format => {
   const relative = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
   const clock = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" });
   const stamp = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" });
+  const whole = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 });
   return {
     usd: (amount) => money.format(amount),
     ago: (iso, now) => {
@@ -41,6 +44,7 @@ export const formatFor = (lang: Lang): Format => {
     },
     time: (iso) => clock.format(new Date(iso)),
     dateTime: (iso) => stamp.format(new Date(iso)),
+    count: (n) => whole.format(n),
     bytes: (n) => {
       const [value, unit] =
         n < 1000

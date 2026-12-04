@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import { useHq } from "../data/react.js";
 import { teamOrder } from "../data/selectors.js";
 import type { Hq } from "../data/store.js";
-import { openEmergency, openPalette, selectAgent, toggleAll, toggleRunning } from "./controls.js";
+import { openAgent, openEmergency, openPalette, toggleAll, toggleRunning } from "./controls.js";
 import { decideHotkey, focusPlace, type HotkeyAction } from "./hotkeys.js";
 import { usePrefs } from "./prefs.js";
 import { navigate, projectPath, type Route } from "./router.js";
@@ -50,8 +50,8 @@ const act = (hq: Hq, route: Route, action: HotkeyAction): boolean => {
       const state = hq.store.getState().connections[route.projectId]?.state;
       const agent = state === undefined ? undefined : teamOrder(state)[action.position - 1];
       if (agent === undefined) return false;
-      selectAgent(route.projectId, agent.id);
-      if (route.screen !== "home") navigate(projectPath(route.projectId, "home"));
+      // The key selects the agent and opens its drawer where the user is (ADR 0053).
+      openAgent(route.projectId, agent.id);
       return true;
     }
   }

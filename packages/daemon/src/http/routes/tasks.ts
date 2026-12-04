@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { AgentIdSchema, HqError, hqErrorFromZod } from "@kdsah-hq/shared";
+import { AgentIdSchema, HqError, hqErrorFromZod, TaskIdSchema } from "@kdsah-hq/shared";
 import type { AgentSupervisor } from "../../agents/supervisor.js";
 import type { ProjectRegistry } from "../../projects/registry.js";
 
@@ -18,6 +18,48 @@ export const registerTaskRoutes = (
   registry: ProjectRegistry,
   supervisor: AgentSupervisor | undefined,
 ): void => {
+  /**
+   * `GET /api/projects/:id/tasks/:taskId/handoff` (ADR 0053): the task's latest handoff, as `get_my_task`
+   * reads it, for the agent drawer. 404 while the task has none.
+   */
+  app.get<{ Params: TaskParams }>("/api/projects/:id/tasks/:taskId/handoff", (request) => {
+    const { id } = registry.get(request.params.id);
+    const taskId = TaskIdSchema.safeParse(request.params.taskId);
+    if (!taskId.success) {
+      throw hqErrorFromZod("VALIDATION_FAILED", "The task id is not valid", taskId.error);
+    }
+    let latest:
+      | {
+          taskId: string;
+          agentId: string;
+          summary: string;
+          howToTest: string[];
+          risky: string[];
+          leftOut: string[];
+          at: string;
+        }
+      | undefined;
+    for (const event of registry
+      .runtime(id)
+      .store.since(0, { types: ["handoff.written"], taskId: taskId.data })) {
+      if (event.type === "handoff.written" && event.taskId === taskId.data) {
+        latest = {
+          taskId: event.taskId,
+          agentId: event.agentId,
+          summary: event.summary,
+          howToTest: event.howToTest,
+          risky: event.risky,
+          leftOut: event.leftOut,
+          at: event.at,
+        };
+      }
+    }
+    if (latest === undefined) {
+      throw new HqError("NOT_FOUND", `Task ${taskId.data} has no handoff yet`);
+    }
+    return latest;
+  });
+
   app.post<{ Params: TaskParams }>("/api/projects/:id/tasks/:taskId/revert", async (request) => {
     const { id } = registry.get(request.params.id);
     if (supervisor?.isWired(id) !== true) {
