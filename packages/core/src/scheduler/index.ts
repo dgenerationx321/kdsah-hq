@@ -1,6 +1,7 @@
 export {
   branchFor,
   branchSlug,
+  HOLDING,
   tick,
   WORKING,
   type Assignment,
@@ -15,3 +16,4 @@ export {
   type HiringPlan,
 } from "./hiring.js";
 export { orphanedTasks } from "./orphans.js";
+export { lockHolders, waitReasons, type WaitReason } from "./waits.js";

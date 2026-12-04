@@ -7,7 +7,7 @@ states), §2.3 (prd, spec and review routes); ADR 0023 (locks), ADR 0025 (draft 
 reviews), ADR 0042 (revert hold); docs/plans/phase-3.md P3-06.
 Branch: `feat/p3-prd-plan` (part A), `feat/p3-plan` (part B)
 Status: In progress
-Stopped at / next step: part A in review (PR open); then part B on `feat/p3-plan`.
+Stopped at / next step: part A merged (PR #73); part B in review (PR open).
 
 Two PRs:
 
@@ -64,6 +64,14 @@ Two PRs:
 - B: `waitReasons` unit tests against the scheduler's rules; layout unit tests; e2e: Board columns and
   reasons, Graph renders under the CSP; screenshots.
 
+## Notes from building part B
+
+- The screens past Home (Inbox, PRD, Plan, Passkeys) now load as their own chunks; the graph is a
+  further chunk. First load: 164 kB gzipped (ADR 0052 §5).
+- The e2e Inbox project gained two `todo` tasks so the board and graph show a need and a lock wait.
+
 ## Follow-ups
 
 - Spec history (earlier versions) is not shown; the current one is.
+- `agents/task-flow.test.ts` failed twice locally under full-suite load (different cases each time) and
+  passed alone; CI has been green. Watch it; if it shows on CI, find the timing it depends on.

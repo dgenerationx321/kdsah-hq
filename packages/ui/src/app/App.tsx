@@ -1,8 +1,9 @@
 import { lazy, Suspense, useEffect, type ReactNode } from "react";
+import { ChunkBoundary } from "../components/ChunkBoundary.js";
 import { useHqState } from "../data/react.js";
+import { ChunkFailed } from "../shell/ChunkFailed.js";
 import { Lobby } from "../screens/Lobby.js";
 import { NotFound } from "../screens/NotFound.js";
-import { Passkeys } from "../screens/Passkeys.js";
 import { CommandPalette } from "../shell/CommandPalette.js";
 import { EmergencyDialog } from "../shell/EmergencyDialog.js";
 import { ProjectShell } from "../shell/ProjectShell.js";
@@ -11,6 +12,11 @@ import { useT } from "./prefs.js";
 import { PrefsBar } from "./PrefsBar.js";
 import { openEmergency, openPalette } from "./controls.js";
 import { usePathname, useRoute } from "./router.js";
+
+/** The passkeys screen (its own chunk, like the screens past Home). */
+const Passkeys = lazy(() =>
+  import("../screens/Passkeys.js").then((module) => ({ default: module.Passkeys })),
+);
 
 /** The component gallery (a separate chunk: it never weighs on the first load). */
 const Gallery = lazy(() =>
@@ -65,7 +71,11 @@ export const App = () => {
       {route.kind === "lobby" ? (
         <Lobby />
       ) : route.kind === "passkeys" ? (
-        <Passkeys />
+        <ChunkBoundary fallback={(reload) => <ChunkFailed reload={reload} />}>
+          <Suspense fallback={null}>
+            <Passkeys />
+          </Suspense>
+        </ChunkBoundary>
       ) : route.kind === "project" ? (
         <ProjectShell projectId={route.projectId} screen={route.screen} />
       ) : (

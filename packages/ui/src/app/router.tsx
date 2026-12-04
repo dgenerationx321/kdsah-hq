@@ -61,6 +61,9 @@ const subscribe = (listener: () => void): (() => void) => {
   };
 };
 
+/** Counts navigations, so a focus retry left from an earlier one gives up. */
+let navigation = 0;
+
 /** Goes to `path` in this tab, keeping the history (Back returns). */
 export const navigate = (path: string): void => {
   if (path === window.location.pathname) return;
@@ -69,9 +72,27 @@ export const navigate = (path: string): void => {
   // A new page in place: start at its top, and move focus to its heading so a screen reader announces
   // it (the clicked link may be gone). Back and Forward keep the browser's own scroll restoration.
   window.scrollTo(0, 0);
+  // A screen loaded as its own chunk renders its heading a little later: keep looking for up to a
+  // second (60 frames), then give up quietly.
+  const mine = ++navigation;
+  const focusHeading = (tries: number): void => {
+    // A newer navigation took over, or the user moved focus themselves: leave it.
+    if (mine !== navigation) return;
+    const active = document.activeElement;
+    if (active !== null && active !== document.body && tries < 60) return;
+    const heading = document.querySelector<HTMLElement>("[data-page-heading]");
+    if (heading !== null) {
+      heading.focus({ preventScroll: true });
+      return;
+    }
+    if (tries > 0)
+      requestAnimationFrame(() => {
+        focusHeading(tries - 1);
+      });
+  };
   queueMicrotask(() => {
     requestAnimationFrame(() => {
-      document.querySelector<HTMLElement>("[data-page-heading]")?.focus({ preventScroll: true });
+      focusHeading(60);
     });
   });
 };
