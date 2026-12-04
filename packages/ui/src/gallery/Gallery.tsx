@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useState, type ReactNode } from "react";
 import { PrefsBar } from "../app/PrefsBar.js";
 import { useT } from "../app/prefs.js";
 import { Button } from "../components/Button.js";
@@ -9,6 +9,20 @@ import { Meter } from "../components/Meter.js";
 import { DataPanel, HudPanel } from "../components/Panel.js";
 import { StatusBadge, type Status } from "../components/StatusGlyph.js";
 import { Tooltip } from "../components/Tooltip.js";
+
+const TerminalView = lazy(() =>
+  import("../shell/terminal/TerminalView.js").then((m) => ({ default: m.TerminalView })),
+);
+
+/** A terminal's history as the daemon's mirror sends it (ANSI colours included), for the gallery. */
+const SAMPLE_OUTPUT = [
+  "\u001b[2m$\u001b[0m pnpm test",
+  "\u001b[32m\u2713\u001b[0m cart/total.test.ts (4 tests)",
+  "\u001b[31m\u2717\u001b[0m cart/stock.test.ts > refuses an empty cart",
+  "\u001b[33mwarn\u001b[0m a slow test took 2.1 s",
+  "Tests  1 failed | 4 passed",
+  "",
+].join("\r\n");
 
 const STATUSES: readonly Status[] = [
   "passed",
@@ -34,6 +48,10 @@ const Section = ({ title, children }: { title: string; children: ReactNode }) =>
 export const Gallery = () => {
   const t = useT();
   const [open, setOpen] = useState(false);
+  const sample = useCallback((listener: (chunk: { data: string }) => void) => {
+    listener({ data: SAMPLE_OUTPUT });
+    return () => undefined;
+  }, []);
   return (
     <main className="mx-auto flex max-w-4xl flex-col gap-10 px-4 py-10">
       <header className="flex flex-col gap-4">
@@ -145,6 +163,11 @@ export const Gallery = () => {
             <Button variant="danger">{t("action.emergencyStop")}</Button>
           </DialogClose>
         </Dialog>
+      </Section>
+      <Section title={t("drawer.terminal")}>
+        <Suspense fallback={null}>
+          <TerminalView follow={sample} label={t("drawer.terminal")} />
+        </Suspense>
       </Section>
     </main>
   );

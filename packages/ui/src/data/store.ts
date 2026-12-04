@@ -111,8 +111,17 @@ export interface Hq {
   /** Reloads the project list (window focus, after a pause or resume). */
   refreshProjects(): Promise<void>;
   socket(projectId: string): ProjectSocket | undefined;
+  /**
+   * Follows an agent's terminal (ADR 0012): the first listener subscribes (`sub-term`), the last one
+   * unsubscribes. The daemon sends the history, then chunks; after a reconnect or a resync it sends the
+   * history again, so listeners are told to clear first (`{ reset: true }`).
+   */
+  terminal(projectId: string, agentId: string, listener: TerminalListener): () => void;
   api(): Api | undefined;
 }
+
+/** What a terminal listener receives: output to append, or "clear" before the history comes again. */
+export type TerminalListener = (chunk: { data: string } | { reset: true }) => void;
 
 /** How long a released project stays open, in case the next screen holds it again (ADR 0049). */
 export const HOLD_GRACE_MS = 5_000;
@@ -157,6 +166,13 @@ export const createHq = (
   let booting: Promise<void> | undefined;
   let closeShare: (() => void) | undefined;
   const sessions = new Map<string, Session>();
+  /** Terminal listeners by project, then agent. */
+  const terminalListeners = new Map<string, Map<string, Set<TerminalListener>>>();
+  const resetTerminals = (id: string): void => {
+    for (const listeners of terminalListeners.get(id)?.values() ?? []) {
+      for (const listener of listeners) listener({ reset: true });
+    }
+  };
   const open = deps.openSocket ?? openProjectSocket;
 
   const setConnection = (id: string, patch: Partial<ProjectConnection>): void => {
@@ -260,13 +276,23 @@ export const createHq = (
         onLimits: (limits) => {
           store.setState({ limits });
         },
-        onTerminal: () => undefined,
+        onTerminal: (agentId, data) => {
+          if (!live(id, session)) return;
+          for (const listener of terminalListeners.get(id)?.get(agentId) ?? []) listener({ data });
+        },
         onStatus: (status) => {
-          if (live(id, session)) setConnection(id, { status });
+          if (!live(id, session)) return;
+          // (Re)connected: the daemon sends each followed terminal's history again.
+          if (status === "open") resetTerminals(id);
+          setConnection(id, { status });
         },
         onRefused: checkToken,
       },
     });
+    // A fresh socket (a resync) follows the terminals this page still shows.
+    for (const agentId of terminalListeners.get(id)?.keys() ?? []) {
+      session.socket.subscribeTerminal(agentId);
+    }
   };
 
   /** One new snapshot at a time, then a fresh socket that replays from it. */
@@ -350,6 +376,22 @@ export const createHq = (
     store,
     api: () => api,
     socket: (id) => sessions.get(id)?.socket,
+
+    terminal(id, agentId, listener) {
+      const byAgent = terminalListeners.get(id) ?? new Map<string, Set<TerminalListener>>();
+      terminalListeners.set(id, byAgent);
+      const listeners = byAgent.get(agentId) ?? new Set<TerminalListener>();
+      byAgent.set(agentId, listeners);
+      listeners.add(listener);
+      if (listeners.size === 1) sessions.get(id)?.socket?.subscribeTerminal(agentId);
+      return () => {
+        listeners.delete(listener);
+        if (listeners.size > 0) return;
+        byAgent.delete(agentId);
+        if (byAgent.size === 0) terminalListeners.delete(id);
+        sessions.get(id)?.socket?.unsubscribeTerminal(agentId);
+      };
+    },
 
     boot() {
       booting ??= bootNow();
