@@ -8,7 +8,7 @@ agent), §1.14 (cost per agent), §1.15 (Team screen, agent drawer: live termina
 docs/plans/phase-3.md P3-07.
 Branch: `feat/p3-team` (part A), `feat/p3-terminal` (part B)
 Status: In progress
-Stopped at / next step: part A in review (PR open); then part B on `feat/p3-terminal`.
+Stopped at / next step: part A merged (PR #75); part B in review (PR open).
 
 Two PRs:
 
@@ -75,6 +75,14 @@ Two PRs:
 - The agent drawer is its own lazy chunk; first load 167 kB gzipped (budget 180 kB).
 - `agents/task-flow.test.ts` (the flake noted in P3-06): its flows wait up to 45 s for HQ's timers while
   the default per-test limit is 30 s, so a busy machine timed out. The file now allows 120 s per test.
+
+## Notes from building part B
+
+- xterm.js 6.0.0 and @xterm/addon-fit 0.11.0 (MIT), pinned, in their own chunk (84 kB gzipped); first
+  load unchanged (168 kB).
+- The e2e daemon runs no agents, so the gallery shows a terminal fed with sample output: it proves
+  xterm.js renders under the CSP with the nonce (ADR 0053 §3); the drawer's own e2e checks the "not run
+  here" state. The store's subscription is unit-tested with a fake socket.
 
 ## Follow-ups
 
