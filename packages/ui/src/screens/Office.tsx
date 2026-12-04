@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { OfficeAgent, OfficeHandle } from "@kdsah-hq/office/render";
+import { cuesBetween, sceneOf, type LifeInput } from "@kdsah-hq/office/life";
 import PathWorker from "@kdsah-hq/office/path-worker?worker";
+import { openAgent } from "../app/controls.js";
+import { useNow } from "../app/format.js";
 import { usePrefs } from "../app/prefs.js";
 import { Link, projectPath } from "../app/router.js";
 import { useThemeTokens } from "../app/theme-tokens.js";
@@ -8,6 +11,7 @@ import { Kbd } from "../components/Kbd.js";
 import { DataPanel } from "../components/Panel.js";
 import { useHqState } from "../data/react.js";
 import { ChunkFailed } from "../shell/ChunkFailed.js";
+import { budgets } from "./cost/model.js";
 
 const TOKENS = ["--bg"] as const;
 
@@ -26,7 +30,26 @@ export const Office = ({ projectId }: { projectId: string }) => {
   const host = useRef<HTMLDivElement>(null);
   const office = useRef<OfficeHandle | undefined>(undefined);
   const [failed, setFailed] = useState<"webgl" | "chunk">();
-  const agents = useHqState((s) => s.connections[projectId]?.state?.agents);
+  const state = useHqState((s) => s.connections[projectId]?.state);
+  const agents = state?.agents;
+  const now = useNow();
+  // What the director reads (ADR 0060): the project's state, and whether spend is near a budget.
+  const life = useMemo<LifeInput | undefined>(() => {
+    if (state === undefined) return undefined;
+    const b = budgets(state, now);
+    return {
+      agents: state.agents,
+      tasks: state.tasks,
+      pullRequests: state.pullRequests,
+      gateRuns: state.gateRuns,
+      actions: state.actions,
+      milestones: state.milestones,
+      spec: state.spec.current,
+      budgetHot: [b.daily, b.project].some((x) => x !== undefined && x.level !== "ok"),
+    };
+  }, [state, now]);
+  /** The input last played, for the cues (undefined until the office is ready: no replayed moments). */
+  const played = useRef<LifeInput | undefined>(undefined);
   const tokens = useThemeTokens(TOKENS);
   // Only what the office draws decides when the team changed (not every status change).
   const teamKey = Object.values(agents ?? {})
@@ -47,8 +70,8 @@ export const Office = ({ projectId }: { projectId: string }) => {
   );
   // The latest values: used for the first draw, and again once it is ready (they may change while the
   // renderer loads).
-  const latest = useRef({ team, reducedMotion, background: tokens["--bg"] });
-  latest.current = { team, reducedMotion, background: tokens["--bg"] };
+  const latest = useRef({ team, reducedMotion, background: tokens["--bg"], life });
+  latest.current = { team, reducedMotion, background: tokens["--bg"], life };
 
   useEffect(() => {
     const el = host.current;
@@ -64,6 +87,10 @@ export const Office = ({ projectId }: { projectId: string }) => {
           background: latest.current.background,
           reducedMotion: latest.current.reducedMotion,
           createWorker: () => new PathWorker(),
+          // A click on an agent opens the same drawer as the Team screen (§1.15).
+          onSelect: (agentId) => {
+            openAgent(projectId, agentId);
+          },
         }).catch((error: unknown) => {
           // Loaded, but it cannot draw here: no WebGL (or it was refused).
           throw Object.assign(new Error("webgl"), { cause: error, kind: "webgl" });
@@ -79,6 +106,9 @@ export const Office = ({ projectId }: { projectId: string }) => {
         handle.setTeam(latest.current.team);
         handle.setReducedMotion(latest.current.reducedMotion);
         handle.setBackground(latest.current.background);
+        const first = latest.current.life;
+        if (first !== undefined) handle.apply(sceneOf(first), []);
+        played.current = first;
         el.dataset.ready = "true";
         // The frame rate as the page sees it, for the performance budget checks (§1.16).
         timer = setInterval(() => {
@@ -87,6 +117,8 @@ export const Office = ({ projectId }: { projectId: string }) => {
           el.dataset.maxFps = String(s.maxFps);
           el.dataset.running = String(s.running);
           el.dataset.agents = String(s.agents);
+          el.dataset.scene = JSON.stringify(s.scene);
+          el.dataset.points = JSON.stringify(s.points);
         }, 500);
       })
       .catch((error: unknown) => {
@@ -99,12 +131,20 @@ export const Office = ({ projectId }: { projectId: string }) => {
       if (timer !== undefined) clearInterval(timer);
       office.current?.destroy();
       office.current = undefined;
+      played.current = undefined;
     };
   }, [projectId]);
 
   useEffect(() => {
     office.current?.setTeam(team);
   }, [team]);
+  // After the team (same commit, declared after it): the scene and what changed since the last one.
+  useEffect(() => {
+    const handle = office.current;
+    if (handle === undefined || life === undefined) return;
+    handle.apply(sceneOf(life), cuesBetween(played.current, life));
+    played.current = life;
+  }, [life]);
   useEffect(() => {
     office.current?.setReducedMotion(reducedMotion);
   }, [reducedMotion]);

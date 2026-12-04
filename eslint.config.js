@@ -55,7 +55,7 @@ const officeImports = {
   },
 };
 const officeEnginePurity = {
-  files: ["packages/office/src/{layout,path,sprites}/**/*.ts"],
+  files: ["packages/office/src/{layout,path,sprites,life}/**/*.ts"],
   ignores: ["**/*.test.ts"],
   rules: {
     "no-restricted-imports": [
