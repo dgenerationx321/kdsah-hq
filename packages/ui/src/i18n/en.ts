@@ -798,12 +798,14 @@ export const en = {
   "network.blocked.notDomain":
     "Not a website name, so it cannot be allowed (an address, or a local name).",
   "office.label": "The office: {n} agents at work",
-  "office.hint":
-    "Your team at their desks. Soon they move as work happens; the dashboard is one key away.",
+  "office.hint": "Your team at their desks. Soon they move as work happens. The dashboard:",
   "office.unavailable": "The office cannot be drawn here",
   "office.unavailable.body":
     "This browser has no WebGL (or it is turned off), which the office needs. Home shows the same team and work as lists.",
   "office.toHome": "Go to Home",
+  "office.label.one": "The office: 1 agent at work",
+  "office.hint.noKeys":
+    "Your team at their desks. Soon they move as work happens; Home shows the same as lists.",
 } as const;
 
 export type MessageKey = keyof typeof en;

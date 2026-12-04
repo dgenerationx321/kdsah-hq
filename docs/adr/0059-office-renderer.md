@@ -36,6 +36,16 @@ the pure engine; this records how it is drawn.
    theme's background token and reduced motion. Without WebGL it says so and points to Home. The
    placeholder it replaces is removed.
 
+7. **Robustness** (part B review): WebGL only (`preference: ["webgl"]`, no silent Canvas or WebGPU
+   fallback); a start that fails after PixiJS is up tears everything down; the handle is inert after
+   `destroy`; a later walk, place or reduced motion supersedes a walk whose path was still being found
+   (its promise resolves; a redirected walker continues from where it is); the host's own size changes
+   are followed (`ResizeObserver`); the room and monitors take no pointer events and are not walked by
+   the culler; monitors change textures instead of being rebuilt; agents are clickable only when the
+   screen asks; PixiJS's mobile accessibility button is removed. The Office screen applies whatever
+   changed while the renderer loaded, rebuilds only when the team itself changes, sends a failed chunk
+   to the reload notice (anything else to the no-WebGL notice), and is keyed by project.
+
 ## Consequences
 
 - P3-11 drives `walk` / `place` from the event stream and adds the state looks, the drawer on click and

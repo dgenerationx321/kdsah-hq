@@ -66,7 +66,7 @@ const ScreenBody = ({ projectId, screen }: { projectId: string; screen: Screen }
   ) : screen === "prd" ? (
     <Prd projectId={projectId} />
   ) : (
-    <Office projectId={projectId} />
+    <Office key={projectId} projectId={projectId} />
   );
 
 /** One project (§1.15): the top HUD, navigation to every screen, and the screen. */

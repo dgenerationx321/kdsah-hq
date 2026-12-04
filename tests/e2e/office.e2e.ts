@@ -73,11 +73,16 @@ test("idle, the office runs at 30 frames a second at most, and stops in a hidden
   await expect(office).toHaveAttribute("data-running", "true");
 });
 
-test("the office canvas takes focus, and Tab moves on to the dashboard key", async ({ page }) => {
+test("from the focused office canvas, Tab switches to the dashboard (ADR 0050)", async ({
+  page,
+}) => {
   await open(page);
   const office = page.getByTestId("office");
   await office.focus();
   await expect(office).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page).toHaveURL(new RegExp(`/p/${env("HQ_E2E_DEMO")}/home`, "u"));
+  await expect(page.getByRole("heading", { name: "Home", level: 2 })).toBeFocused();
 });
 
 for (const theme of ["dark", "light"] as const) {

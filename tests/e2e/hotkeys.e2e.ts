@@ -52,10 +52,10 @@ test("number keys select an agent, Tab switches office and dashboard, N opens th
   await expect(page).toHaveURL(url(`/p/${demo}`));
   // Focus is now on the office's heading: the next Tab moves into the page, never back (no trap).
   await expect(page.getByRole("heading", { name: "Office", level: 2 })).toBeFocused();
+  await expect(page.getByTestId("office")).toBeVisible();
   await page.keyboard.press("Tab");
   await expect(page).toHaveURL(url(`/p/${demo}`));
-  // Focus moved on to the next control in the page (whichever it is while the office loads).
-  expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe("BODY");
+  await expect(page.getByTestId("office")).toBeFocused();
   // From the page body again (a click on empty space), Tab switches back.
   await page.locator("body").click({ position: { x: 5, y: 5 } });
   await page.keyboard.press("Tab");

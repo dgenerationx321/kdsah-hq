@@ -4,35 +4,51 @@ import PathWorker from "@kdsah-hq/office/path-worker?worker";
 import { usePrefs } from "../app/prefs.js";
 import { Link, projectPath } from "../app/router.js";
 import { useThemeTokens } from "../app/theme-tokens.js";
+import { Kbd } from "../components/Kbd.js";
 import { DataPanel } from "../components/Panel.js";
 import { useHqState } from "../data/react.js";
+import { ChunkFailed } from "../shell/ChunkFailed.js";
 
 const TOKENS = ["--bg"] as const;
+
+/** A lazy chunk that could not be fetched (HQ was updated while the tab stayed open). */
+const isChunkError = (error: unknown): boolean =>
+  error instanceof TypeError && /dynamically imported module|import/iu.test(error.message);
 
 /**
  * The living office (§1.15, P3-10 part B): the project's office drawn by the office package, which loads
  * as its own chunk after the dashboard paints (§1.16). The team sits at its desks; P3-11 brings the
- * office to life from events. Screen readers get the same team as a list.
+ * office to life from events. Screen readers get the same team as a list. The shell keys this screen by
+ * project, so another project starts afresh.
  */
 export const Office = ({ projectId }: { projectId: string }) => {
-  const { t, reducedMotion } = usePrefs();
+  const { t, reducedMotion, shortcuts } = usePrefs();
   const host = useRef<HTMLDivElement>(null);
   const office = useRef<OfficeHandle | undefined>(undefined);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<"webgl" | "chunk">();
   const agents = useHqState((s) => s.connections[projectId]?.state?.agents);
   const tokens = useThemeTokens(TOKENS);
+  // Only what the office draws decides when the team changed (not every status change).
+  const teamKey = Object.values(agents ?? {})
+    .filter((a) => a.status !== "stopped")
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || (a.id < b.id ? -1 : 1))
+    .map((a) => `${a.id}\u0000${a.role}\u0000${a.name}`)
+    .join("\u0001");
   // In hiring order, so desks fill in the order agents joined.
   const team = useMemo<OfficeAgent[]>(
     () =>
-      Object.values(agents ?? {})
-        .filter((a) => a.status !== "stopped")
-        .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || (a.id < b.id ? -1 : 1))
-        .map((a) => ({ id: a.id, role: a.role, name: a.name })),
-    [agents],
+      teamKey === ""
+        ? []
+        : teamKey.split("\u0001").map((line) => {
+            const [id = "", role = "lead", name = ""] = line.split("\u0000");
+            return { id, role: role as OfficeAgent["role"], name };
+          }),
+    [teamKey],
   );
-  // The latest values for the first draw, which happens once the office chunk has loaded.
-  const first = useRef({ team, reducedMotion, background: tokens["--bg"] });
-  first.current = { team, reducedMotion, background: tokens["--bg"] };
+  // The latest values: used for the first draw, and again once it is ready (they may change while the
+  // renderer loads).
+  const latest = useRef({ team, reducedMotion, background: tokens["--bg"] });
+  latest.current = { team, reducedMotion, background: tokens["--bg"] };
 
   useEffect(() => {
     const el = host.current;
@@ -44,10 +60,13 @@ export const Office = ({ projectId }: { projectId: string }) => {
         createOffice({
           host: el,
           seed: projectId,
-          team: first.current.team,
-          background: first.current.background,
-          reducedMotion: first.current.reducedMotion,
+          team: latest.current.team,
+          background: latest.current.background,
+          reducedMotion: latest.current.reducedMotion,
           createWorker: () => new PathWorker(),
+        }).catch((error: unknown) => {
+          // Loaded, but it cannot draw here: no WebGL (or it was refused).
+          throw Object.assign(new Error("webgl"), { cause: error, kind: "webgl" });
         }),
       )
       .then((handle) => {
@@ -56,6 +75,10 @@ export const Office = ({ projectId }: { projectId: string }) => {
           return;
         }
         office.current = handle;
+        // Whatever changed while it loaded.
+        handle.setTeam(latest.current.team);
+        handle.setReducedMotion(latest.current.reducedMotion);
+        handle.setBackground(latest.current.background);
         el.dataset.ready = "true";
         // The frame rate as the page sees it, for the performance budget checks (§1.16).
         timer = setInterval(() => {
@@ -66,9 +89,10 @@ export const Office = ({ projectId }: { projectId: string }) => {
           el.dataset.agents = String(s.agents);
         }, 500);
       })
-      .catch(() => {
-        // No WebGL (or it was refused): the dashboard has everything the office shows.
-        if (!gone) setFailed(true);
+      .catch((error: unknown) => {
+        if (gone) return;
+        const webgl = (error as { kind?: unknown }).kind === "webgl";
+        setFailed(webgl || !isChunkError(error) ? "webgl" : "chunk");
       });
     return () => {
       gone = true;
@@ -88,7 +112,16 @@ export const Office = ({ projectId }: { projectId: string }) => {
     office.current?.setBackground(tokens["--bg"]);
   }, [tokens]);
 
-  if (failed) {
+  if (failed === "chunk") {
+    return (
+      <ChunkFailed
+        reload={() => {
+          window.location.reload();
+        }}
+      />
+    );
+  }
+  if (failed === "webgl") {
     return (
       <DataPanel title={t("office.unavailable")}>
         <div className="flex max-w-prose flex-col items-start gap-3" data-testid="office-failed">
@@ -113,7 +146,9 @@ export const Office = ({ projectId }: { projectId: string }) => {
         data-testid="office"
         tabIndex={0}
         role="group"
-        aria-label={t("office.label", { n: String(team.length) })}
+        aria-label={
+          team.length === 1 ? t("office.label.one") : t("office.label", { n: String(team.length) })
+        }
         className="relative h-[min(70vh,720px)] min-h-72 w-full overflow-hidden border-2 border-border bg-bg focus-visible:outline-2 focus-visible:outline-focus-ring"
       >
         <ul className="sr-only">
@@ -124,7 +159,10 @@ export const Office = ({ projectId }: { projectId: string }) => {
           ))}
         </ul>
       </div>
-      <p className="text-xs text-text-muted">{t("office.hint")}</p>
+      <p className="flex items-center gap-2 text-xs text-text-muted">
+        {t(shortcuts ? "office.hint" : "office.hint.noKeys")}
+        {shortcuts ? <Kbd keys={t("key.tab")} /> : null}
+      </p>
     </div>
   );
 };
