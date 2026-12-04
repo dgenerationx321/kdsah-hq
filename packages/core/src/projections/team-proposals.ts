@@ -37,6 +37,21 @@ export const teamProposalsProjection: Projection<TeamProposalsState> = {
         const status = e.resolution === "denied" ? "sent_back" : "approved";
         return { ...state, [row.proposalId]: { ...row, status, resolvedAt: e.at } };
       }
+      case "team.approved": {
+        const row = state[e.proposalId];
+        if (row === undefined) return state;
+        return { ...state, [row.proposalId]: { ...row, approvedEventId: e.id } };
+      }
+      // An approval appends team.approved and then plan.created in one batch (team-approval.ts), so the
+      // plan belongs to the proposal approved by the event just before it.
+      case "plan.created": {
+        const row = Object.values(state).find((p) => p.approvedEventId === e.id - 1);
+        if (row === undefined) return state;
+        return {
+          ...state,
+          [row.proposalId]: { ...row, milestoneIds: e.milestones.map((m) => m.milestoneId) },
+        };
+      }
       default:
         return state;
     }

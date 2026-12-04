@@ -28,6 +28,17 @@ const line = (key: string, label: string, r: CostRow): Line => ({
 const bySpend = (a: Line, b: Line): number =>
   b.apiUsd + b.equivalentUsd - (a.apiUsd + a.equivalentUsd) || b.tokens - a.tokens;
 
+/**
+ * Each line's share for its bar, by the measure the list is sorted by: spend (API plus subscription at
+ * API prices), or tokens when nothing in the list is priced.
+ */
+export const shares = (lines: readonly Line[]): number[] => {
+  const spend = lines.map((l) => l.apiUsd + l.equivalentUsd);
+  const measure = spend.some((n) => n > 0) ? spend : lines.map((l) => l.tokens);
+  const top = Math.max(...measure, 0);
+  return measure.map((n) => (top > 0 ? n / top : 0));
+};
+
 /** The UTC day (`YYYY-MM-DD`) of a date: budgets count the UTC day (ADR 0032). */
 export const utcDay = (now: Date): string => now.toISOString().slice(0, 10);
 
@@ -117,6 +128,8 @@ const budget = (spentUsd: number, limitUsd: number | undefined): Budget | undefi
       };
 
 /** Today's and the project's budget, where the settings set one; only API spend counts (ADR 0032). */
+// The daemon reads limits from the project's config, which equals these settings once they are seeded;
+// a project whose settings cannot be read yet shows no budget here.
 export const budgets = (state: ProjectState, now: Date): { daily?: Budget; project?: Budget } => {
   const limits = state.settings.current?.settings.limits;
   const daily = budget(today(state, now)?.apiUsd ?? 0, limits?.dailyBudgetUsd);
@@ -128,8 +141,8 @@ export const budgets = (state: ProjectState, now: Date): { daily?: Budget; proje
 };
 
 /**
- * Estimate vs actual (§1.14): the approved team's estimate per milestone (low / medium / high tokens,
- * in plan order) beside the tokens each milestone has used.
+ * Estimate vs actual (§1.14): each approved team's estimate (low / medium / high tokens) beside the
+ * tokens used, for the milestones that approval created (ADR 0055), in plan order.
  */
 export const estimateVsActual = (
   state: ProjectState,
@@ -139,15 +152,20 @@ export const estimateVsActual = (
   estimate?: "low" | "medium" | "high";
   tokens: number;
 }[] => {
-  const approved = Object.values(state.teamProposals)
-    .filter((p) => p.status === "approved")
-    .sort((a, b) => (b.resolvedAt ?? "").localeCompare(a.resolvedAt ?? ""))[0];
-  const levels = approved?.proposal.estimate.tokensByMilestone ?? [];
+  const levels = new Map<string, "low" | "medium" | "high">();
+  for (const p of Object.values(state.teamProposals)) {
+    if (p.status !== "approved") continue;
+    const ids = p.milestoneIds ?? [];
+    ids.forEach((id, i) => {
+      const level = p.proposal.estimate.tokensByMilestone[i];
+      if (level !== undefined) levels.set(id, level);
+    });
+  }
   const actual = new Map(perMilestone(state).map((l) => [l.key, l.tokens]));
   return Object.values(state.milestones)
     .sort((a, b) => a.position - b.position)
-    .map((m, i) => {
-      const estimate = levels[i];
+    .map((m) => {
+      const estimate = levels.get(m.id);
       return {
         milestoneId: m.id,
         title: m.title,

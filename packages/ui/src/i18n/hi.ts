@@ -641,7 +641,6 @@ export const hi: Messages = {
   "cost.equivalentLine": "API दाम पर {cost} और (सब्सक्रिप्शन इस्तेमाल)",
   "cost.days": "पिछले दो हफ़्ते",
   "cost.days.body": "बजट में API खर्च गिना जाता है; सब्सक्रिप्शन इस्तेमाल API दाम पर दिखाया गया है।",
-  "cost.days.label": "पिछले दो हफ़्तों का रोज़ का खर्च; कुल API खर्च {cost}",
   "cost.api": "API खर्च",
   "cost.equivalent": "सब्सक्रिप्शन, API दाम पर",
   "cost.perMilestone": "माइलस्टोन के हिसाब से",
@@ -655,4 +654,7 @@ export const hi: Messages = {
   "cost.milestone": "माइलस्टोन",
   "cost.estimated": "अनुमान",
   "cost.used": "अब तक इस्तेमाल",
+  "cost.day": "दिन (UTC)",
+  "cost.budget.spentDaily":
+    "खर्च हो गया: सीमा बढ़ने या UTC दिन खत्म होने तक एजेंट रुके हैं; फिर प्रोजेक्ट दोबारा चालू करें।",
 };

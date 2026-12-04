@@ -303,6 +303,10 @@ export interface TeamProposalRow {
   status: "open" | "approved" | "sent_back";
   proposedAt: string;
   resolvedAt?: string;
+  /** The id of its `team.approved` event: the `plan.created` right after it is this approval's plan. */
+  approvedEventId?: number;
+  /** The milestones this approval created, in the order of `estimate.tokensByMilestone` (ADR 0055). */
+  milestoneIds?: string[];
 }
 export type TeamProposalsState = Readonly<Record<string, TeamProposalRow>>;
 

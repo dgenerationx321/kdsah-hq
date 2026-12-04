@@ -9,6 +9,7 @@ import {
   perAgent,
   perMilestone,
   perModel,
+  shares,
   today,
   utcDay,
 } from "./model.js";
@@ -120,25 +121,54 @@ describe("cost reads", () => {
     expect(budgets(withLimits(4, 5), NOW).project?.level).toBe("spent");
   });
 
-  it("sets the newest approved team's estimate beside each milestone's tokens", () => {
+  it("sets each approved team's estimate beside the milestones that approval created", () => {
     const s = seeded();
-    const proposal = (status: string, resolvedAt: string, levels: string[]) => ({
+    const proposal = (status: string, levels: string[], milestoneIds?: string[]) => ({
       status,
-      resolvedAt,
       proposal: { estimate: { tokensByMilestone: levels } },
+      ...(milestoneIds === undefined ? {} : { milestoneIds }),
     });
     const withTeams = {
       ...s,
       teamProposals: {
-        old: proposal("approved", "2026-12-01T00:00:00Z", ["high", "high", "high"]),
-        now: proposal("approved", "2026-12-03T00:00:00Z", ["low", "medium"]),
-        draft: proposal("pending", "2026-12-04T00:00:00Z", ["high", "high", "high"]),
+        first: proposal("approved", ["low", "high"], ["M1", "M2"]),
+        second: proposal("approved", ["medium"], ["M3"]),
+        sentBack: proposal("sent_back", ["high"], ["M3"]),
+        noPlan: proposal("approved", ["high"]),
       },
     } as unknown as ProjectState;
     expect(estimateVsActual(withTeams)).toEqual([
       { milestoneId: "M1", title: "Shell", estimate: "low", tokens: 100 },
-      { milestoneId: "M2", title: "Cart", estimate: "medium", tokens: 50 },
-      { milestoneId: "M3", title: "Checkout", tokens: 0 },
+      { milestoneId: "M2", title: "Cart", estimate: "high", tokens: 50 },
+      { milestoneId: "M3", title: "Checkout", estimate: "medium", tokens: 0 },
     ]);
+  });
+
+  it("sizes the bars by the measure the list is sorted by", () => {
+    const priced = perModel(seeded());
+    const [big, small] = priced;
+    if (big === undefined || small === undefined) throw new Error("two models expected");
+    // fake-big: $7 at API prices; fake-small: $5 of API spend.
+    expect(shares(priced)).toEqual([1, 5 / 7]);
+    const unpriced = [
+      { ...big, apiUsd: 0, equivalentUsd: 0, tokens: 50 },
+      { ...small, apiUsd: 0, equivalentUsd: 0, tokens: 100 },
+    ];
+    expect(shares(unpriced)).toEqual([0.5, 1]);
+    expect(shares([])).toEqual([]);
+  });
+
+  it("keeps API, subscription and unpriced use apart when a milestone mixes them", () => {
+    const s = seeded();
+    const mixed = {
+      ...s,
+      costs: {
+        ...s.costs,
+        "task:M1-T01": { ...row("task:M1-T01", "task", 1, 40, 2), unpricedTokens: 10 },
+      },
+    };
+    const m1 = perMilestone(mixed)[0];
+    expect([m1?.apiUsd, m1?.equivalentUsd, m1?.unpricedTokens]).toEqual([3, 2, 10]);
+    expect(perAgent({ ...s, agents: {} }).map((l) => l.label)).toEqual(["kabir", "meera"]);
   });
 });

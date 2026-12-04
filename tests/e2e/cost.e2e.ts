@@ -40,7 +40,25 @@ test("the Cost screen shows today's spend, the chart and each breakdown", async 
   await expect(
     page.getByTestId("cost-chart").locator(".recharts-bar-rectangle").first(),
   ).toBeAttached();
+  // Both tasks belong to M2.
+  await expect(page.getByTestId("per-milestone")).toContainText("M2");
+  await expect(page.getByTestId("per-milestone")).toContainText("$4.20");
+  await expect(page.getByTestId("estimate")).toContainText("Catalogue and cart");
   expect(await violations()).toEqual([]);
+});
+
+test("the chart takes the new theme's colours when the theme changes", async ({ page }) => {
+  await open(page);
+  const bar = page.getByTestId("cost-chart").locator(".recharts-bar-rectangle path").first();
+  const accent = () =>
+    page.evaluate(() =>
+      getComputedStyle(document.documentElement).getPropertyValue("--accent").trim(),
+    );
+  await expect(bar).toHaveAttribute("fill", await accent());
+  const dark = await accent();
+  await page.getByText("Light", { exact: true }).click();
+  await expect.poll(accent).not.toBe(dark);
+  await expect(bar).toHaveAttribute("fill", await accent());
 });
 
 for (const theme of ["dark", "light"] as const) {

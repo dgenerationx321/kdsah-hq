@@ -131,7 +131,7 @@ export const HQ_PROJECTIONS: {
   // The highest task number per milestone, so planner ids are never reused (ADR 0025).
   taskNumbers: { projection: taskNumbersProjection, initial: {}, version: 1 },
   // Team proposals and their approval (ADR 0035).
-  teamProposals: { projection: teamProposalsProjection, initial: {}, version: 1 },
+  teamProposals: { projection: teamProposalsProjection, initial: {}, version: 2 },
   // Changes to approved todo tasks waiting for approval (ADR 0036).
   planChanges: { projection: planChangesProjection, initial: {}, version: 1 },
   // The team as last approved, for hiring (ADR 0037).

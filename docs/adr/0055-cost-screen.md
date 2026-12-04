@@ -19,15 +19,23 @@ spec says how far back the chart reaches or what "estimate" is compared with.
    only.
 3. **The chart** shows the last 14 UTC days (the budget day, ADR 0032), API spend and subscription use
    at API prices stacked, drawn with Recharts 3.11.3 (MIT; §1.20 lists Recharts; its dependencies are
-   MIT, ISC, BSD-3-Clause and 0BSD). SVG cannot read CSS variables, so the colours are read from the
-   theme tokens when the theme changes. Bars do not animate. A text label gives the total for screen
-   readers.
+   MIT, ISC, BSD-3-Clause and 0BSD). SVG cannot read CSS variables, so `useThemeTokens` reads the theme
+   tokens as values, again whenever `data-theme` changes or the OS scheme flips while the theme follows
+   the system; the tooltip uses the same tokens. Days read day-first ("5 Dec") in both languages. Bars
+   and tooltip do not move. The chart is hidden from screen readers (Recharts' keyboard layer is off)
+   and a visually hidden table gives every day's figures instead.
 4. **Budgets** come from the project settings (`limits.dailyBudgetUsd`, `limits.projectBudgetUsd`);
    only API spend counts, as in the budget check itself. The bar is the shared `Meter` with `warnAt
-0.8`; a line says "80 % spent" or "spent: paused".
-5. **Estimate vs actual** sets the newest approved team proposal's `estimate.tokensByMilestone`
-   (low / medium / high, in plan order) beside the tokens each milestone has used. The proposal gives
-   levels, not numbers, so no ratio is shown.
+0.8`; a line says "80 % spent" or "spent", and for the daily budget that the pause also ends with
+   the UTC day.
+5. **Breakdowns** show API spend, then subscription use at API prices, and no money figure for tokens
+   of a model with no known price. Each bar is sized by the measure the list is sorted by (spend, or
+   tokens when nothing is priced).
+6. **Estimate vs actual.** A later proposal estimates only its own draft milestones (ADR 0035 §1), so
+   the estimate is matched to the milestones each approval created: the `teamProposals` projection
+   (version 2) records the id of `team.approved`, and the `plan.created` appended right after it in the
+   same batch gives that proposal its `milestoneIds`, in the order of `estimate.tokensByMilestone`.
+   The proposal gives levels (low / medium / high), not numbers, so no ratio is shown.
 
 ## Consequences
 

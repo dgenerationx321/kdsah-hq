@@ -650,7 +650,6 @@ export const en = {
   "cost.equivalentLine": "{cost} more at API prices (subscription use)",
   "cost.days": "The last two weeks",
   "cost.days.body": "API spend counts against budgets; subscription use is shown at API prices.",
-  "cost.days.label": "Spend per day for the last two weeks; API spend {cost} in all",
   "cost.api": "API spend",
   "cost.equivalent": "Subscription, at API prices",
   "cost.perMilestone": "Per milestone",
@@ -664,6 +663,9 @@ export const en = {
   "cost.milestone": "Milestone",
   "cost.estimated": "Estimated",
   "cost.used": "Used so far",
+  "cost.day": "Day (UTC)",
+  "cost.budget.spentDaily":
+    "Spent: agents are paused until the limit is raised or the UTC day ends; then resume the project.",
 } as const;
 
 export type MessageKey = keyof typeof en;
