@@ -177,6 +177,18 @@ export const teamEditPayload = (rows: readonly TeamRoleEdit[]): JsonValue | unde
   return agents.length === 0 ? undefined : { agents };
 };
 
+const filled = (r: TeamRoleEdit): string[] =>
+  r.names.slice(0, r.count).filter((n) => n.trim() !== "");
+
+/** Every agent of a kept role has a name. */
+const namesGiven = (r: TeamRoleEdit): boolean => r.keep && filled(r).length === r.count;
+
+/** Kept roles where some agents have names and some do not: give each a name, or none. */
+export const incompleteNames = (rows: readonly TeamRoleEdit[]): string[] =>
+  rows
+    .filter((r) => r.keep && filled(r).length > 0 && filled(r).length < r.count)
+    .map((r) => r.role);
+
 /** Whether the edit rows differ from the proposal (an unchanged edit is an approval). */
 export const teamEdited = (proposal: TeamProposalRow, rows: readonly TeamRoleEdit[]): boolean => {
   const before = teamEditRows(proposal);
@@ -188,7 +200,7 @@ export const teamEdited = (proposal: TeamProposalRow, rows: readonly TeamRoleEdi
       r.count !== b.count ||
       r.cli !== b.cli ||
       r.modelTier !== b.modelTier ||
-      r.names.some((n) => n.trim() !== "")
+      namesGiven(r)
     );
   });
 };

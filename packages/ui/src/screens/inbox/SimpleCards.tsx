@@ -73,6 +73,8 @@ export const AccessCard = ({ projectId, action, state }: CardProps) => {
       ? undefined
       : (state.agents[action.agentId]?.name ?? action.agentId);
   const kind = request === undefined ? undefined : KIND_LABEL[request.kind];
+  // HQ grants websites today; secrets and accounts arrive with their wiring (the daemon refuses them).
+  const grantable = request === undefined || request.kind === "domain";
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap gap-x-4 gap-y-1">
@@ -96,20 +98,26 @@ export const AccessCard = ({ projectId, action, state }: CardProps) => {
       {action.status === "open" ? (
         <DecisionBar decider={decider}>
           <div className="flex w-full flex-col gap-3">
-            <Segmented<AccessScope>
-              label={t("inbox.access.howLong")}
-              value={scope}
-              onChange={setScope}
-              options={[
-                { value: "hour", label: t("inbox.access.hour") },
-                { value: "agent", label: t("inbox.access.agent") },
-                { value: "project", label: t("inbox.access.project") },
-              ]}
-            />
+            {grantable ? null : (
+              <p className="text-sm text-text-muted">{t("inbox.access.notYet")}</p>
+            )}
+            {!grantable ? null : (
+              <Segmented<AccessScope>
+                label={t("inbox.access.howLong")}
+                value={scope}
+                onChange={setScope}
+                options={[
+                  { value: "hour", label: t("inbox.access.hour") },
+                  { value: "agent", label: t("inbox.access.agent") },
+                  { value: "project", label: t("inbox.access.project") },
+                ]}
+              />
+            )}
             <div className="flex flex-wrap gap-2">
               <PasskeyButton
                 action={decider.passkey}
                 variant="primary"
+                disabled={!grantable}
                 label={t("inbox.access.allow")}
                 onConfirm={() => void decider.decide("approve", accessPayload(scope))}
               />

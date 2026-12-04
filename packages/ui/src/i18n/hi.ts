@@ -252,7 +252,7 @@ export const hi: Messages = {
   "inbox.filter.open": "आपका इंतज़ार",
   "inbox.filter.resolved": "तय हो चुके",
   "inbox.filter.all": "सब",
-  "inbox.count": "{n} आइटम दिख रहे हैं",
+  "inbox.count": "दिख रहे आइटम: {n}",
   "inbox.empty": "अभी किसी चीज़ को आपकी ज़रूरत नहीं है। नए आइटम आते ही यहाँ दिखेंगे।",
   "inbox.emptyFiltered": "इन फ़िल्टर से कोई आइटम नहीं मिलता।",
   "inbox.open": "आपका इंतज़ार",
@@ -332,4 +332,10 @@ export const hi: Messages = {
   "inbox.notice.toTeam": "टीम खोलें",
   "inbox.notice.done": "हो गया",
   "inbox.spec.question": "सवाल {id}: {question}",
+  "inbox.decided": "तय हो गया: {title}",
+  "inbox.access.notYet":
+    "HQ अभी सिर्फ़ वेबसाइट की अनुमति दे सकता है; सीक्रेट और अकाउंट बाद में आएँगे। अभी इसे मना करें और लीड को बताएँ।",
+  "inbox.team.namesIncomplete": "{roles} के हर एजेंट को नाम दें, या सारे नाम खाली छोड़ें।",
+  "inbox.escalation.noteNoMerge": "फिर भी मर्ज करने में नोट नहीं जाता: मर्ज करने के लिए उसे खाली करें।",
+  "diff.patchOf": "{path} में बदलाव",
 };

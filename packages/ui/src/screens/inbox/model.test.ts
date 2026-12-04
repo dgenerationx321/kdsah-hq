@@ -4,6 +4,7 @@ import type { ActionRow, GateRunRow, TeamProposalRow } from "@kdsah-hq/shared";
 import type { ProjectState } from "../../data/selectors.js";
 import {
   escalationPayload,
+  incompleteNames,
   inboxItems,
   isNotice,
   isRevert,
@@ -144,10 +145,14 @@ describe("payloads", () => {
     expect(teamEditPayload(edited)).toEqual({
       agents: [{ role: "frontend-dev", count: 2, cli: "claude", names: ["Asha", "Kabir"] }],
     });
-    // One name for two agents: HQ names them.
-    expect(teamEditPayload([{ ...fe, count: 2, names: ["Asha"] }])).toEqual({
-      agents: [{ role: "frontend-dev", count: 2, cli: "claude" }],
-    });
+    // One name for two agents: not a change on its own, and refused until every agent has one.
+    const half = [
+      { ...fe, count: 1 },
+      { ...be, names: ["Ravi"] },
+    ];
+    expect(incompleteNames(half)).toEqual(["backend-dev"]);
+    expect(teamEdited(proposal, [fe, { ...be, names: ["Ravi"] }])).toBe(false);
+    expect(incompleteNames(edited)).toEqual([]);
     expect(teamEditPayload([{ ...fe, keep: false }])).toBeUndefined();
   });
 

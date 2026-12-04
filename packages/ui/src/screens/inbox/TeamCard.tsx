@@ -6,6 +6,7 @@ import { Button } from "../../components/Button.js";
 import { TextArea } from "../../components/TextArea.js";
 import type { ProjectState } from "../../data/selectors.js";
 import {
+  incompleteNames,
   sendBack,
   teamEdited,
   teamEditPayload,
@@ -157,7 +158,7 @@ const DraftPlan = ({ state }: { state: ProjectState }) => {
   const tasksOf = (id: string): DraftTask[] =>
     Object.values(state.draftTasks)
       .filter((task) => task.milestoneId === id)
-      .sort((a, b) => a.id.localeCompare(b.id));
+      .sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
   return (
     <section className="flex flex-col gap-2" data-testid="draft-plan">
       <h4 className="text-sm font-medium">{t("inbox.team.plan")}</h4>
@@ -243,6 +244,7 @@ export const TeamCard = ({
   const p = proposal.proposal;
   const edit = teamEditPayload(rows);
   const changed = teamEdited(proposal, rows);
+  const unnamed = incompleteNames(rows);
   const back = sendBack(comment);
   return (
     <div className="flex flex-col gap-4">
@@ -322,10 +324,15 @@ export const TeamCard = ({
                     action={decider.passkey}
                     variant="primary"
                     label={t("inbox.team.sendEdit")}
-                    disabled={!changed || edit === undefined}
+                    disabled={!changed || edit === undefined || unnamed.length > 0}
                     onConfirm={() => void decider.decide("edit", edit)}
                   />
                 </div>
+                {unnamed.length === 0 ? null : (
+                  <p className="text-xs text-danger" role="alert">
+                    {t("inbox.team.namesIncomplete", { roles: unnamed.join(", ") })}
+                  </p>
+                )}
               </div>
             ) : null}
             <div className="flex flex-col gap-2">

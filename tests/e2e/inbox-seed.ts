@@ -32,7 +32,8 @@ const task = (taskId: string, title: string, role: string): HqEvent =>
     title,
     body: title,
     role,
-    files: ["src/**"],
+    // Each task its own folder: the draft task must not overlap approved ones (the plan check).
+    files: [`src/${taskId.toLowerCase()}/**`],
     needs: [],
     size: "S",
     acceptance: ["Works as described"],

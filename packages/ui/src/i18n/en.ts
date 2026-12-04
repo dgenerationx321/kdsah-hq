@@ -257,7 +257,7 @@ export const en = {
   "inbox.filter.open": "Needs you",
   "inbox.filter.resolved": "Decided",
   "inbox.filter.all": "All",
-  "inbox.count": "{n} items shown",
+  "inbox.count": "Items shown: {n}",
   "inbox.empty": "Nothing needs you right now. New items appear here as they arrive.",
   "inbox.emptyFiltered": "No item matches these filters.",
   "inbox.open": "Needs you",
@@ -338,6 +338,12 @@ export const en = {
   "inbox.notice.toTeam": "Open Team",
   "inbox.notice.done": "Done",
   "inbox.spec.question": "{id}. {question}",
+  "inbox.decided": "Decided: {title}",
+  "inbox.access.notYet":
+    "HQ can grant websites today; secrets and accounts come later. Deny this for now and tell the lead.",
+  "inbox.team.namesIncomplete": "Give every agent of {roles} a name, or leave all names empty.",
+  "inbox.escalation.noteNoMerge": "Merge anyway sends no note: clear it to merge.",
+  "diff.patchOf": "Changes in {path}",
 } as const;
 
 export type MessageKey = keyof typeof en;

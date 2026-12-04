@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import type { ActionRow, GateKind, GateRunRow, JsonValue, ResolveDecision } from "@kdsah-hq/shared";
 import { errorText, type ErrorText } from "../../app/errors.js";
 import { useFormat } from "../../app/format.js";
@@ -9,6 +9,7 @@ import {
   type PasskeyAction,
 } from "../../app/passkey.js";
 import { useT } from "../../app/prefs.js";
+import { Button } from "../../components/Button.js";
 import { StatusBadge, type Status } from "../../components/StatusGlyph.js";
 import { useHq } from "../../data/react.js";
 import type { MessageKey } from "../../i18n/en.js";
@@ -21,14 +22,21 @@ export interface Decider {
   decide(decision: ResolveDecision, payload?: JsonValue, head?: string): Promise<void>;
 }
 
+/**
+ * Told when a decision on an item went through (the Inbox announces it and moves focus on, since a
+ * decided item leaves the "Needs you" list with the focused button in it).
+ */
+export const DecidedContext = createContext<(action: ActionRow) => void>(() => undefined);
+
 /** The passkey ceremony bound to one Inbox item. */
 export const useDecider = (projectId: string, action: ActionRow): Decider => {
   const passkey = usePasskeyAction();
+  const decided = useContext(DecidedContext);
   return {
     passkey,
     decide: async (decision, payload, head) => {
       const body = { decision, ...(payload === undefined ? {} : { payload }) };
-      await passkey.run(
+      const answer = await passkey.run(
         // `head`: the PR head the card showed; HQ refuses the challenge if a newer push came (ADR 0051).
         { projectId, actionId: action.id, ...body, ...(head === undefined ? {} : { head }) },
         (api, approval) =>
@@ -38,6 +46,7 @@ export const useDecider = (projectId: string, action: ActionRow): Decider => {
             { ...body, approval },
           ),
       );
+      if (answer !== undefined) decided(action);
     },
   };
 };
@@ -85,12 +94,11 @@ export const LongText = ({ text, label }: { text: string; label: string }) => (
 );
 
 /** A read the card needs from the daemon (the spec, a review, a diff): loading, its answer or why not. */
-// The caller names what the route answers, as with `api.get<T>`.
-// eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters
-export const useRead = <T,>(path: string | undefined): { data?: T; error?: ErrorText } => {
+export const useRead = <T,>(path: string | undefined): Read<T> => {
   const hq = useHq();
   const t = useT();
   const [state, setState] = useState<{ data?: T; error?: ErrorText }>({});
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (path === undefined) return;
     const api = hq.api();
@@ -108,20 +116,43 @@ export const useRead = <T,>(path: string | undefined): { data?: T; error?: Error
     return () => {
       live = false;
     };
-  }, [hq, path, t]);
-  return state;
+  }, [hq, path, t, attempt]);
+  return {
+    ...state,
+    reload: () => {
+      setAttempt((n) => n + 1);
+    },
+  };
 };
+
+export interface Read<T> {
+  data?: T;
+  error?: ErrorText;
+  /** Asks again (after a failure: a provider hiccup, HQ restarting). */
+  reload?: () => void;
+}
 
 /** What a read shows while loading or after failing; the children once it has data. */
 export const ReadState = <T,>({
   read,
   children,
 }: {
-  read: { data?: T; error?: ErrorText };
+  read: Read<T>;
   children: (data: T) => ReactNode;
 }) => {
   const t = useT();
-  if (read.error !== undefined) return <ErrorNote error={read.error} />;
+  if (read.error !== undefined) {
+    return (
+      <div className="flex flex-col items-start gap-2">
+        <ErrorNote error={read.error} />
+        {read.reload === undefined ? null : (
+          <Button size="sm" onClick={read.reload}>
+            {t("conn.retry")}
+          </Button>
+        )}
+      </div>
+    );
+  }
   if (read.data === undefined) return <p className="text-sm text-text-muted">{t("app.loading")}</p>;
   return <>{children(read.data)}</>;
 };

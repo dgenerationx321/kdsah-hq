@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { ActionKind, ActionRow } from "@kdsah-hq/shared";
 import { useFormat, useNow } from "../app/format.js";
 import { useT } from "../app/prefs.js";
@@ -17,7 +17,7 @@ import {
   openCounts,
   type StatusFilter,
 } from "./inbox/model.js";
-import { ResolvedLine } from "./inbox/parts.js";
+import { DecidedContext, ResolvedLine } from "./inbox/parts.js";
 import { AccessCard, NoticeCard, QuestionCard } from "./inbox/SimpleCards.js";
 import { MilestoneCard, SpecCard } from "./inbox/SpecCard.js";
 import { TeamCard } from "./inbox/TeamCard.js";
@@ -73,12 +73,15 @@ const Item = ({
   action,
   state,
   expanded,
+  mounted,
   onToggle,
 }: {
   projectId: string;
   action: ActionRow;
   state: ProjectState;
   expanded: boolean;
+  /** Opened before: the card stays mounted while closed, so typed answers and notes survive. */
+  mounted: boolean;
   onToggle: () => void;
 }) => {
   const t = useT();
@@ -97,6 +100,7 @@ const Item = ({
           type="button"
           aria-expanded={expanded}
           aria-controls={`${id}-card`}
+          data-inbox-header
           onClick={onToggle}
           // The heading carries the outline; its text is content (an agent's words), set in the UI face.
           className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 py-3 text-left font-ui text-sm hover:bg-raised"
@@ -121,7 +125,7 @@ const Item = ({
         </button>
       </h3>
       <div id={`${id}-card`} hidden={!expanded} className="pb-4 pl-6">
-        {expanded ? (
+        {expanded || mounted ? (
           <div className="flex flex-col gap-3">
             <ResolvedLine action={action} />
             <Card projectId={projectId} action={action} state={state} />
@@ -143,6 +147,32 @@ export const Inbox = ({ projectId }: { projectId: string }) => {
   const [kinds, setKinds] = useState<ActionKind[]>([]);
   // The item the user opened; until they choose, the newest open one.
   const [chosen, setChosen] = useState<string | null>();
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
+  const [announce, setAnnounce] = useState("");
+  // An item just decided: once it leaves the list, focus moves to the next item (or the list).
+  const leaving = useRef<string | undefined>(undefined);
+  const list = useRef<HTMLDivElement>(null);
+  const onDecided = useCallback(
+    (action: ActionRow) => {
+      setAnnounce(t("inbox.decided", { title: action.title }));
+      leaving.current = action.id;
+    },
+    [t],
+  );
+
+  const visibleIds =
+    state === undefined
+      ? ""
+      : inboxItems(state, { status, kinds })
+          .map((a) => a.id)
+          .join(" ");
+  useEffect(() => {
+    const id = leaving.current;
+    if (id === undefined || visibleIds.split(" ").includes(id)) return;
+    leaving.current = undefined;
+    const next = list.current?.querySelector<HTMLElement>("[data-inbox-header]");
+    (next ?? list.current)?.focus();
+  }, [visibleIds]);
 
   if (state === undefined) {
     return <p className="text-sm text-text-muted">{t("app.loadingProject")}</p>;
@@ -195,31 +225,38 @@ export const Inbox = ({ projectId }: { projectId: string }) => {
           })}
         </div>
       </div>
-      <DataPanel>
-        <p className="sr-only" role="status">
-          {t("inbox.count", { n: items.length })}
-        </p>
-        {items.length === 0 ? (
-          <p className="text-sm text-text-muted" data-testid="inbox-empty">
-            {t(status === "open" && kinds.length === 0 ? "inbox.empty" : "inbox.emptyFiltered")}
+      <div ref={list} tabIndex={-1} className="outline-none">
+        <DataPanel>
+          <p className="sr-only" role="status">
+            {announce === "" ? t("inbox.count", { n: items.length }) : announce}
           </p>
-        ) : (
-          <ul data-testid="inbox">
-            {items.map((action) => (
-              <Item
-                key={action.id}
-                projectId={projectId}
-                action={action}
-                state={state}
-                expanded={expanded === action.id}
-                onToggle={() => {
-                  setChosen(expanded === action.id ? null : action.id);
-                }}
-              />
-            ))}
-          </ul>
-        )}
-      </DataPanel>
+          {items.length === 0 ? (
+            <p className="text-sm text-text-muted" data-testid="inbox-empty">
+              {t(status === "open" && kinds.length === 0 ? "inbox.empty" : "inbox.emptyFiltered")}
+            </p>
+          ) : (
+            <DecidedContext value={onDecided}>
+              <ul data-testid="inbox">
+                {items.map((action) => (
+                  <Item
+                    key={action.id}
+                    projectId={projectId}
+                    action={action}
+                    state={state}
+                    expanded={expanded === action.id}
+                    mounted={opened.has(action.id)}
+                    onToggle={() => {
+                      setAnnounce("");
+                      if (expanded !== undefined) setOpened(new Set([...opened, expanded]));
+                      setChosen(expanded === action.id ? null : action.id);
+                    }}
+                  />
+                ))}
+              </ul>
+            </DecidedContext>
+          )}
+        </DataPanel>
+      </div>
     </div>
   );
 };

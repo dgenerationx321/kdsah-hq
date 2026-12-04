@@ -67,7 +67,11 @@ export const DiffView = ({ diff }: { diff: PrDiff }) => {
               {file.patch === undefined ? (
                 <p className="px-2 pb-2 text-xs text-text-muted">{t("diff.noPatch")}</p>
               ) : (
-                <pre className="num max-h-80 overflow-auto border-t border-border px-2 py-1.5 text-xs leading-5">
+                <pre
+                  className="num max-h-80 overflow-auto border-t border-border px-2 py-1.5 text-xs leading-5"
+                  tabIndex={0}
+                  aria-label={t("diff.patchOf", { path: file.path })}
+                >
                   {file.patch.split("\n").map((line, i) => (
                     <PatchLine key={i} line={line} />
                   ))}
@@ -120,9 +124,11 @@ export const MergeCard = ({
   const decider = useDecider(projectId, action);
   const open = action.status === "open";
   const revert = isRevert(action);
+  // Read again whenever the PR's head moves: the card always shows the push the passkey would bind.
+  const head = prOf(state, action)?.headSha;
   const read = useRead<PrDiff>(
     open && action.prNumber !== undefined
-      ? `/api/projects/${encodeURIComponent(projectId)}/prs/${String(action.prNumber)}/diff`
+      ? `/api/projects/${encodeURIComponent(projectId)}/prs/${String(action.prNumber)}/diff?at=${head ?? ""}`
       : undefined,
   );
   return (
@@ -192,7 +198,9 @@ export const EscalationCard = ({
           <div className="flex w-full flex-col gap-3">
             <TextArea
               label={t("inbox.escalation.note")}
-              hint={t("inbox.escalation.noteHint")}
+              hint={t(
+                note.trim() === "" ? "inbox.escalation.noteHint" : "inbox.escalation.noteNoMerge",
+              )}
               value={note}
               maxLength={3000}
               onChange={(e) => {
@@ -212,6 +220,8 @@ export const EscalationCard = ({
               <PasskeyButton
                 action={decider.passkey}
                 label={t("inbox.escalation.mergeAnyway")}
+                // Merge anyway carries no note: a typed one would be lost.
+                disabled={note.trim() !== ""}
                 onConfirm={() => {
                   choose("merge_anyway");
                 }}

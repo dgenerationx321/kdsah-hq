@@ -57,25 +57,36 @@ test("filters by kind and status; the newest open item is open first", async ({ 
   await open(page);
   const items = page.getByTestId("inbox-item");
   await expect(items.first().getByRole("button").first()).toHaveAttribute("aria-expanded", "true");
+  const before = await items.count();
   const filters = page.getByRole("group", { name: "Filters" });
   await filters.getByRole("button", { name: /^Merge/u, pressed: false }).click();
   await expect(items).toHaveCount(1);
   await expect(items.first()).toContainText("Product grid with filters");
   await filters.getByRole("button", { name: /^Merge/u, pressed: true }).click();
-  expect(await items.count()).toBeGreaterThan(5);
+  await expect(items).toHaveCount(before);
 });
 
 test("a question is answered with the passkey", async ({ page }) => {
   const key = await usePasskey(page);
   await open(page);
-  const item = await openItem(page, "out-of-stock products");
+  // Under the default "Needs you" filter: the decided item leaves the list and focus moves on.
+  const item = page.getByTestId("inbox-item").filter({ hasText: "out-of-stock products" });
+  await item.getByRole("button").first().click();
   await expect(item).toContainText("Show them greyed out");
   await page.screenshot({ path: `${SHOTS}inbox-question-dark-en.png`, fullPage: true });
   const before = await key.signCount();
   await item.getByLabel("Your answer").fill("Show them greyed out, with a note.");
   await item.getByRole("button", { name: "Send answer" }).click();
-  await expect(item.getByTestId("resolved")).toContainText("Answered");
+  await expect(item).toHaveCount(0);
+  await expect(page.getByText("Decided: Should out-of-stock")).toBeAttached();
+  expect(await page.evaluate(() => document.activeElement?.hasAttribute("data-inbox-header"))).toBe(
+    true,
+  );
   expect(await key.signCount()).toBeGreaterThan(before);
+  await page.getByText("Decided", { exact: true }).click();
+  await expect(
+    page.getByTestId("inbox-item").filter({ hasText: "out-of-stock products" }),
+  ).toBeVisible();
 });
 
 test("an access request is allowed for this agent", async ({ page }) => {
@@ -88,7 +99,7 @@ test("an access request is allowed for this agent", async ({ page }) => {
   await expect(item.getByTestId("resolved")).toContainText("Approved");
 });
 
-test("the spec shows in full with its questions, and is sent back with a comment", async ({
+test("the spec shows in full with its questions, and is approved with the answers", async ({
   page,
 }) => {
   await usePasskey(page);
@@ -97,12 +108,12 @@ test("the spec shows in full with its questions, and is sent back with a comment
   await expect(item.getByRole("region", { name: "The spec" })).toContainText("A small shop");
   await expect(item.getByLabel("Q1. Which payment provider?")).toHaveValue("Stripe test mode");
   await page.screenshot({ path: `${SHOTS}inbox-spec-dark-en.png`, fullPage: true });
-  await item.getByLabel("What should change").fill("Add guest checkout to the goal.");
-  await item.getByRole("button", { name: "Send back" }).click();
-  await expect(item.getByTestId("resolved")).toContainText("Sent back");
+  await item.getByLabel("Q1. Which payment provider?").fill("Razorpay test mode");
+  await item.getByRole("button", { name: "Approve the spec with these answers" }).click();
+  await expect(item.getByTestId("resolved")).toContainText("Approved");
 });
 
-test("the team card shows agents, estimate and the draft plan; it can be edited or sent back", async ({
+test("the team card shows agents, estimate and the draft plan; it is approved with an edit", async ({
   page,
 }) => {
   await usePasskey(page);
@@ -115,9 +126,12 @@ test("the team card shows agents, estimate and the draft plan; it can be edited 
   await item.getByRole("button", { name: "टीम बदलें" }).click();
   await expect(item.getByTestId("team-edit")).toBeVisible();
   await page.screenshot({ path: `${SHOTS}inbox-team-light-hi.png`, fullPage: true });
-  await item.getByLabel("क्या बदलना चाहिए").fill("Keep one frontend developer for now.");
-  await item.getByRole("button", { name: "वापस भेजें" }).click();
-  await expect(item.getByTestId("resolved")).toContainText("वापस भेजा");
+  // One name of two is refused until both are given.
+  await item.getByLabel("नाम 1 (वैकल्पिक)").first().fill("Asha");
+  await expect(item.getByRole("alert")).toContainText("frontend-dev");
+  await item.getByLabel("नाम 2 (वैकल्पिक)").fill("Diya");
+  await item.getByRole("button", { name: "इन बदलावों के साथ मंज़ूर करें" }).click();
+  await expect(item.getByTestId("resolved")).toContainText("बदलावों के साथ मंज़ूर");
 });
 
 test("a merge shows its gates; without a git provider the diff says why and Merge waits", async ({
