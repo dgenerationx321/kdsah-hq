@@ -88,6 +88,12 @@ export const en = {
   "kind.budget": "Budget",
   "kind.escalation": "Escalation",
 
+  "lobby.pauseNamed": "Pause {name}",
+  "lobby.resumeNamed": "Resume {name}",
+  "lobby.needsYouNamed": "{name}: Needs you {n}",
+  "lobby.milestonesNamed": "{name}: milestones",
+  "app.loadingProject": "Loading the project…",
+  "conn.retry": "Try again",
   "prefs.theme": "Theme",
   "prefs.theme.system": "System",
   "prefs.theme.light": "Light",

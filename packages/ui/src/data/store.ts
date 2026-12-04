@@ -123,6 +123,8 @@ interface Session {
   socket?: ProjectSocket;
   /** A new snapshot is loading: events are ignored until a fresh socket replays from it. */
   resyncing: boolean;
+  /** Its snapshot failed: the next open (a screen holding it again, or Retry) starts afresh. */
+  failed?: boolean;
 }
 
 /**
@@ -178,11 +180,16 @@ export const createHq = (
     store.setState({ auth: "missing", connections: {} });
   };
 
-  const fail = (id: string, error: unknown): void => {
+  const fail = (id: string, session: Session, error: unknown): void => {
     if (error instanceof ApiError && error.status === 401) {
       unauthorized();
       return;
     }
+    // A failure of a session that was closed or replaced since says nothing about the current one.
+    if (sessions.get(id) !== session) return;
+    session.failed = true;
+    session.socket?.close();
+    delete session.socket;
     const message = error instanceof Error ? error.message : String(error);
     const fix = error instanceof ApiError ? error.fix : undefined;
     setConnection(id, {
@@ -275,7 +282,7 @@ export const createHq = (
       openSocket(id, session);
     } catch (error) {
       session.resyncing = false;
-      fail(id, error);
+      fail(id, session, error);
     }
   }
 
@@ -308,14 +315,20 @@ export const createHq = (
   };
 
   const openProject = async (id: string): Promise<void> => {
-    if (api === undefined || sessions.has(id)) return;
+    if (api === undefined) return;
+    const existing = sessions.get(id);
+    if (existing !== undefined && existing.failed !== true) return;
+    existing?.socket?.close();
     const session: Session = { resyncing: false };
     sessions.set(id, session);
-    setConnection(id, { status: "loading" });
+    // A fresh start: the last failure's message goes.
+    store.setState((s) => ({
+      connections: { ...s.connections, [id]: { status: "loading", lastEventId: 0 } },
+    }));
     try {
       if (!(await loadSnapshot(id, session))) return;
     } catch (error) {
-      fail(id, error);
+      fail(id, session, error);
       return;
     }
     if (live(id, session)) openSocket(id, session);

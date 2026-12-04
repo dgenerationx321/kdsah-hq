@@ -48,8 +48,11 @@ export const RunToggle = ({
   projectId,
   size = "md",
   all = false,
+  name,
 }: {
   projectId: string;
+  /** The project's name, so each row's button says which project it acts on (Lobby). */
+  name?: string;
   size?: "sm" | "md";
   /** The HUD's wording: "Pause all" / "Resume all" (§1.15) rather than the Lobby's "Pause" / "Resume". */
   all?: boolean;
@@ -91,6 +94,11 @@ export const RunToggle = ({
         variant="secondary"
         disabled={busy}
         aria-busy={busy}
+        aria-label={
+          name === undefined
+            ? undefined
+            : t(paused ? "lobby.resumeNamed" : "lobby.pauseNamed", { name })
+        }
         onClick={() => void toggle()}
       >
         {label}

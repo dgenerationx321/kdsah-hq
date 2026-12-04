@@ -87,6 +87,12 @@ export const hi: Messages = {
   "kind.budget": "बजट",
   "kind.escalation": "एस्केलेशन",
 
+  "lobby.pauseNamed": "{name} रोकें",
+  "lobby.resumeNamed": "{name} फिर चलाएँ",
+  "lobby.needsYouNamed": "{name}: आपका इंतज़ार {n}",
+  "lobby.milestonesNamed": "{name}: माइलस्टोन",
+  "app.loadingProject": "प्रोजेक्ट लोड हो रहा है…",
+  "conn.retry": "फिर कोशिश करें",
   "prefs.theme": "थीम",
   "prefs.theme.system": "सिस्टम",
   "prefs.theme.light": "लाइट",

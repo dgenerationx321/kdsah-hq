@@ -59,6 +59,14 @@ export const navigate = (path: string): void => {
   if (path === window.location.pathname) return;
   window.history.pushState(null, "", path);
   notify();
+  // A new page in place: start at its top, and move focus to its heading so a screen reader announces
+  // it (the clicked link may be gone). Back and Forward keep the browser's own scroll restoration.
+  window.scrollTo(0, 0);
+  queueMicrotask(() => {
+    requestAnimationFrame(() => {
+      document.querySelector<HTMLElement>("[data-page-heading]")?.focus({ preventScroll: true });
+    });
+  });
 };
 
 /** The current route; re-renders on navigation and on Back / Forward. */

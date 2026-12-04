@@ -30,7 +30,9 @@ const open = async (
 };
 
 const demoRow = (page: Page) =>
-  page.getByTestId("lobby-row").filter({ has: page.getByRole("link", { name: "e2e-studio" }) });
+  page
+    .getByTestId("lobby-row")
+    .filter({ has: page.getByRole("link", { name: "e2e-studio", exact: true }) });
 
 for (const theme of ["dark", "light"] as const) {
   for (const lang of ["en", "hi"] as const) {
@@ -98,6 +100,14 @@ test("every screen is one click away and marked as the current one", async ({ pa
   await expect(page).toHaveURL(/\/inbox$/u);
   await page.getByRole("link", { name: "Lobby" }).click();
   await expect(page.getByTestId("lobby-row")).toHaveCount(2);
+  // Each page names itself in the tab, and focus moves to the new page's heading (the link is gone).
+  await expect(page).toHaveTitle("Lobby · KDSah HQ");
+  await page.getByRole("link", { name: "e2e-studio", exact: true }).click();
+  await expect(page).toHaveTitle("Office · e2e-studio · KDSah HQ");
+  await expect(page.getByRole("heading", { name: "Office", level: 2 })).toBeFocused();
+  // Each Lobby row's button names its project.
+  await page.goBack();
+  await expect(page.getByRole("button", { name: "Pause e2e-studio" })).toBeVisible();
 });
 
 test("pause and resume show at once in the HUD and in the Lobby", async ({ page }) => {
@@ -111,7 +121,7 @@ test("pause and resume show at once in the HUD and in the Lobby", async ({ page 
   await page.getByRole("link", { name: "Lobby" }).click();
   const row = page
     .getByTestId("lobby-row")
-    .filter({ has: page.getByRole("link", { name: "e2e-shop" }) });
+    .filter({ has: page.getByRole("link", { name: "e2e-shop", exact: true }) });
   await expect(row.getByTestId("run-state")).toContainText("Paused");
   await row.getByRole("button", { name: "Resume" }).click();
   await expect(row.getByTestId("run-state")).toContainText("Running");

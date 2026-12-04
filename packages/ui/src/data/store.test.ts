@@ -54,6 +54,7 @@ const world = () => {
   let release: (() => void) | undefined;
   let hold = false;
   let limitsStatus = 200;
+  let snapshotFails = false;
   const api = {
     projects: () => Promise.resolve([]),
     limits: () =>
@@ -63,6 +64,7 @@ const world = () => {
     snapshot: async () => {
       snapshotCalls += 1;
       if (hold) await new Promise<void>((done) => (release = done));
+      if (snapshotFails) throw new ApiError(500, "INTERNAL", "database is locked");
       return snapshotAt(nextSnapshot);
     },
   } as unknown as Api;
@@ -101,6 +103,7 @@ const world = () => {
     hold: (on: boolean) => (hold = on),
     release: () => release?.(),
     refuseToken: () => (limitsStatus = 401),
+    failSnapshots: (on: boolean) => (snapshotFails = on),
     /** Runs every pending timer (the hold grace). */
     runTimers: () => {
       for (const fn of timers.splice(0)) fn();
@@ -195,5 +198,24 @@ describe("store", () => {
     w.runTimers();
     expect(w.sockets[0]?.closed).toBe(true);
     expect(w.hq.store.getState().connections).toEqual({});
+  });
+
+  it("retries a project whose snapshot failed when a screen holds it again", async () => {
+    const w = world();
+    const id = "shop-7f3a2c";
+    await w.hq.boot();
+    w.failSnapshots(true);
+    const lobby = w.hq.hold(id);
+    await tick();
+    expect(w.hq.store.getState().connections[id]?.status).toBe("error");
+    // The next screen holds it within the grace: a fresh start, the old message gone.
+    w.failSnapshots(false);
+    lobby();
+    w.hq.hold(id);
+    await tick();
+    const connection = w.hq.store.getState().connections[id];
+    expect(connection?.error).toBeUndefined();
+    expect(connection?.lastEventId).toBe(5);
+    expect(w.sockets).toHaveLength(1);
   });
 });

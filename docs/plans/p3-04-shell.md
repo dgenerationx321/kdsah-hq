@@ -105,3 +105,9 @@ Two PRs, so each review stays readable:
 ## Dependencies
 
 None new.
+
+## Follow-ups
+
+- Daemon error messages (e.g. a resume refused for a spent budget) reach the page in English; a mapping
+  of known error codes to Hindi and English strings belongs with the screens that show most of them
+  (Inbox, Settings: P3-05, P3-09).

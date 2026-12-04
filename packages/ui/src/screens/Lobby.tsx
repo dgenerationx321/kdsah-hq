@@ -5,6 +5,7 @@ import { useT } from "../app/prefs.js";
 import { PrefsBar } from "../app/PrefsBar.js";
 import { Link, projectPath } from "../app/router.js";
 import { RunBadge, RunToggle } from "../app/run.js";
+import { usePageTitle } from "../app/title.js";
 import { Meter } from "../components/Meter.js";
 import { HudPanel } from "../components/Panel.js";
 import { PixelIcon } from "../components/PixelIcon.js";
@@ -42,6 +43,7 @@ const ProjectRow = ({ project }: { project: ProjectListItem }) => {
           {line !== undefined && line.needsYou > 0 ? (
             <Link
               href={projectPath(project.id, "inbox")}
+              aria-label={t("lobby.needsYouNamed", { name: project.name, n: line.needsYou })}
               className="inline-flex items-center gap-1.5 rounded-sm bg-accent px-2 py-0.5 text-xs font-medium text-on-accent"
             >
               <StatusGlyph status="needsYou" inherit />
@@ -75,6 +77,7 @@ const ProjectRow = ({ project }: { project: ProjectListItem }) => {
           ) : (
             <Meter
               label={t("lobby.milestones")}
+              ariaLabel={t("lobby.milestonesNamed", { name: project.name })}
               value={line.milestones.completed}
               max={line.milestones.total}
               valueText={t("lobby.milestonesValue", {
@@ -86,7 +89,7 @@ const ProjectRow = ({ project }: { project: ProjectListItem }) => {
         </>
       )}
       <div className="justify-self-start md:justify-self-end">
-        <RunToggle projectId={project.id} size="sm" />
+        <RunToggle projectId={project.id} size="sm" name={project.name} />
       </div>
     </li>
   );
@@ -96,6 +99,7 @@ const ProjectRow = ({ project }: { project: ProjectListItem }) => {
 export const Lobby = () => {
   const t = useT();
   const hq = useHq();
+  usePageTitle([t("hud.lobby"), t("app.name")]);
   const projects = useHqState((s) => s.projects);
   const machine = useHqState((s) => s.limits?.machine);
   const needsYou = useHqState((s) =>
@@ -123,7 +127,9 @@ export const Lobby = () => {
       <HudPanel>
         <div className="flex flex-wrap items-end justify-between gap-6">
           <div className="flex flex-col gap-2">
-            <h1>{t("app.name")}</h1>
+            <h1 data-page-heading tabIndex={-1}>
+              {t("app.name")}
+            </h1>
             <p className="text-sm text-text-muted">{t("app.tagline")}</p>
           </div>
           <div className="flex flex-wrap items-end gap-6">

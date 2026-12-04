@@ -1,4 +1,10 @@
-import { lobbySummary, runningAgents, type UiProjections, type ViewState } from "@kdsah-hq/core";
+import {
+  lobbySummary,
+  runningAgents,
+  WORKING,
+  type UiProjections,
+  type ViewState,
+} from "@kdsah-hq/core";
 import type {
   ActionRow,
   AgentView,
@@ -29,7 +35,7 @@ export const figures = (state: ProjectState, now: Date): LobbySummary =>
 export const projectStatus = (state: ProjectState): ProjectStatusRow | undefined =>
   state.projectStatus.current;
 
-/** The team in hire order (the order `1`–`9` select), without stopped agents. */
+/** The team by hire time, then id (the order `1`–`9` select), without stopped agents. */
 export const teamOrder = (state: ProjectState): AgentView[] =>
   Object.values(state.agents)
     .filter((a) => a.status !== "stopped")
@@ -47,11 +53,8 @@ export const workingNow = (state: ProjectState): WorkingAgent[] => {
   const running = runningAgents(state.agents, state.tasks);
   const held = new Map<string, TaskRow>();
   for (const task of Object.values(state.tasks)) {
-    if (
-      task.assignee !== undefined &&
-      (task.status === "in_progress" || task.status === "assigned")
-    )
-      held.set(task.assignee, task);
+    // The same rule as the "working" count: a task in progress, in checks or in gates.
+    if (task.assignee !== undefined && WORKING.has(task.status)) held.set(task.assignee, task);
   }
   return teamOrder(state).flatMap((agent, i) => {
     if (!running.has(agent.id)) return [];

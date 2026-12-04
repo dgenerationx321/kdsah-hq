@@ -158,7 +158,9 @@ const Merges = ({ state }: { state: ProjectState }) => {
 export const Home = ({ projectId }: { projectId: string }) => {
   const t = useT();
   const state = useHqState((s) => s.connections[projectId]?.state);
-  if (state === undefined) return null;
+  if (state === undefined) {
+    return <p className="text-sm text-text-muted">{t("app.loadingProject")}</p>;
+  }
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
       <DataPanel title={t("home.now")}>
