@@ -22,6 +22,7 @@ const Team = lazy(() => import("../screens/Team.js").then((m) => ({ default: m.T
 const Timeline = lazy(() =>
   import("../screens/Timeline.js").then((m) => ({ default: m.Timeline })),
 );
+const Prs = lazy(() => import("../screens/Prs.js").then((m) => ({ default: m.Prs })));
 const AgentDrawer = lazy(() =>
   import("./AgentDrawer.js").then((m) => ({ default: m.AgentDrawer })),
 );
@@ -52,6 +53,8 @@ const ScreenBody = ({ projectId, screen }: { projectId: string; screen: Screen }
     <Team projectId={projectId} />
   ) : screen === "timeline" ? (
     <Timeline projectId={projectId} />
+  ) : screen === "prs" ? (
+    <Prs projectId={projectId} />
   ) : screen === "prd" ? (
     <Prd projectId={projectId} />
   ) : (

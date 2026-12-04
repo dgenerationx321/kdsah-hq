@@ -48,6 +48,20 @@ const working = (taskId: string, agentId: string, slug: string): HqEvent[] => [
   { type: "agent.state", agentId, status: "working" } as unknown as HqEvent,
 ];
 
+/** A task's whole way to done (§2.1), so the PRs screen can offer to revert it. */
+const toDone = (taskId: string, agentId: string): HqEvent[] => [
+  { type: "task.assigned", taskId, agentId, branch: `${agentId}/${taskId}` } as unknown as HqEvent,
+  ...(
+    [
+      ["assigned", "in_progress"],
+      ["in_progress", "checks"],
+      ["checks", "gates"],
+      ["gates", "ready_to_merge"],
+      ["ready_to_merge", "done"],
+    ] as const
+  ).map(([from, to]) => ({ type: "task.status", taskId, from, to }) as unknown as HqEvent),
+];
+
 const merged = (prNumber: number, taskId: string, title: string, agentId: string): HqEvent[] => [
   {
     type: "pr.opened",
@@ -85,6 +99,8 @@ export const DEMO_EVENTS: HqEvent[] = [
   task("M2-T02", "Cart API with stock checks", "backend-dev"),
   ...merged(1, "M1-T01", "App shell with routing", "meera"),
   ...merged(2, "M1-T02", "Health route and database setup", "kabir"),
+  ...toDone("M1-T01", "meera"),
+  ...toDone("M1-T02", "kabir"),
   { type: "milestone.completed", milestoneId: "M1", actionId: "act_mile01" } as unknown as HqEvent,
   ...working("M2-T01", "meera", "product-grid"),
   ...working("M2-T02", "kabir", "cart-api"),

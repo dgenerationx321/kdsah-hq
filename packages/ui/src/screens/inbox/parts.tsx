@@ -192,6 +192,9 @@ export const GateReports = ({ runs }: { runs: readonly GateRunRow[] }) => {
             <span className="num text-xs text-text-muted">
               {t("inbox.round", { n: run.round })}
             </span>
+            {run.reset === true ? (
+              <span className="text-xs text-text-muted">{t("inbox.runReset")}</span>
+            ) : null}
           </div>
           {run.report === undefined || run.report.findings.length === 0 ? null : (
             <ul className="flex flex-col gap-1 border-l-2 border-border pl-3 text-xs">
