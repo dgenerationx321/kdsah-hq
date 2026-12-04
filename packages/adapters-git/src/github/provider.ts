@@ -306,7 +306,8 @@ export const createGithubProvider = (input: {
       if (!SHA_PATTERN.test(head)) {
         throw new HqError("VALIDATION_FAILED", `"${head}" is not a commit id`);
       }
-      const base = encodeURIComponent(await branch());
+      // Each path segment encoded, the slashes of a branch like release/x kept.
+      const base = (await branch()).split("/").map(encodeURIComponent).join("/");
       const answer = parse(
         CompareSchema,
         await client.rest("GET", `${repoPath}/compare/${base}...${head}`),

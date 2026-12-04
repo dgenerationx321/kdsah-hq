@@ -35,7 +35,7 @@ export const Passkeys = () => {
   usePageTitle([t("passkeys.title"), t("app.name")]);
   const [list, setList] = useState<PasskeySummary[]>();
   const [loadError, setLoadError] = useState<ErrorText>();
-  const [name, setName] = useState(() => t("passkeys.defaultName"));
+  const [name, setName] = useState("");
   const [phase, setPhase] = useState<AddPhase>("idle");
   const [error, setError] = useState<ErrorText>();
   const support = passkeySupport();
@@ -109,7 +109,12 @@ export const Passkeys = () => {
 
       <DataPanel title={t("passkeys.listTitle")}>
         {loadError !== undefined ? (
-          <ErrorNote error={loadError} />
+          <div className="flex flex-col items-start gap-2">
+            <ErrorNote error={loadError} alert />
+            <Button size="sm" onClick={() => void load()}>
+              {t("conn.retry")}
+            </Button>
+          </div>
         ) : list === undefined ? (
           <p className="text-sm text-text-muted">{t("app.loading")}</p>
         ) : list.length === 0 ? (
@@ -153,6 +158,7 @@ export const Passkeys = () => {
             label={t("passkeys.name")}
             hint={t("passkeys.nameHint")}
             value={name}
+            placeholder={t("passkeys.defaultName")}
             maxLength={60}
             autoComplete="off"
             onChange={(event) => {
@@ -178,8 +184,8 @@ export const Passkeys = () => {
             {status === undefined ? null : (
               <p className={phase === "added" ? "text-ok" : "text-text-muted"}>{status}</p>
             )}
-            {phase === "error" && error !== undefined ? <ErrorNote error={error} /> : null}
           </div>
+          {phase === "error" && error !== undefined ? <ErrorNote error={error} alert /> : null}
         </form>
       </DataPanel>
 

@@ -2,8 +2,8 @@ import { PR_DIFF_LIMITS, type PrDiff, type PrDiffFile } from "@kdsah-hq/shared";
 
 /**
  * Applies the PR diff limits (ADR 0051) to the files a provider sent: at most `maxFiles` files, a patch
- * over `maxPatchBytes` left out (the file stays listed with its counts), and patches stop once
- * `maxTotalPatchBytes` is reached. `truncated` is true when anything was left out, here or by the
+ * over `maxPatchBytes` left out (the file stays listed with its counts), and a patch that would take
+ * the total past `maxTotalPatchBytes` left out too (smaller later ones still fit). `truncated` is true when anything was left out, here or by the
  * provider itself (`providerTruncated`).
  */
 export const capDiff = (input: {

@@ -33,6 +33,7 @@ const CompareSchema = z.looseObject({
         deleted_file: z.boolean(),
         diff: z.string().nullish(),
         too_large: z.boolean().nullish(),
+        collapsed: z.boolean().nullish(),
       }),
     )
     .default([]),
@@ -295,6 +296,8 @@ export const createGitlabProvider = (input: {
         await client.rest("GET", `${projectPath}/repository/compare?${query.toString()}`),
         "the compare",
       );
+      // A second call: if the default branch moved in between, `base` may be a newer merge base than
+      // the compare used. The files are still exactly the compare's (ADR 0051).
       const refs = new URLSearchParams();
       refs.append("refs[]", target);
       refs.append("refs[]", head);
@@ -306,7 +309,10 @@ export const createGitlabProvider = (input: {
       return capDiff({
         base: base.id,
         head,
-        providerTruncated: answer.compare_timeout === true,
+        // A file GitLab left out (too large, collapsed) has no hunks to count: say the diff is cut.
+        providerTruncated:
+          answer.compare_timeout === true ||
+          answer.diffs.some((d) => d.too_large === true || d.collapsed === true),
         files: answer.diffs.map((d) => {
           const patch = d.diff ?? "";
           return {
@@ -320,7 +326,8 @@ export const createGitlabProvider = (input: {
                   ? "renamed"
                   : "modified",
             ...countLines(patch),
-            ...(patch === "" || d.too_large === true ? {} : { patch }),
+            // Only real hunks: a binary file's "Binary files … differ" line is no patch.
+            ...(/^@@/mu.test(patch) && d.too_large !== true ? { patch } : {}),
           };
         }),
       });

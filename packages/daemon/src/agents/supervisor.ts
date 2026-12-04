@@ -319,7 +319,8 @@ export const createAgentSupervisor = (deps: {
   };
 
   /** PR diffs by project, PR and head (ADR 0051): a head never changes, so neither does its diff. */
-  const diffCache = new Map<string, PrDiff>();
+  // The promise is cached, so two requests at once make one provider call; a failure is not kept.
+  const diffCache = new Map<string, Promise<PrDiff>>();
 
   const runtimeFor = (projectId: string): AgentRuntime => {
     const runtime = lookup(projectId);
@@ -1845,13 +1846,16 @@ export const createAgentSupervisor = (deps: {
       }
       const runtime = runtimeFor(projectId);
       const provider = runtime.provider.forUserAction?.() ?? runtime.provider;
-      const diff = await provider.diff(prNumber, row.headSha);
+      const diff = provider.diff(prNumber, row.headSha);
       diffCache.set(key, diff);
       while (diffCache.size > DIFF_CACHE_SIZE) {
         const oldest = diffCache.keys().next().value;
         if (oldest === undefined) break;
         diffCache.delete(oldest);
       }
+      diff.catch(() => {
+        if (diffCache.get(key) === diff) diffCache.delete(key);
+      });
       return diff;
     },
     startPolling() {

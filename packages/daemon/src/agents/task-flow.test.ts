@@ -297,6 +297,15 @@ describe("task flow: agent PR → checks → merge item → user decision", () =
       `/api/projects/${s.projectId}/prs/${String(item.prNumber)}/diff`,
     );
     expect(await again.json()).toEqual(diff);
+    // The passkey confirms only the head the user saw: an older one is refused (ADR 0051).
+    const options = (head: string) =>
+      h.api(s.daemon, "/api/approvals/options", {
+        body: { projectId: s.projectId, actionId: item.id, decision: "approve", head },
+      });
+    expect((await options(diff.head)).status).toBe(200);
+    const stale = await options("0".repeat(40));
+    expect(stale.status).toBe(409);
+    expect(await stale.json()).toMatchObject({ code: "CONFLICT" });
     expect((await h.api(s.daemon, `/api/projects/${s.projectId}/prs/999/diff`)).status).toBe(404);
     expect((await h.api(s.daemon, `/api/projects/${s.projectId}/prs/x1/diff`)).status).toBe(400);
   });

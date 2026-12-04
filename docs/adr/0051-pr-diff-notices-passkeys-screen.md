@@ -38,6 +38,12 @@ showed up while the Inbox was being planned:
    - Results are kept in a small cache keyed by project, PR and head. A commit never changes, so neither
      does its diff.
    - Errors: 409 when no provider is wired, 404 for a PR HQ does not know, 400 for a bad number.
+   - Two requests at once share one provider call (the pending answer is cached; a failure is not).
+   - `POST /api/approvals/options` takes the `head` of the diff the card shows. If the PR has moved on
+     since, it is refused (409), so a passkey never confirms a push the user did not see. The decision
+     itself is checked against the head again when it arrives (the binding).
+   - GitLab reads the merge base in a second call; if the default branch moves in between, `base` can
+     be newer than the compare's, while the files are still exactly the compare's.
 4. **Items that only inform.** A `budget` or `auth` item is closed with `approve` and no payload ("Done"),
    resulting in `action.resolved approved`. Like every resolve it needs the passkey (§2.3). Nothing else
    changes: a budget pause still needs a raised limit and a resume (ADR 0032 §5), and the sign-in queue
@@ -69,4 +75,5 @@ showed up while the Inbox was being planned:
 ## Spec sections changed
 
 - §2.2 `GitProvider` gains `diff`.
-- §2.3 gains the diff route and the `/passkey` redirect; the actions row notes the "Done" decision.
+- §2.3 gains the diff route and the `/passkey` redirect; the actions row notes the "Done" decision; the
+  approvals row notes the optional `head`.

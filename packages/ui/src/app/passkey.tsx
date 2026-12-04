@@ -112,18 +112,20 @@ export const PasskeyStatus = ({ action }: { action: PasskeyAction }) => {
           ? t("passkey.cancelled")
           : undefined;
   return (
-    <div className="flex min-h-5 flex-col gap-1 text-sm" role="status" aria-live="polite">
-      {text === undefined ? null : <p className="text-text-muted">{text}</p>}
+    <div className="flex flex-col gap-1 text-sm">
+      <div className="min-h-5" role="status" aria-live="polite">
+        {text === undefined ? null : <p className="text-text-muted">{text}</p>}
+      </div>
       {action.phase === "error" && action.error !== undefined ? (
-        <ErrorNote error={action.error} />
+        <ErrorNote error={action.error} alert />
       ) : null}
     </div>
   );
 };
 
-/** An error as a lead sentence and HQ's own detail. */
-export const ErrorNote = ({ error }: { error: ErrorText }) => (
-  <p className="text-danger" data-testid="error-note">
+/** An error as a lead sentence and HQ's own detail; `alert` announces it at once (a failed action). */
+export const ErrorNote = ({ error, alert = false }: { error: ErrorText; alert?: boolean }) => (
+  <p className="text-sm text-danger" data-testid="error-note" role={alert ? "alert" : undefined}>
     <span className="font-medium">{error.lead}</span>
     {error.detail === undefined ? null : (
       <span className="block text-xs text-text-muted" lang="en">

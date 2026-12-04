@@ -1115,7 +1115,7 @@ The daemon binds to 127.0.0.1 only; browser calls carry the per-start browser to
 | GET    | `/api/limits`                            | UI                | Agents running on this machine and per AI account (ADR 0045) |
 | POST   | `/api/projects/:id/actions/:actionId`    | UI                | Resolve an Inbox item (approve, edit, deny + payload); needs a passkey approval (ADR 0011); budget and sign-in items are marked done with `approve` (ADR 0051) |
 | GET    | `/api/projects/:id/prs/:number/diff`     | UI                | The PR's diff at the head a merge approval binds to, with size limits (ADR 0051) |
-| POST   | `/api/approvals/options`                 | UI                | A passkey challenge bound to one decision, its payload and the PR head (ADR 0011) |
+| POST   | `/api/approvals/options`                 | UI                | A passkey challenge bound to one decision, its payload and the PR head (ADR 0011); refused if the PR moved past the `head` the user saw (ADR 0051) |
 | GET/POST | `/api/passkeys`, `/api/passkeys/options` | UI              | List / register passkeys (ADR 0011)                   |
 | POST   | `/api/passkeys/reset`                    | CLI (local token) | Stop every agent, then remove every passkey (ADR 0011) |
 | POST   | `/api/projects/:id/agents/:agentId/stop` | UI                | Stop one agent: it leaves the team, its task returns to todo with the branch kept, no replacement until the next approved team; not the lead (ADR 0044) |

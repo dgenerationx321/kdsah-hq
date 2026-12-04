@@ -17,7 +17,13 @@ const STATUS: Readonly<Record<string, PrDiffFile["status"] | undefined>> = {
 export const parseGitDiff = (nameStatus: string, numstat: string, patch: string): PrDiffFile[] => {
   // --name-status -z: "M\0path\0", "R087\0old\0new\0".
   const names = nameStatus.split("\0");
-  const entries: { status: PrDiffFile["status"]; path: string; previousPath?: string }[] = [];
+  const entries: {
+    status: PrDiffFile["status"];
+    path: string;
+    previousPath?: string;
+    /** A type change (file ↔ symlink): git prints its patch as two sections, a removal and an add. */
+    typeChange?: true;
+  }[] = [];
   for (let i = 0; i < names.length;) {
     const code = names[i] ?? "";
     if (code === "") break;
@@ -32,7 +38,11 @@ export const parseGitDiff = (nameStatus: string, numstat: string, patch: string)
       });
       i += 3;
     } else {
-      entries.push({ status: STATUS[letter] ?? "modified", path: names[i + 1] ?? "" });
+      entries.push({
+        status: STATUS[letter] ?? "modified",
+        path: names[i + 1] ?? "",
+        ...(letter === "T" ? { typeChange: true as const } : {}),
+      });
       i += 2;
     }
   }
@@ -51,14 +61,21 @@ export const parseGitDiff = (nameStatus: string, numstat: string, patch: string)
   }
   // The patch: one section per file, each starting with "diff --git"; hunks from the first "@@".
   const sections = patch.split(/^(?=diff --git )/mu).filter((s) => s.startsWith("diff --git "));
-  return entries.map((entry, index) => {
-    const section = sections[index] ?? "";
-    const hunk = section.search(/^@@/mu);
-    const body = hunk === -1 ? undefined : section.slice(hunk).replace(/\n$/u, "");
+  let next = 0;
+  return entries.map(({ typeChange, ...entry }, index) => {
+    // A type change takes two sections; every later file still gets its own.
+    const taken = sections.slice(next, next + (typeChange === true ? 2 : 1));
+    next += taken.length;
+    const hunks = taken
+      .map((section) => {
+        const at = section.search(/^@@/mu);
+        return at === -1 ? "" : section.slice(at).replace(/\n$/u, "");
+      })
+      .filter((h) => h !== "");
     return {
       ...entry,
       ...(counts[index] ?? { additions: 0, deletions: 0 }),
-      ...(body === undefined ? {} : { patch: body }),
+      ...(hunks.length === 0 ? {} : { patch: hunks.join("\n") }),
     };
   });
 };

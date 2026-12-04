@@ -44,16 +44,18 @@ test("adding a second passkey asks the existing one first, then creates the new 
   await open(page, "/passkeys");
   // The device with the passkey cannot hold a second one for HQ: that says so plainly.
   await page.getByRole("button", { name: "Add passkey" }).click();
-  await expect(page.getByRole("status")).toContainText("already holds a passkey for HQ");
+  await expect(page.getByRole("alert")).toContainText("already holds a passkey for HQ");
   await key.addEmptyDevice();
   const list = page.getByTestId("passkeys");
-  await expect(list.getByRole("listitem")).toHaveCount(1);
+  await expect(list.getByRole("listitem").first()).toBeVisible();
+  // Counted, not assumed: a retry or another test may have added passkeys before.
+  const count = await list.getByRole("listitem").count();
   await expect(page.getByRole("heading", { name: "Add another passkey" })).toBeVisible();
   const before = await key.signCount();
   await page.getByLabel("Name").fill("Work laptop");
   await page.getByRole("button", { name: "Add passkey" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Passkey added." })).toBeVisible();
-  await expect(list.getByRole("listitem")).toHaveCount(2);
+  await expect(list.getByRole("listitem")).toHaveCount(count + 1);
   await expect(list).toContainText("Work laptop");
   // The existing passkey signed the approval: it is now shown as used.
   expect(await key.signCount()).toBeGreaterThan(before);

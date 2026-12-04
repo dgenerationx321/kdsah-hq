@@ -500,6 +500,14 @@ describe("GitLab MR diff (ADR 0051)", () => {
           compare_timeout: false,
           diffs: [
             {
+              old_path: "logo.png",
+              new_path: "logo.png",
+              new_file: false,
+              renamed_file: false,
+              deleted_file: false,
+              diff: "Binary files a/logo.png and b/logo.png differ\n",
+            },
+            {
               old_path: "a.ts",
               new_path: "a.ts",
               new_file: true,
@@ -539,8 +547,10 @@ describe("GitLab MR diff (ADR 0051)", () => {
     });
     const diff = await p.diff(3, head);
     expect(diff.base).toBe("d".repeat(40));
-    expect(diff.truncated).toBe(false);
+    // d.ts was too large for GitLab to send: the diff says it is cut.
+    expect(diff.truncated).toBe(true);
     expect(diff.files).toEqual([
+      { path: "logo.png", status: "modified", additions: 0, deletions: 0 },
       {
         path: "a.ts",
         status: "added",

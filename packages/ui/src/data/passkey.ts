@@ -10,7 +10,14 @@ import type { Api } from "./api.js";
 
 /** What a confirmation is for: one Inbox decision, adding a passkey, or a widening settings change. */
 export type ApprovalRequest =
-  | { projectId: string; actionId: string; decision: ResolveDecision; payload?: JsonValue }
+  | {
+      projectId: string;
+      actionId: string;
+      decision: ResolveDecision;
+      payload?: JsonValue;
+      /** For a merge: the head whose diff the user saw (ADR 0051); refused if the PR moved on. */
+      head?: string;
+    }
   | { purpose: "add-passkey" }
   | { projectId: string; purpose: "settings"; settings: ProjectSettings };
 
