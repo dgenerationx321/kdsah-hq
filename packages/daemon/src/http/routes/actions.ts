@@ -66,7 +66,8 @@ type Prepared =
   | { kind: "team"; decision: TeamDecision }
   | { kind: "spec"; decision: SpecDecision }
   | { kind: "milestone"; decision: MilestoneDecision }
-  | { kind: "escalation"; decision: EscalationPayload };
+  | { kind: "escalation"; decision: EscalationPayload }
+  | { kind: "notice" };
 
 /** The decision checked against the item's kind, before any passkey confirmation is spent. */
 const prepare = (
@@ -116,11 +117,15 @@ const prepare = (
     case "team":
       proposalOf(runtime, action);
       return { kind: "team", decision: parseTeamDecision(decision, payload) };
-    default:
-      throw new HqError(
-        "CONFLICT",
-        `Inbox items of kind ${action.kind} cannot be resolved here yet`,
-      );
+    case "budget":
+    case "auth":
+      // Items that only inform (ADR 0051): the fix is elsewhere (Settings, Team); "Done" closes them.
+      if (decision !== "approve" || (payload !== undefined && payload !== null)) {
+        throw new HqError("VALIDATION_FAILED", "This item can only be marked done", {
+          fix: 'Send { "decision": "approve" } with no payload.',
+        });
+      }
+      return { kind: "notice" };
   }
 };
 
@@ -137,8 +142,7 @@ const prepare = (
  *   is told and woken.
  * - team (approval 2, §1.9, ADR 0035): approve, edit `{ agents }` or send back (`deny`, `{ comment }`);
  *   the lead is told and woken.
- * Other kinds are resolved by the tasks that introduce them (access: P1-10; spec, team, milestone:
- * Phase 2).
+ * - budget, auth (ADR 0051): they only inform; `approve` with no payload marks them done.
  */
 export const registerActionRoutes = (
   app: FastifyInstance,
@@ -234,6 +238,13 @@ export const registerActionRoutes = (
         case "spec": {
           resolveSpec(home, project.id, runtime, action, run.decision);
           void reachLead(runtime, project.id, supervisor);
+          return reply.send(runtime.engine.state("actions")[action.id]);
+        }
+        case "notice": {
+          runtime.store.append(
+            { type: "action.resolved", actionId: action.id, resolution: "approved", by: "user" },
+            { actor: "user" },
+          );
           return reply.send(runtime.engine.state("actions")[action.id]);
         }
         case "team": {

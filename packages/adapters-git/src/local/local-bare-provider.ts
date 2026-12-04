@@ -3,6 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HqError, type Clock, type GitProvider, type PR } from "@kdsah-hq/shared";
 import { GitCommandError, runGit } from "../git/run.js";
+import { capDiff, SHA_PATTERN } from "../diff.js";
+import { parseGitDiff } from "./diff.js";
 import { BRANCH_PATTERN, createPrStore, type PrStore, type StoredPr } from "./store.js";
 
 /** Identity for merge and revert commits; passed with -c, never written to any git config. */
@@ -210,6 +212,34 @@ ${error.stderr}`);
           result: undefined,
         };
       }),
+
+    async diff(_n, head) {
+      if (!SHA_PATTERN.test(head)) {
+        throw new HqError("VALIDATION_FAILED", `"${head}" is not a commit id`);
+      }
+      const target = await defaultBranch();
+      assertBranch(target);
+      let base: string;
+      try {
+        base = (
+          await git(["merge-base", `refs/heads/${target}`, `${head}^{commit}`])
+        ).stdout.trim();
+      } catch (cause) {
+        throw new HqError("NOT_FOUND", `The commit ${head} is not in the repository`, { cause });
+      }
+      const range = [base, head];
+      const flags = ["diff", "--no-color", "--no-ext-diff", "-M"];
+      const [nameStatus, numstat, patch] = await Promise.all([
+        git([...flags, "--name-status", "-z", ...range]),
+        git([...flags, "--numstat", "-z", ...range]),
+        git([...flags, ...range]),
+      ]);
+      return capDiff({
+        base,
+        head,
+        files: parseGitDiff(nameStatus.stdout, numstat.stdout, patch.stdout),
+      });
+    },
 
     revert: (n) =>
       store.update(async (current) => {

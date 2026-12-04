@@ -56,6 +56,18 @@ export const createTestAuthenticator = (options: { origin: string; rpId?: string
   return {
     credentialId: b64u(credentialId),
 
+    /**
+     * The key in the shape Chrome's virtual authenticator takes (CDP `WebAuthn.addCredential`: standard
+     * base64, PKCS#8), so a browser test can confirm with this same passkey. Test-only, like the rest.
+     */
+    exportForBrowser(): { credentialId: string; privateKey: string; signCount: number } {
+      return {
+        credentialId: credentialId.toString("base64"),
+        privateKey: privateKey.export({ format: "der", type: "pkcs8" }).toString("base64"),
+        signCount: counter,
+      };
+    },
+
     register(creation: PublicKeyCredentialCreationOptionsJSON): RegistrationResponseJSON {
       const attestationObject = isoCBOR.encode(
         new Map<string, unknown>([

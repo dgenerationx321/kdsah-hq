@@ -5,6 +5,8 @@ import { parseRoute, projectPath } from "./router.js";
 describe("routes", () => {
   it("leads / to the Lobby and a project to its office by default", () => {
     expect(parseRoute("/")).toEqual({ kind: "lobby" });
+    expect(parseRoute("/passkeys")).toEqual({ kind: "passkeys" });
+    expect(parseRoute("/passkeys/x")).toEqual({ kind: "notFound" });
     expect(parseRoute("/p/shop-7f3a2c")).toEqual({
       kind: "project",
       projectId: "shop-7f3a2c",

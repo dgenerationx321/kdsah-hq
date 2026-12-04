@@ -101,6 +101,15 @@ const useCommands = (route: Route): Command[] => {
         },
       });
     }
+    if (route.kind !== "passkeys") {
+      list.push({
+        id: "passkeys",
+        label: t("palette.passkeys"),
+        run: () => {
+          navigate("/passkeys");
+        },
+      });
+    }
     list.push({
       id: "emergency",
       label: t("action.emergencyStop"),

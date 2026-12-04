@@ -61,6 +61,36 @@ export interface Review {
   body?: string;
 }
 
+/** One file of a PR's diff (ADR 0051). `patch` is left out for a binary file or one too big to show. */
+export interface PrDiffFile {
+  path: string;
+  /** The old path of a renamed file. */
+  previousPath?: string;
+  status: "added" | "modified" | "removed" | "renamed";
+  additions: number;
+  deletions: number;
+  /** The unified diff hunks of this file. */
+  patch?: string;
+}
+
+/**
+ * What merging a PR at exactly `head` brings in, against its merge base with the default branch (ADR
+ * 0051): the diff the merge approval confirms. `truncated`: files or patches were left out (limits).
+ */
+export interface PrDiff {
+  base: string;
+  head: string;
+  files: PrDiffFile[];
+  truncated: boolean;
+}
+
+/** Limits on a PR diff, so a huge PR cannot flood the browser (ADR 0051). */
+export const PR_DIFF_LIMITS = {
+  maxFiles: 300,
+  maxPatchBytes: 64 * 1024,
+  maxTotalPatchBytes: 1024 * 1024,
+} as const;
+
 export interface CheckStatus {
   state: "none" | "pending" | "success" | "failure";
 }
@@ -305,6 +335,8 @@ export interface GitProvider {
    */
   forUserAction?(): GitProvider;
   revert(n: number): Promise<PR>;
+  /** The PR's diff at exactly `head` (ADR 0051); refused if the provider does not know that commit. */
+  diff(n: number, head: string): Promise<PrDiff>;
 }
 
 export interface Notifier {

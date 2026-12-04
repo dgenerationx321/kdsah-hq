@@ -116,6 +116,7 @@ const lazyProvider = (
   getChecks: async (n) => (await resolve()).getChecks(n),
   merge: async (n, expectedHead) => (await resolve()).merge(n, expectedHead),
   revert: async (n) => (await resolve()).revert(n),
+  diff: async (n, head) => (await resolve()).diff(n, head),
   forUserAction: () =>
     lazyProvider(kind, async () => {
       const provider = await resolve();
