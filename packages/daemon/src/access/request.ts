@@ -6,20 +6,9 @@ import {
   type TaskId,
 } from "@kdsah-hq/shared";
 import { newOpaqueId } from "../crypto.js";
+export { workingTask } from "../agents/identify.js";
+import { shorten } from "../mcp/tools/common.js";
 import type { ProjectRuntime } from "../projects/runtime.js";
-
-const shorten = (text: string, max: number): string =>
-  text.length <= max ? text : `${text.slice(0, max - 1)}…`;
-
-/** The task an agent is working on, if any (the one an access request is about). */
-export const workingTask = (runtime: ProjectRuntime, agentId: string) =>
-  Object.values(runtime.engine.state("tasks")).find(
-    (task) =>
-      task.assignee === agentId &&
-      ["assigned", "in_progress", "checks", "gates", "ready_to_merge", "blocked"].includes(
-        task.status,
-      ),
-  );
 
 /**
  * Records an access request and its Inbox item (§1.7, ADR 0007): from the agent's own `request_access`,

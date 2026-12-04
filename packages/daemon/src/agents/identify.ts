@@ -39,14 +39,17 @@ export const identifyAgent = (
 };
 
 /** The agent's current task: assigned to it and not finished (§2.1 active states). */
-export const currentTask = (caller: AgentCaller) =>
-  Object.values(caller.runtime.engine.state("tasks")).find(
+/** The task an agent is working on, if any. */
+export const workingTask = (runtime: ProjectRuntime, agentId: string) =>
+  Object.values(runtime.engine.state("tasks")).find(
     (task) =>
-      task.assignee === caller.agent.id &&
+      task.assignee === agentId &&
       ["assigned", "in_progress", "checks", "gates", "ready_to_merge", "blocked"].includes(
         task.status,
       ),
   );
+
+export const currentTask = (caller: AgentCaller) => workingTask(caller.runtime, caller.agent.id);
 
 /**
  * States a session hook may move an agent out of. paused / needs_input / stuck carry a reason set by

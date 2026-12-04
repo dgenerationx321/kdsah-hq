@@ -1,5 +1,10 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { HqError, requestAccess, type RequestAccessInput } from "@kdsah-hq/shared";
+import {
+  accessValueProblem,
+  HqError,
+  requestAccess,
+  type RequestAccessInput,
+} from "@kdsah-hq/shared";
 import { recordAccessRequest } from "../../access/request.js";
 import { currentTask } from "../../agents/identify.js";
 import { ok, type Guard, type ToolContext } from "./common.js";
@@ -20,6 +25,12 @@ export const registerAccessTools = (server: McpServer, ctx: ToolContext, guarded
       inputSchema: requestAccess.shape,
     },
     guarded("request_access", (args: RequestAccessInput) => {
+      // The value and reason first, as before the shared recorder (it checks them again).
+      const problem = accessValueProblem(args.kind, args.value);
+      if (problem !== undefined) throw new HqError("VALIDATION_FAILED", problem);
+      if (args.reason.length > 2000) {
+        throw new HqError("VALIDATION_FAILED", "The reason must be at most 2000 characters");
+      }
       const task = currentTask(caller);
       if (args.taskId !== undefined && args.taskId !== task?.id) {
         throw new HqError("FORBIDDEN", `Task ${args.taskId} is not the task you are working on`, {

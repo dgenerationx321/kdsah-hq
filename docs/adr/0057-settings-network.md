@@ -24,6 +24,9 @@ them for the UI, and no route lets the user open an access request.
    then decides in the Inbox with the passkey, as for any request: asking is not granting. An address
    (not a domain), an unknown or stopped agent, or a second pending request for the same thing is
    refused. Only domains: the log only holds hosts.
+   Hosts are compared as the proxy compares them (lower case, no trailing dot), on the server and in
+   the UI; the UI offers "ask" only for names the domain rule accepts, and only once the lists are read.
+   Repeats of one agent and host show as one row with a count.
 4. **Exfil warnings** (core `isExfilRisk`) show on allowlist entries, blocked requests, request history
    and on the Inbox access card before the user approves.
 5. **Taking a grant back early** is not built: the spec names no such action (OQ-31).

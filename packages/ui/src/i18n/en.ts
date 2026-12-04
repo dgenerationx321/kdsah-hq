@@ -790,7 +790,6 @@ export const en = {
   "network.blocked.ask": "Ask for it on {agent}'s behalf",
   "network.blocked.waiting": "Waiting in your Inbox",
   "network.blocked.allowed": "Allowed now",
-  "network.blocked.address": "An address, not a website: it cannot be allowed.",
   "network.blocked.gone": "That agent is no longer on the team.",
   "network.grants": "Grants in force",
   "network.grants.none": "No grants.",
@@ -799,6 +798,10 @@ export const en = {
   "network.request.pending": "waiting",
   "network.request.granted": "granted",
   "network.request.denied": "denied",
+  "network.count.one": "1 website",
+  "network.blocked.times": "{n} times",
+  "network.blocked.notDomain":
+    "Not a website name, so it cannot be allowed (an address, or a local name).",
 } as const;
 
 export type MessageKey = keyof typeof en;

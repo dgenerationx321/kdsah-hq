@@ -775,7 +775,6 @@ export const hi: Messages = {
   "network.blocked.ask": "{agent} की ओर से माँगें",
   "network.blocked.waiting": "आपके इनबॉक्स में इंतज़ार में",
   "network.blocked.allowed": "अब अनुमत",
-  "network.blocked.address": "यह पता है, वेबसाइट नहीं: इसकी अनुमति नहीं दी जा सकती।",
   "network.blocked.gone": "यह एजेंट अब टीम में नहीं है।",
   "network.grants": "लागू अनुमतियाँ",
   "network.grants.none": "कोई अनुमति नहीं।",
@@ -784,4 +783,8 @@ export const hi: Messages = {
   "network.request.pending": "इंतज़ार में",
   "network.request.granted": "मिली",
   "network.request.denied": "मना",
+  "network.count.one": "1 वेबसाइट",
+  "network.blocked.times": "{n} बार",
+  "network.blocked.notDomain":
+    "यह वेबसाइट का नाम नहीं, इसलिए इसकी अनुमति नहीं दी जा सकती (कोई पता या लोकल नाम)।",
 };

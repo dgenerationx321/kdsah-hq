@@ -58,13 +58,17 @@ describe("network reads", () => {
     expect(allows(undefined, "example.com")).toBe(false);
   });
 
-  it("says what can be done about each blocked request", () => {
+  it("says what can be done about each blocked host", () => {
     const s = state();
     const lists = { kabir: list(["allowed.example.com"]) };
-    expect(blockedState(row(1, "10.0.0.8"), s, lists)).toEqual({ kind: "address" });
+    for (const host of ["10.0.0.8", "::ffff:10.0.0.8", "localhost", "cafe"]) {
+      expect(blockedState(row(1, host), s, lists), host).toEqual({ kind: "notDomain" });
+    }
     expect(blockedState(row(1, "x.example.com", "old"), s, lists)).toEqual({ kind: "gone" });
-    expect(blockedState(row(1, "allowed.example.com"), s, lists)).toEqual({ kind: "allowed" });
-    expect(blockedState(row(1, "PyPI.org"), s, lists)).toEqual({
+    // Nothing is offered until the lists are read.
+    expect(blockedState(row(1, "x.example.com"), s, undefined)).toEqual({ kind: "reading" });
+    expect(blockedState(row(1, "allowed.example.com."), s, lists)).toEqual({ kind: "allowed" });
+    expect(blockedState(row(1, "PyPI.org."), s, lists)).toEqual({
       kind: "waiting",
       actionId: "act_1",
     });
@@ -72,9 +76,19 @@ describe("network reads", () => {
     expect(blockedState(row(1, "docs.rs"), s, lists)).toEqual({ kind: "ask" });
   });
 
-  it("lists blocked requests and access requests newest first", () => {
-    const s = state();
-    expect(blockedLog(s).map((r) => r.id)).toEqual([9, 3]);
+  it("groups repeats by agent and host, newest first; lists requests newest first", () => {
+    const s = {
+      ...state(),
+      networkBlocked: {
+        "3": row(3, "a.example.com"),
+        "5": row(5, "A.example.com."),
+        "9": row(9, "b.example.com"),
+      },
+    };
+    expect(blockedLog(s).map((g) => [g.host, g.latest.id, g.count])).toEqual([
+      ["b.example.com", 9, 1],
+      ["a.example.com", 5, 2],
+    ]);
     expect(requestHistory(s).map((r) => r.id)).toEqual(["r2", "r1"]);
   });
 

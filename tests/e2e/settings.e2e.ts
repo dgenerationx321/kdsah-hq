@@ -152,17 +152,37 @@ test("network: each agent's list with its layers; a blocked site asked for on it
   await expect(net.getByTestId("grants")).toContainText("docs.stripe.com");
   const blocked = net.getByTestId("blocked");
   await expect(blocked).toHaveCount(3);
-  await expect(blocked.filter({ hasText: "10.0.0.8" })).toContainText("An address, not a website");
-  await expect(blocked.filter({ hasText: "pastebin.com" })).toContainText("can send data out");
-  const npm = blocked.filter({ hasText: "uploads.example.net" });
-  await npm.getByRole("button", { name: "Ask for it on Kabir's behalf" }).click();
-  await expect(npm.getByRole("link", { name: "Waiting in your Inbox" })).toBeVisible();
+  await expect(blocked.filter({ hasText: "10.0.0.8" })).toContainText("Not a website name");
+  const paste = blocked.filter({ hasText: "pastebin.com" });
+  await expect(paste).toContainText("can send data out");
+  const uploads = blocked.filter({ hasText: "uploads.example.net" });
+  await uploads.getByRole("button", { name: "Ask for it on Kabir's behalf" }).click();
+  await expect(uploads.getByRole("link", { name: "Waiting in your Inbox" })).toBeVisible();
+  await paste.getByRole("button", { name: "Ask for it on Kabir's behalf" }).click();
+  await expect(paste.getByRole("link", { name: "Waiting in your Inbox" })).toBeVisible();
   await expect(net.getByTestId("requests")).toContainText("uploads.example.net");
   await page.screenshot({ path: `${SHOTS}settings-network-dark-en.png`, fullPage: true });
   // The Inbox item it opened, with the passkey decision like any request.
-  await npm.getByRole("link", { name: "Waiting in your Inbox" }).click();
+  // The Inbox items it opened (they stay open: the screenshot tests after this one show them).
+  await uploads.getByRole("link", { name: "Waiting in your Inbox" }).click();
   await expect(page.getByText("Kabir asks for domain uploads.example.net").first()).toBeVisible();
+  // The paste site is flagged on its card before anyone approves it.
+  await page.getByText("Kabir asks for domain pastebin.com").first().click();
+  await expect(page.getByTestId("exfil-warning").first()).toContainText("send data out");
   expect(await violations()).toEqual([]);
+});
+
+test("switching languages quickly ends in the last one chosen, and it is the one saved", async ({
+  page,
+}) => {
+  await open(page);
+  const bar = page.getByRole("group", { name: "Language" });
+  await bar.getByText("हिन्दी").click();
+  await bar.getByText("English").click();
+  await expect(page.getByRole("heading", { name: "This project" })).toBeVisible();
+  await page.waitForTimeout(500);
+  await expect(page.getByRole("heading", { name: "This project" })).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem("hq.lang"))).toBe("en");
 });
 
 for (const theme of ["dark", "light"] as const) {

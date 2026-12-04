@@ -34,9 +34,12 @@ export const registerNetworkRoutes = (
     if (!parsed.success) {
       throw hqErrorFromZod("VALIDATION_FAILED", "The request is not valid", parsed.error);
     }
-    const { agentId, value } = parsed.data;
+    const { agentId } = parsed.data;
+    // As the proxy compares hosts: lower case, no trailing dot.
+    const value = parsed.data.value.toLowerCase().replace(/\.$/u, "");
     const runtime = registry.runtime(project.id);
-    const agent = runtime.engine.state("agents")[agentId];
+    const agents = runtime.engine.state("agents");
+    const agent = Object.hasOwn(agents, agentId) ? agents[agentId] : undefined;
     if (agent === undefined || agent.status === "stopped") {
       throw new HqError("NOT_FOUND", `No working agent ${agentId} in this project`);
     }

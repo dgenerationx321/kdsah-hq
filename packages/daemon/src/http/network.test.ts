@@ -82,6 +82,18 @@ describe("request on the agent's behalf", () => {
     expect(asAgent.status).toBe(401);
   });
 
+  it("compares hosts as the proxy does, and knows only real agents", async () => {
+    const w = await createAgentWorld(h);
+    const res = await ask(w, { agentId: "ravi", kind: "domain", value: "Uploads.Example.NET." });
+    expect(res.status).toBe(200);
+    const { requestId } = (await res.json()) as { requestId: string };
+    expect(w.runtime.engine.state("accessRequests")[requestId]?.value).toBe("uploads.example.net");
+    // A name every object has is never taken for an agent.
+    expect(
+      (await ask(w, { agentId: "constructor", kind: "domain", value: "a.example.net" })).status,
+    ).not.toBe(200);
+  });
+
   it("the snapshot carries the blocked-requests log", async () => {
     const w = await createAgentWorld(h);
     w.runtime.store.append(

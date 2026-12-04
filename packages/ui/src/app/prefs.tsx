@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -106,7 +107,13 @@ const PrefsContext = createContext<Prefs | null>(null);
 
 /** Language, theme and motion, kept on `<html>` and in this browser's storage. */
 export const PrefsProvider = ({ children }: { children: ReactNode }) => {
-  const [lang, setLangState] = useState<Lang>(savedLang);
+  // A saved language whose strings failed to load starts as English, so choosing it again works.
+  const [lang, setLangState] = useState<Lang>(() => {
+    const saved = savedLang();
+    return MESSAGES[saved] === undefined ? "en" : saved;
+  });
+  /** The language asked for last: an earlier, slower load never wins over it. */
+  const wanted = useRef<Lang>(lang);
   const [theme, setThemeState] = useState<ThemePref>(savedTheme);
   const [motion, setMotionState] = useState<MotionPref>(savedMotion);
   const [shortcuts, setShortcutsState] = useState<boolean>(savedShortcuts);
@@ -117,10 +124,12 @@ export const PrefsProvider = ({ children }: { children: ReactNode }) => {
   }, [lang, theme, motion]);
 
   const setLang = useCallback((next: Lang) => {
-    write("hq.lang", next);
-    // Switch once its strings are here (a failed fetch keeps the current language).
+    wanted.current = next;
+    // Switch, and remember it, once its strings are here; a failed fetch keeps the current language.
     loadLang(next).then(
       () => {
+        if (wanted.current !== next) return;
+        write("hq.lang", next);
         setLangState(next);
       },
       () => undefined,
