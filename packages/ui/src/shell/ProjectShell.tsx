@@ -9,7 +9,6 @@ import { ChunkBoundary } from "../components/ChunkBoundary.js";
 import { ChunkFailed } from "./ChunkFailed.js";
 import { useHq, useHqState, useProjectStream } from "../data/react.js";
 import { Home } from "../screens/Home.js";
-import { Later } from "../screens/Later.js";
 import { NotFound } from "../screens/NotFound.js";
 import { Hud } from "./Hud.js";
 import { Nav, screenLabel } from "./Nav.js";
@@ -19,6 +18,7 @@ const Inbox = lazy(() => import("../screens/Inbox.js").then((m) => ({ default: m
 const Prd = lazy(() => import("../screens/Prd.js").then((m) => ({ default: m.Prd })));
 const Plan = lazy(() => import("../screens/Plan.js").then((m) => ({ default: m.Plan })));
 const Team = lazy(() => import("../screens/Team.js").then((m) => ({ default: m.Team })));
+const Office = lazy(() => import("../screens/Office.js").then((m) => ({ default: m.Office })));
 const Cost = lazy(() => import("../screens/Cost.js").then((m) => ({ default: m.Cost })));
 const Settings = lazy(() =>
   import("../screens/Settings.js").then((m) => ({ default: m.Settings })),
@@ -45,7 +45,7 @@ const Drawer = ({ projectId }: { projectId: string }) => {
   ) : null;
 };
 
-/** The screen itself; screens later tasks build show where to look meanwhile. */
+/** The screen itself; the office is the main one. */
 const ScreenBody = ({ projectId, screen }: { projectId: string; screen: Screen }) =>
   screen === "home" ? (
     <Home projectId={projectId} />
@@ -66,7 +66,7 @@ const ScreenBody = ({ projectId, screen }: { projectId: string; screen: Screen }
   ) : screen === "prd" ? (
     <Prd projectId={projectId} />
   ) : (
-    <Later projectId={projectId} screen={screen} />
+    <Office key={projectId} projectId={projectId} />
   );
 
 /** One project (§1.15): the top HUD, navigation to every screen, and the screen. */

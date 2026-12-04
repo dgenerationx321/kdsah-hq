@@ -1,0 +1,11 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "rootDir": "src",
+    "outDir": "dist",
+    "tsBuildInfoFile": "tsconfig.render.tsbuildinfo"
+  },
+  "include": ["src/render/**/*.ts"],
+  "references": [{ "path": "./tsconfig.json" }, { "path": "../shared" }]
+}

@@ -20,6 +20,7 @@
     "@fontsource/noto-sans-devanagari": "5.3.0",
     "@fontsource/silkscreen": "5.3.0",
     "@kdsah-hq/core": "workspace:*",
+    "@kdsah-hq/office": "workspace:*",
     "@kdsah-hq/shared": "workspace:*",
     "@tanstack/react-virtual": "3.14.26",
     "@xterm/addon-webgl": "0.19.0",
