@@ -487,3 +487,96 @@ describe("GitLab provider (P1-14)", () => {
     await expect(p.merge(7)).rejects.toMatchObject({ code: "INTERNAL" });
   });
 });
+
+describe("GitLab MR diff (ADR 0051)", () => {
+  const head = "c".repeat(40);
+  const compare = `${P}/repository/compare?from=main&to=${head}&straight=false`;
+  const mergeBase = `${P}/repository/merge_base?refs%5B%5D=main&refs%5B%5D=${head}`;
+  it("compares from the merge base with exactly the bound head; counts lines from the hunks", async () => {
+    const { p } = setup({
+      [`GET ${P}`]: { body: { default_branch: "main" } },
+      [`GET ${compare}`]: {
+        body: {
+          compare_timeout: false,
+          diffs: [
+            {
+              old_path: "logo.png",
+              new_path: "logo.png",
+              new_file: false,
+              renamed_file: false,
+              deleted_file: false,
+              diff: "Binary files a/logo.png and b/logo.png differ\n",
+            },
+            {
+              old_path: "a.ts",
+              new_path: "a.ts",
+              new_file: true,
+              renamed_file: false,
+              deleted_file: false,
+              diff: "@@ -0,0 +1,2 @@\n+x\n+y\n",
+            },
+            {
+              old_path: "old.ts",
+              new_path: "b.ts",
+              new_file: false,
+              renamed_file: true,
+              deleted_file: false,
+              diff: "",
+            },
+            {
+              old_path: "c.ts",
+              new_path: "c.ts",
+              new_file: false,
+              renamed_file: false,
+              deleted_file: true,
+              diff: "@@ -1,2 +0,0 @@\n--- not a header\n-z\n",
+            },
+            {
+              old_path: "d.ts",
+              new_path: "d.ts",
+              new_file: false,
+              renamed_file: false,
+              deleted_file: false,
+              diff: "@@ -1 +1 @@\n-a\n+b\n",
+              too_large: true,
+            },
+          ],
+        },
+      },
+      [`GET ${mergeBase}`]: { body: { id: "d".repeat(40) } },
+    });
+    const diff = await p.diff(3, head);
+    expect(diff.base).toBe("d".repeat(40));
+    // d.ts was too large for GitLab to send: the diff says it is cut.
+    expect(diff.truncated).toBe(true);
+    expect(diff.files).toEqual([
+      { path: "logo.png", status: "modified", additions: 0, deletions: 0 },
+      {
+        path: "a.ts",
+        status: "added",
+        additions: 2,
+        deletions: 0,
+        patch: "@@ -0,0 +1,2 @@\n+x\n+y\n",
+      },
+      { path: "b.ts", previousPath: "old.ts", status: "renamed", additions: 0, deletions: 0 },
+      {
+        path: "c.ts",
+        status: "removed",
+        additions: 0,
+        deletions: 2,
+        patch: "@@ -1,2 +0,0 @@\n--- not a header\n-z\n",
+      },
+      { path: "d.ts", status: "modified", additions: 1, deletions: 1 },
+    ]);
+  });
+
+  it("says a timed-out compare is truncated, and refuses a non-sha", async () => {
+    const { p } = setup({
+      [`GET ${P}`]: { body: { default_branch: "main" } },
+      [`GET ${compare}`]: { body: { compare_timeout: true, diffs: [] } },
+      [`GET ${mergeBase}`]: { body: { id: "d".repeat(40) } },
+    });
+    expect((await p.diff(3, head)).truncated).toBe(true);
+    await expect(p.diff(3, "--output=x")).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
+  });
+});

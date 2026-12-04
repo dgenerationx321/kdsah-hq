@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, type ReactNode } from "react";
 import { useHqState } from "../data/react.js";
 import { Lobby } from "../screens/Lobby.js";
 import { NotFound } from "../screens/NotFound.js";
+import { Passkeys } from "../screens/Passkeys.js";
 import { CommandPalette } from "../shell/CommandPalette.js";
 import { EmergencyDialog } from "../shell/EmergencyDialog.js";
 import { ProjectShell } from "../shell/ProjectShell.js";
@@ -39,7 +40,7 @@ const AuthGate = ({ children }: { children: ReactNode }) => {
   );
 };
 
-/** Routes (ADR 0049): the gallery, the Lobby, a project's screens. */
+/** Routes (ADR 0049, 0051): the gallery, the Lobby, the passkeys, a project's screens. */
 export const App = () => {
   const route = useRoute();
   const path = usePathname();
@@ -63,6 +64,8 @@ export const App = () => {
       <EmergencyDialog {...(route.kind === "project" ? { projectId: route.projectId } : {})} />
       {route.kind === "lobby" ? (
         <Lobby />
+      ) : route.kind === "passkeys" ? (
+        <Passkeys />
       ) : route.kind === "project" ? (
         <ProjectShell projectId={route.projectId} screen={route.screen} />
       ) : (

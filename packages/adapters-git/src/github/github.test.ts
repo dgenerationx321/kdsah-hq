@@ -402,3 +402,85 @@ describe("GitHub provider", () => {
     await expect(p.merge(7)).rejects.toMatchObject({ code: "INTERNAL" });
   });
 });
+
+describe("GitHub PR diff (ADR 0051)", () => {
+  const head = "a".repeat(40);
+  it("compares the default branch with exactly the bound head and maps every file", async () => {
+    const gh = fakeGithub({
+      [`GET ${R}`]: { body: { default_branch: "main" } },
+      [`GET ${R}/compare/main...${head}`]: {
+        body: {
+          merge_base_commit: { sha: "b".repeat(40) },
+          files: [
+            {
+              filename: "a.ts",
+              status: "added",
+              additions: 2,
+              deletions: 0,
+              patch: "@@ -0,0 +1,2 @@\n+x\n+y",
+            },
+            {
+              filename: "b.ts",
+              previous_filename: "old.ts",
+              status: "renamed",
+              additions: 0,
+              deletions: 0,
+            },
+            {
+              filename: "c.ts",
+              status: "removed",
+              additions: 0,
+              deletions: 4,
+              patch: "@@ -1,4 +0,0 @@",
+            },
+            { filename: "d.png", status: "modified", additions: 0, deletions: 0 },
+            { filename: "e.ts", status: "copied", additions: 1, deletions: 0, patch: "@@" },
+          ],
+        },
+      },
+    });
+    const p = createGithubProvider({ owner: "acme", repo: "shop", client: client(gh.fetchFn) });
+    const diff = await p.diff(7, head);
+    expect(diff.base).toBe("b".repeat(40));
+    expect(diff.head).toBe(head);
+    expect(diff.truncated).toBe(false);
+    expect(diff.files).toEqual([
+      {
+        path: "a.ts",
+        status: "added",
+        additions: 2,
+        deletions: 0,
+        patch: "@@ -0,0 +1,2 @@\n+x\n+y",
+      },
+      { path: "b.ts", previousPath: "old.ts", status: "renamed", additions: 0, deletions: 0 },
+      { path: "c.ts", status: "removed", additions: 0, deletions: 4, patch: "@@ -1,4 +0,0 @@" },
+      { path: "d.png", status: "modified", additions: 0, deletions: 0 },
+      { path: "e.ts", status: "added", additions: 1, deletions: 0, patch: "@@" },
+    ]);
+  });
+
+  it("says the diff is truncated when GitHub listed its maximum of files, and refuses a non-sha", async () => {
+    const files = Array.from({ length: 300 }, (_, i) => ({
+      filename: `f${String(i)}.ts`,
+      status: "modified",
+      additions: 1,
+      deletions: 1,
+    }));
+    const gh = fakeGithub({
+      [`GET ${R}`]: { body: { default_branch: "main" } },
+      [`GET ${R}/compare/main...${head}`]: {
+        body: { merge_base_commit: { sha: "b".repeat(40) }, files },
+      },
+    });
+    const p = createGithubProvider({ owner: "acme", repo: "shop", client: client(gh.fetchFn) });
+    expect((await p.diff(7, head)).truncated).toBe(true);
+    await expect(p.diff(7, "main;rm")).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
+  });
+
+  it("reports a head GitHub does not know as not found", async () => {
+    const gh = fakeGithub({ [`GET ${R}`]: { body: { default_branch: "main" } } });
+    const p = createGithubProvider({ owner: "acme", repo: "shop", client: client(gh.fetchFn) });
+    await expect(p.diff(7, head)).rejects.toBeInstanceOf(HqError);
+    await expect(p.diff(7, head)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+});

@@ -1,5 +1,5 @@
 /** Small pixel icons for the HUD (8×8 grid, crisp at any zoom); decorative, a label always sits beside. */
-export type PixelIconName = "agent" | "coin" | "flag" | "inbox" | "machine" | "back";
+export type PixelIconName = "agent" | "coin" | "flag" | "inbox" | "machine" | "back" | "key";
 
 const SHAPES: Record<PixelIconName, readonly (readonly [number, number, number, number])[]> = {
   // A head over shoulders.
@@ -48,6 +48,16 @@ const SHAPES: Record<PixelIconName, readonly (readonly [number, number, number, 
     [2, 3, 1, 1],
     [4, 3, 1, 1],
     [2, 7, 4, 1],
+  ],
+  // A key: a ring and a toothed shaft.
+  key: [
+    [0, 1, 3, 1],
+    [0, 2, 1, 2],
+    [2, 2, 1, 2],
+    [0, 4, 3, 1],
+    [3, 2, 5, 1],
+    [5, 3, 1, 2],
+    [7, 3, 1, 1],
   ],
   // A step back.
   back: [

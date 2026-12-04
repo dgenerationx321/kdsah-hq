@@ -49,6 +49,14 @@ const ApprovalOptionsBody = z.union([
     actionId: z.string().min(1).max(100),
     decision: ResolveDecisionSchema,
     payload: JsonValueSchema.optional(),
+    /**
+     * The PR head the user looked at (the diff's `head`, ADR 0051): refused if the PR moved on since,
+     * so a passkey never confirms a push the user did not see.
+     */
+    head: z
+      .string()
+      .regex(/^[0-9a-f]{7,64}$/u)
+      .optional(),
   }),
   z.strictObject({ purpose: z.literal("add-passkey") }),
   // A settings change that widens what HQ may do (ADR 0043).
@@ -123,9 +131,13 @@ export const registerApprovalRoutes = (
     const project = registry.get(body.projectId);
     const runtime = registry.runtime(project.id);
     const action = openAction(runtime, body.actionId);
-    return approvals.approvalOptions(
-      actionBinding(project.id, runtime, action, body.decision, body.payload),
-    );
+    const binding = actionBinding(project.id, runtime, action, body.decision, body.payload);
+    if (body.head !== undefined && binding.head !== body.head) {
+      throw new HqError("CONFLICT", "The pull request has a newer push than the one shown", {
+        fix: "Look at the new diff, then decide again.",
+      });
+    }
+    return approvals.approvalOptions(binding);
   });
 
   // Recovery when every passkey is lost: stop every agent first, so none can register its own.

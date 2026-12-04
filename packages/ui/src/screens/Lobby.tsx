@@ -161,6 +161,13 @@ export const Lobby = () => {
         </div>
       </HudPanel>
       <div className="flex flex-wrap items-start justify-end gap-2">
+        <Link
+          href="/passkeys"
+          className="inline-flex h-10 items-center gap-2 rounded-sm px-3 text-sm text-text underline-offset-4 hover:underline"
+        >
+          <PixelIcon name="key" />
+          <span>{t("passkeys.title")}</span>
+        </Link>
         {projects.length === 0 ? null : <RunAllToggle />}
         <CommandButtons />
       </div>

@@ -42,6 +42,7 @@ import {
   type IdGen,
   type Logger,
   type PullRequest,
+  type PrDiff,
   type RoleId,
   type SessionHost,
   type TaskRow,
@@ -65,6 +66,9 @@ import { machineRunning } from "./scheduling.js";
 import { mintAgentToken } from "./tokens.js";
 import { toAgentView } from "./view.js";
 import { newOpaqueId } from "../crypto.js";
+
+/** How many PR diffs stay cached (each at most about 1 MB of patches, ADR 0051). */
+const DIFF_CACHE_SIZE = 16;
 
 /** What a project's agents run on: injected (fakes in tests, real CLIs and providers in Phase 1). */
 export interface AgentRuntime {
@@ -147,6 +151,11 @@ export interface AgentSupervisor {
     /** The head the user's passkey confirmed (ADR 0011); a different checked head is refused. */
     expectedHead?: string,
   ): Promise<ActionRow>;
+  /**
+   * The PR's diff at the head a merge approval binds to (`pullRequests[n].headSha`, ADR 0051), through
+   * the user's rate reserve. Cached per head (a commit never changes).
+   */
+  prDiff(projectId: string, prNumber: number): Promise<PrDiff>;
   startPolling(): void;
   /** Stops polling and waits for work already running, so nothing writes after shutdown. */
   stop(): Promise<void>;
@@ -308,6 +317,10 @@ export const createAgentSupervisor = (deps: {
     if (runtime !== undefined) runtimes.set(projectId, runtime);
     return runtime;
   };
+
+  /** PR diffs by project, PR and head (ADR 0051): a head never changes, so neither does its diff. */
+  // The promise is cached, so two requests at once make one provider call; a failure is not kept.
+  const diffCache = new Map<string, Promise<PrDiff>>();
 
   const runtimeFor = (projectId: string): AgentRuntime => {
     const runtime = lookup(projectId);
@@ -1813,6 +1826,38 @@ export const createAgentSupervisor = (deps: {
     recover: (projectId) => queued(projectId, () => runRecovery(projectId)),
     resolveMerge: (projectId, actionId, decision, expectedHead) =>
       queued(projectId, () => resolveMergeNow(projectId, actionId, decision, expectedHead)),
+    async prDiff(projectId, prNumber) {
+      if (lookup(projectId) === undefined) {
+        throw new HqError("CONFLICT", "No agents or git provider are connected for this project", {
+          fix: "Start the project's agents (npx kdsah-hq start) so HQ can read its pull requests.",
+        });
+      }
+      const row = registry.runtime(projectId).engine.state("pullRequests")[String(prNumber)];
+      if (row === undefined) {
+        throw new HqError("NOT_FOUND", `HQ knows no pull request #${String(prNumber)} here`);
+      }
+      const key = `${projectId}/${String(prNumber)}/${row.headSha}`;
+      const cached = diffCache.get(key);
+      if (cached !== undefined) {
+        // Most recently used last.
+        diffCache.delete(key);
+        diffCache.set(key, cached);
+        return cached;
+      }
+      const runtime = runtimeFor(projectId);
+      const provider = runtime.provider.forUserAction?.() ?? runtime.provider;
+      const diff = provider.diff(prNumber, row.headSha);
+      diffCache.set(key, diff);
+      while (diffCache.size > DIFF_CACHE_SIZE) {
+        const oldest = diffCache.keys().next().value;
+        if (oldest === undefined) break;
+        diffCache.delete(oldest);
+      }
+      diff.catch(() => {
+        if (diffCache.get(key) === diff) diffCache.delete(key);
+      });
+      return diff;
+    },
     startPolling() {
       // A start that finishes after shutdown began (recovery still running) must not arm timers.
       if (stopping) return;

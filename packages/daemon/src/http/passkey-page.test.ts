@@ -2,10 +2,9 @@ import { request as httpRequest } from "node:http";
 import { afterEach, describe, expect, it } from "vitest";
 import type { PublicKeyCredentialCreationOptionsJSON } from "@simplewebauthn/server";
 import { createHarness } from "../testing/harness.js";
-import { PASSKEY_JS } from "./pages/passkey-page.js";
 import { createTestAuthenticator } from "../testing/test-authenticator.js";
 
-/** The passkey page (P1-18): the one screen before the Phase 3 UI, and the link the CLI opens. */
+/** The passkey link the CLI opens (P1-18), now into the web UI's Passkeys screen (ADR 0051). */
 
 let h = createHarness();
 afterEach(async () => {
@@ -24,30 +23,13 @@ const getWithHost = (port: number, path: string, host: string): Promise<number> 
     req.end();
   });
 
-describe("passkey page (P1-18)", () => {
-  it("ships a script that parses (it runs only in a browser)", () => {
-    // eslint-disable-next-line @typescript-eslint/no-implied-eval -- parsed, never run
-    expect(() => new Function(PASSKEY_JS)).not.toThrow();
-  });
-
-  it("serves its page, script and style without a token, locked down, with no secret in them", async () => {
+describe("passkey link (P1-18, ADR 0051)", () => {
+  it("redirects the old page to the Passkeys screen without a token, host check kept", async () => {
     const daemon = await h.daemon(h.home());
-    for (const [path, type] of [
-      ["/passkey", "text/html"],
-      ["/passkey.js", "text/javascript"],
-      ["/passkey.css", "text/css"],
-    ] as const) {
-      const res = await fetch(`${daemon.url}${path}`);
-      expect(res.status, path).toBe(200);
-      expect(res.headers.get("content-type")).toContain(type);
-      expect(res.headers.get("content-security-policy")).toContain("default-src 'none'");
-      expect(res.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
-      expect(res.headers.get("x-content-type-options")).toBe("nosniff");
-      expect(res.headers.get("x-frame-options")).toBe("DENY");
-      const body = await res.text();
-      expect(body).not.toContain(daemon.browserToken);
-      expect(body).not.toContain(daemon.localToken);
-    }
+    const res = await fetch(`${daemon.url}/passkey`, { redirect: "manual" });
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe("/passkeys");
+    expect(await res.text()).not.toContain(daemon.browserToken);
     // The host check still holds (DNS rebinding): another name for this address is refused.
     for (const host of [
       "evil.example:80",
@@ -56,7 +38,8 @@ describe("passkey page (P1-18)", () => {
     ]) {
       expect(await getWithHost(daemon.port, "/passkey", host), host).toBe(403);
     }
-    // Everything else still needs a token.
+    // The old script and style are gone; everything else still needs a token.
+    expect((await fetch(`${daemon.url}/passkey.js`)).status).toBe(401);
     expect((await fetch(`${daemon.url}/api/passkeys`)).status).toBe(401);
   });
 
@@ -67,7 +50,7 @@ describe("passkey page (P1-18)", () => {
     });
     expect(asBrowser.status).toBe(403);
     const { url } = (await (await h.api(daemon, "/api/browser-link")).json()) as { url: string };
-    expect(url).toBe(`http://localhost:${String(daemon.port)}/passkey#t=${daemon.browserToken}`);
+    expect(url).toBe(`http://localhost:${String(daemon.port)}/passkeys#t=${daemon.browserToken}`);
   });
 
   it("lets the token from the link register the first passkey through the API the page uses", async () => {

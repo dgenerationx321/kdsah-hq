@@ -13,12 +13,16 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     throw new Error("The e2e tests run against the built daemon and UI: run pnpm build first.");
   }
   // Loaded after the check: without a build this import would fail with a bare module error.
-  const { createHarness } = await import("@kdsah-hq/daemon/testing");
+  const { addPasskey, createHarness } = await import("@kdsah-hq/daemon/testing");
   const h = createHarness();
   try {
     const daemon = await h.daemon(h.home(), { uiDist });
     process.env.HQ_E2E_URL = `http://localhost:${String(daemon.port)}`;
     process.env.HQ_E2E_TOKEN = daemon.browserToken;
+    // The user's passkey (ADR 0011), registered before any agent exists. Its key goes to the tests,
+    // which hand it to Chrome's virtual authenticator, so every approval runs the real ceremony.
+    const passkey = await addPasskey(h, daemon);
+    process.env.HQ_E2E_PASSKEY = JSON.stringify(passkey.exportForBrowser());
     // One registered project, so the data layer has something to load and follow.
     const registered = await h.api(daemon, "/api/projects", {
       body: { path: await h.repo("e2e-shop") },

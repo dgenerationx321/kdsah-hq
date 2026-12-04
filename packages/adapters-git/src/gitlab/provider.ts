@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { HqError, type CheckStatus, type GitProvider, type Review } from "@kdsah-hq/shared";
+import { capDiff, SHA_PATTERN } from "../diff.js";
 import type { GitlabClient } from "./client.js";
 import {
   allowsPush,
@@ -19,6 +20,40 @@ import {
   type GlMr,
   type GlProtected,
 } from "./mapping.js";
+
+const CompareSchema = z.looseObject({
+  compare_timeout: z.boolean().optional(),
+  diffs: z
+    .array(
+      z.looseObject({
+        old_path: z.string(),
+        new_path: z.string(),
+        new_file: z.boolean(),
+        renamed_file: z.boolean(),
+        deleted_file: z.boolean(),
+        diff: z.string().nullish(),
+        too_large: z.boolean().nullish(),
+        collapsed: z.boolean().nullish(),
+      }),
+    )
+    .default([]),
+});
+const MergeBaseSchema = z.looseObject({ id: z.string() });
+
+/** Added and removed lines of a unified diff's hunks (GitLab sends no counts with a compare). */
+export const countLines = (patch: string): { additions: number; deletions: number } => {
+  let additions = 0;
+  let deletions = 0;
+  // Only lines inside hunks: a removed line reading "-- x" counts, a "--- a/file" header does not.
+  let inHunk = false;
+  for (const line of patch.split("\n")) {
+    if (line.startsWith("@@")) inHunk = true;
+    else if (!inHunk) continue;
+    else if (line.startsWith("+")) additions += 1;
+    else if (line.startsWith("-")) deletions += 1;
+  }
+  return { additions, deletions };
+};
 
 const noDefaultBranch = () =>
   new HqError("CONFLICT", "The GitLab project has no default branch yet", {
@@ -247,6 +282,55 @@ export const createGitlabProvider = (input: {
         "CONFLICT",
         `GitLab did not merge !${String(n)}: ${after.merge_error ?? "the merge did not happen"}`,
       );
+    },
+
+    /** The compare of the default branch with exactly `head`, from their merge base (not straight). */
+    async diff(_n, head) {
+      if (!SHA_PATTERN.test(head)) {
+        throw new HqError("VALIDATION_FAILED", `"${head}" is not a commit id`);
+      }
+      const target = await branch();
+      const query = new URLSearchParams({ from: target, to: head, straight: "false" });
+      const answer = parse(
+        CompareSchema,
+        await client.rest("GET", `${projectPath}/repository/compare?${query.toString()}`),
+        "the compare",
+      );
+      // A second call: if the default branch moved in between, `base` may be a newer merge base than
+      // the compare used. The files are still exactly the compare's (ADR 0051).
+      const refs = new URLSearchParams();
+      refs.append("refs[]", target);
+      refs.append("refs[]", head);
+      const base = parse(
+        MergeBaseSchema,
+        await client.rest("GET", `${projectPath}/repository/merge_base?${refs.toString()}`),
+        "the merge base",
+      );
+      return capDiff({
+        base: base.id,
+        head,
+        // A file GitLab left out (too large, collapsed) has no hunks to count: say the diff is cut.
+        providerTruncated:
+          answer.compare_timeout === true ||
+          answer.diffs.some((d) => d.too_large === true || d.collapsed === true),
+        files: answer.diffs.map((d) => {
+          const patch = d.diff ?? "";
+          return {
+            path: d.new_path,
+            ...(d.renamed_file ? { previousPath: d.old_path } : {}),
+            status: d.new_file
+              ? "added"
+              : d.deleted_file
+                ? "removed"
+                : d.renamed_file
+                  ? "renamed"
+                  : "modified",
+            ...countLines(patch),
+            // Only real hunks: a binary file's "Binary files … differ" line is no patch.
+            ...(/^@@/mu.test(patch) && d.too_large !== true ? { patch } : {}),
+          };
+        }),
+      });
     },
 
     async revert(n) {

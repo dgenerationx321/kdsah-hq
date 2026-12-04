@@ -12,6 +12,8 @@ export interface Format {
   ago(iso: string, now: Date): string;
   /** A clock time in the reader's zone: "14:30". */
   time(iso: string): string;
+  /** A day and time in the reader's zone: "4 Dec 2026, 14:30". */
+  dateTime(iso: string): string;
 }
 
 export const formatFor = (lang: Lang): Format => {
@@ -24,6 +26,7 @@ export const formatFor = (lang: Lang): Format => {
   });
   const relative = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
   const clock = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" });
+  const stamp = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" });
   return {
     usd: (amount) => money.format(amount),
     ago: (iso, now) => {
@@ -35,6 +38,7 @@ export const formatFor = (lang: Lang): Format => {
       return relative.format(Math.round(seconds / 86_400), "day");
     },
     time: (iso) => clock.format(new Date(iso)),
+    dateTime: (iso) => stamp.format(new Date(iso)),
   };
 };
 

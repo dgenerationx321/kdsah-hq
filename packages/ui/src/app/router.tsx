@@ -16,14 +16,21 @@ export const SCREENS = [
 export type Screen = (typeof SCREENS)[number];
 
 export type Route =
-  { kind: "lobby" } | { kind: "project"; projectId: string; screen: Screen } | { kind: "notFound" };
+  | { kind: "lobby" }
+  | { kind: "passkeys" }
+  | { kind: "project"; projectId: string; screen: Screen }
+  | { kind: "notFound" };
 
 const isScreen = (value: string): value is Screen => (SCREENS as readonly string[]).includes(value);
 
-/** Where a path leads (ADR 0049): `/` the Lobby, `/p/:id` the office, `/p/:id/:screen` a screen. */
+/**
+ * Where a path leads (ADR 0049): `/` the Lobby, `/passkeys` the passkeys (ADR 0051), `/p/:id` the office,
+ * `/p/:id/:screen` a screen.
+ */
 export const parseRoute = (pathname: string): Route => {
   const parts = pathname.split("/").filter((part) => part !== "");
   if (parts.length === 0) return { kind: "lobby" };
+  if (parts.length === 1 && parts[0] === "passkeys") return { kind: "passkeys" };
   if (parts[0] !== "p" || parts.length < 2 || parts.length > 3) return { kind: "notFound" };
   let projectId: string;
   try {

@@ -41,7 +41,7 @@ describe("passkeys add", () => {
     });
     expect(code).toBe(0);
     expect(opened).toEqual([
-      `http://localhost:${String(daemon.port)}/passkey#t=${daemon.browserToken}`,
+      `http://localhost:${String(daemon.port)}/passkeys#t=${daemon.browserToken}`,
     ]);
     expect(t.out.join("\n")).toMatch(/Opened HQ's passkey page/u);
     expect(t.out.join("\n")).not.toContain(daemon.browserToken);
@@ -61,7 +61,7 @@ describe("passkeys add", () => {
     expect(code).toBe(0);
     expect(t.out.join("\n")).toMatch(/keep it private/u);
     expect(t.out.at(-1)).toBe(
-      `http://localhost:${String(daemon.port)}/passkey#t=${daemon.browserToken}`,
+      `http://localhost:${String(daemon.port)}/passkeys#t=${daemon.browserToken}`,
     );
   });
 });

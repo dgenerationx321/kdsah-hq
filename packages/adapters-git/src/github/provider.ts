@@ -3,9 +3,11 @@ import {
   HqError,
   type CheckStatus,
   type GitProvider,
+  type PrDiffFile,
   type PR,
   type Review,
 } from "@kdsah-hq/shared";
+import { capDiff, SHA_PATTERN } from "../diff.js";
 import type { GithubClient } from "./client.js";
 
 /** Only the fields HQ uses, validated (CLAUDE.md: every boundary); anything else is ignored. */
@@ -61,6 +63,32 @@ const RevertSchema = z.looseObject({
     revertPullRequest: z.looseObject({ number: z.number().int().positive() }).nullable(),
   }),
 });
+
+const CompareSchema = z.looseObject({
+  merge_base_commit: z.looseObject({ sha: z.string() }),
+  files: z
+    .array(
+      z.looseObject({
+        filename: z.string(),
+        previous_filename: z.string().optional(),
+        status: z.string(),
+        additions: z.number().int().nonnegative(),
+        deletions: z.number().int().nonnegative(),
+        patch: z.string().optional(),
+      }),
+    )
+    .default([]),
+});
+/** GitHub's compare answer lists at most this many files. */
+const COMPARE_MAX_FILES = 300;
+const FILE_STATUS: Readonly<Record<string, PrDiffFile["status"] | undefined>> = {
+  added: "added",
+  copied: "added",
+  removed: "removed",
+  renamed: "renamed",
+  modified: "modified",
+  changed: "modified",
+};
 
 const parse = <T>(schema: z.ZodType<T>, value: unknown, what: string): T => {
   const result = schema.safeParse(value);
@@ -270,6 +298,35 @@ export const createGithubProvider = (input: {
       await client.rest("PUT", `${repoPath}/pulls/${String(n)}/merge`, {
         kind: "action",
         body: { merge_method: "merge", sha },
+      });
+    },
+
+    /** The compare of the default branch with exactly `head` (three dots: from their merge base). */
+    async diff(_n, head) {
+      if (!SHA_PATTERN.test(head)) {
+        throw new HqError("VALIDATION_FAILED", `"${head}" is not a commit id`);
+      }
+      // Each path segment encoded, the slashes of a branch like release/x kept.
+      const base = (await branch()).split("/").map(encodeURIComponent).join("/");
+      const answer = parse(
+        CompareSchema,
+        await client.rest("GET", `${repoPath}/compare/${base}...${head}`),
+        "the compare",
+      );
+      return capDiff({
+        base: answer.merge_base_commit.sha,
+        head,
+        providerTruncated: answer.files.length >= COMPARE_MAX_FILES,
+        files: answer.files.map((f) => ({
+          path: f.filename,
+          ...(f.previous_filename === undefined || f.status !== "renamed"
+            ? {}
+            : { previousPath: f.previous_filename }),
+          status: FILE_STATUS[f.status] ?? "modified",
+          additions: f.additions,
+          deletions: f.deletions,
+          ...(f.patch === undefined ? {} : { patch: f.patch }),
+        })),
       });
     },
 

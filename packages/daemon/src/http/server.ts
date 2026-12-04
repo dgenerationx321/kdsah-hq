@@ -17,6 +17,7 @@ import { registerAuth, type DaemonTokens } from "./auth.js";
 import { registerErrorHandling } from "./errors.js";
 import { registerAccountRoutes } from "./routes/accounts.js";
 import { registerEmergencyRoutes } from "./routes/emergency.js";
+import { registerPrRoutes } from "./routes/prs.js";
 import { registerTaskRoutes } from "./routes/tasks.js";
 import { registerSettingsRoutes } from "./routes/settings.js";
 import { registerGitCredentialRoute } from "./routes/git-credential.js";
@@ -136,6 +137,7 @@ export const buildServer = async (deps: ServerDeps): Promise<FastifyInstance> =>
   });
   registerEmergencyRoutes(app, deps.registry, deps.supervisor);
   registerTaskRoutes(app, deps.registry, deps.supervisor);
+  registerPrRoutes(app, deps.registry, deps.supervisor);
   registerSettingsRoutes(app, {
     registry: deps.registry,
     approvals: deps.approvals,

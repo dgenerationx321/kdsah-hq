@@ -294,3 +294,50 @@ describe("LocalBareGitProvider", () => {
     expect(await code(provider.merge(1))).toBe("CONFIG_INVALID");
   });
 });
+
+describe("LocalBareGitProvider diff (ADR 0051)", () => {
+  const ident = ["-c", "user.name=T", "-c", "user.email=t@example.com"];
+  it("shows what merging exactly the head brings in, from the merge base, with renames", async () => {
+    const { clone, provider, git, pushBranch } = await setup();
+    await git(["checkout", "--quiet", "-B", "base-files", "origin/main"]);
+    await commitFile(clone, "src/keep.txt", "one\ntwo\n");
+    await commitFile(clone, "src/old name.txt", "same content for a rename\n".repeat(5));
+    await git(["push", "--quiet", "origin", "base-files:main"]);
+    const head = await pushBranch("meera/M1-T01-x", "src/new.txt", "fresh\n");
+    await commitFile(clone, "src/keep.txt", "one\nTWO\n");
+    await git(["mv", "src/old name.txt", "src/new name.txt"]);
+    await git([...ident, "commit", "--quiet", "-m", "rename"]);
+    const tip = (await git(["rev-parse", "HEAD"])).stdout.trim();
+    await git(["push", "--quiet", "origin", "meera/M1-T01-x"]);
+    // The default branch moves on afterwards: the diff still starts at the merge base.
+    await git(["checkout", "--quiet", "-B", "later", "origin/main"]);
+    await commitFile(clone, "src/other.txt", "later\n");
+    await git(["push", "--quiet", "origin", "later:main"]);
+
+    const diff = await provider.diff(1, tip);
+    expect(diff.head).toBe(tip);
+    expect(diff.truncated).toBe(false);
+    const byPath = Object.fromEntries(diff.files.map((f) => [f.path, f]));
+    expect(Object.keys(byPath).sort()).toEqual(["src/keep.txt", "src/new name.txt", "src/new.txt"]);
+    expect(byPath["src/new.txt"]).toMatchObject({ status: "added", additions: 1, deletions: 0 });
+    expect(byPath["src/new.txt"]?.patch).toContain("+fresh");
+    expect(byPath["src/keep.txt"]).toMatchObject({
+      status: "modified",
+      additions: 1,
+      deletions: 1,
+    });
+    expect(byPath["src/new name.txt"]).toMatchObject({
+      status: "renamed",
+      previousPath: "src/old name.txt",
+    });
+    // An earlier head of the same PR still has its own diff.
+    const first = await provider.diff(1, head);
+    expect(first.files.map((f) => f.path)).toEqual(["src/new.txt"]);
+  });
+
+  it("refuses a commit the repository does not have, and anything that is not a commit id", async () => {
+    const { provider } = await setup();
+    expect(await code(provider.diff(1, "f".repeat(40)))).toBe("NOT_FOUND");
+    expect(await code(provider.diff(1, "--output=x"))).toBe("VALIDATION_FAILED");
+  });
+});

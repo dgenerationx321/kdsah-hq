@@ -225,3 +225,56 @@ describe("audit", () => {
     ]);
   });
 });
+
+describe("Inbox items that only inform (ADR 0051)", () => {
+  for (const kind of ["budget", "auth"] as const) {
+    it(`a ${kind} item is marked done with the passkey, and takes nothing else`, async () => {
+      const w = await createAgentWorld(h);
+      w.runtime.store.append(
+        fixtureEvent("action.created", {
+          actionId: "act_n00001",
+          kind,
+          title: kind === "budget" ? "80 % of today's budget is spent" : "Meera must sign in again",
+          agentId: undefined,
+          taskId: undefined,
+          prNumber: undefined,
+          ref: undefined,
+        }),
+        { actor: "hq" },
+      );
+      expect((await w.resolve("act_n00001", { decision: "deny" })).status).toBe(400);
+      expect(
+        (await w.resolve("act_n00001", { decision: "approve", payload: { x: 1 } })).status,
+      ).toBe(400);
+      const done = await w.resolve("act_n00001", { decision: "approve" });
+      expect(done.status).toBe(200);
+      expect(await done.json()).toMatchObject({ status: "resolved", resolution: "approved" });
+      // Without the passkey it is refused like every decision (§2.3).
+      w.runtime.store.append(
+        fixtureEvent("action.created", {
+          actionId: "act_n00002",
+          kind,
+          title: "Again",
+          agentId: undefined,
+          taskId: undefined,
+          prNumber: undefined,
+          ref: undefined,
+        }),
+        { actor: "hq" },
+      );
+      const bare = await h.api(w.daemon, `/api/projects/${w.project.id}/actions/act_n00002`, {
+        body: { decision: "approve" },
+      });
+      expect(bare.status).toBe(403);
+    });
+  }
+});
+
+describe("PR diff", () => {
+  it("is refused plainly when no git provider is connected for the project", async () => {
+    const w = await createAgentWorld(h);
+    const res = await h.api(w.daemon, `/api/projects/${w.project.id}/prs/1/diff`);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: "CONFLICT" });
+  });
+});
