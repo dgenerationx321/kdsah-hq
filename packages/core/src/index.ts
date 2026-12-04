@@ -15,7 +15,7 @@ export { planRecovery, resumePrompt, type RecoveryAction } from "./recovery/plan
 export { deliveryEvents, formatForAgent, inboxFor } from "./messaging/inbox.js";
 export * from "./guards/index.js";
 export * from "./plan/index.js";
-export { wideningChanges } from "./settings/widening.js";
+export { wideningChanges, wideningReasons, type Widening } from "./settings/widening.js";
 export { lobbySummary, runningAgents, RUNNING_STATUSES, type LobbyInput } from "./lobby/summary.js";
 export { baseAllowlist, gitHostOf } from "./network/base.js";
 export {

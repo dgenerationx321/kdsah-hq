@@ -4,7 +4,7 @@ export interface FieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 
   label: string;
   hint?: string;
   /** What went wrong and how to fix it; marks the input invalid. */
-  error?: string;
+  error?: string | undefined;
 }
 
 /** A labelled text input with an optional hint and error, wired for screen readers. */

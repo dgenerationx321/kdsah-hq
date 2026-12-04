@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -75,6 +75,22 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     const { longLog } = await import("./log-seed.js");
     daemon.registry.runtime(logProject.id).store.appendMany(longLog(10_000), { actor: "hq" });
     process.env.HQ_E2E_LOG = logProject.id;
+    // One for Settings (P3-09 part B), whose committed project.json changed after HQ seeded from it.
+    const settingsRepo = await h.repo("e2e-config");
+    const settingsRes = await h.api(daemon, "/api/projects", { body: { path: settingsRepo } });
+    process.env.HQ_E2E_SETTINGS = (
+      (await settingsRes.json()) as { project: { id: string } }
+    ).project.id;
+    const projectJson = join(settingsRepo, ".kdsah-hq", "project.json");
+    const committed = JSON.parse(readFileSync(projectJson, "utf8")) as {
+      limits?: Record<string, unknown>;
+    };
+    committed.limits = { ...committed.limits, maxParallel: 2 };
+    writeFileSync(
+      projectJson,
+      `${JSON.stringify(committed, null, 2)}
+`,
+    );
   } catch (error) {
     await h.cleanup();
     throw error;

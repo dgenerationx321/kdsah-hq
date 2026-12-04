@@ -1124,6 +1124,7 @@ The daemon binds to 127.0.0.1 only; browser calls carry the per-start browser to
 | POST   | `/api/projects/:id/tasks/:taskId/revert` | UI                | Open a revert PR/MR                                   |
 | GET    | `/api/projects/:id/tasks/:taskId/handoff` | UI               | The task's latest handoff, for the agent drawer (ADR 0053) |
 | GET/PUT | `/api/projects/:id/settings`            | UI                | Mode, limits, budgets, network preset and project list; seeded from the committed files, then kept in the event log; widening changes need a passkey (ADR 0043) |
+| GET/PUT | `/api/settings`                         | UI                | This machine's settings: sandbox mode (OQ-24, no passkey) and notification choices (ADR 0056) |
 | POST   | `/api/accounts`                          | UI                | Connect an account (secret goes to SecretStore; body in ADR 0007) |
 | GET    | `/api/accounts`                          | UI                | List accounts (never secrets; ADR 0010)               |
 | GET    | `/api/projects/:id/signin-queue`         | UI                | Agents still to sign in to their CLI (ADR 0010)       |

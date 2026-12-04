@@ -2,6 +2,8 @@ import { z } from "zod";
 import { HQ_ERROR_CODES } from "./errors.js";
 import { AgentIdSchema, ProjectIdSchema, Sha256Schema } from "./ids.js";
 import { ProjectSettingsSchema, type ProjectSettings } from "./config/project-settings.js";
+import { NotificationSettingsSchema, type NotificationSettings } from "./config/settings-json.js";
+import { SandboxModeSchema, type SandboxMode } from "./states.js";
 import { JsonValueSchema, type StoredEvent } from "./events/index.js";
 import type {
   AccessRequestRow,
@@ -439,6 +441,26 @@ export const PutSettingsBodySchema = z.strictObject({
   approval: ApprovalProofSchema.optional(),
 });
 export type PutSettingsBody = z.infer<typeof PutSettingsBodySchema>;
+
+/** `GET /api/settings`: this machine's choices (ADR 0056). */
+export interface MachineSettingsView {
+  /** Where hired agents run; null until chosen (no one is hired until then, OQ-24). */
+  sandboxMode: SandboxMode | null;
+  notifications: NotificationSettings;
+  /** Why `~/.kdsah-hq/settings.json` could not be read (the values above are then the defaults). */
+  error?: string;
+}
+
+/** `PUT /api/settings`: change one or both; no passkey (OQ-24: sandbox mode needs none). */
+export const PutMachineSettingsBodySchema = z
+  .strictObject({
+    sandboxMode: SandboxModeSchema.optional(),
+    notifications: NotificationSettingsSchema.optional(),
+  })
+  .refine((b) => b.sandboxMode !== undefined || b.notifications !== undefined, {
+    error: "send sandboxMode or notifications",
+  });
+export type PutMachineSettingsBody = z.infer<typeof PutMachineSettingsBodySchema>;
 
 /** `GET /api/projects/:id/settings`. */
 export interface SettingsView {

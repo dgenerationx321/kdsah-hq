@@ -44,6 +44,8 @@ const savedTheme = (): ThemePref => {
 };
 /** Character-key shortcuts are on unless turned off in this browser (WCAG 2.1.4, ADR 0050). */
 const savedShortcuts = (): boolean => read("hq.shortcuts") !== "off";
+/** Soft sounds for "Needs you" and merges (§1.15 "optional"): off unless turned on in this browser. */
+const savedSounds = (): boolean => read("hq.sounds") === "on";
 const savedMotion = (): MotionPref => {
   const saved = read("hq.motion");
   return saved === "reduced" || saved === "full" ? saved : "system";
@@ -79,6 +81,9 @@ interface Prefs {
   /** Whether the hotkeys of §1.15 are on (`Shift`+`Esc` emergency stop always is). */
   shortcuts: boolean;
   setShortcuts: (on: boolean) => void;
+  /** Whether the office may play its soft sounds. */
+  sounds: boolean;
+  setSounds: (on: boolean) => void;
   /** The string for `key`, with `{name}` placeholders filled from `vars`. */
   t: (key: MessageKey, vars?: Record<string, string | number>) => string;
 }
@@ -91,6 +96,7 @@ export const PrefsProvider = ({ children }: { children: ReactNode }) => {
   const [theme, setThemeState] = useState<ThemePref>(savedTheme);
   const [motion, setMotionState] = useState<MotionPref>(savedMotion);
   const [shortcuts, setShortcutsState] = useState<boolean>(savedShortcuts);
+  const [sounds, setSoundsState] = useState<boolean>(savedSounds);
 
   useEffect(() => {
     reflect(lang, theme, motion);
@@ -108,6 +114,10 @@ export const PrefsProvider = ({ children }: { children: ReactNode }) => {
     setShortcutsState(on);
     write("hq.shortcuts", on ? "on" : "off");
   }, []);
+  const setSounds = useCallback((on: boolean) => {
+    setSoundsState(on);
+    write("hq.sounds", on ? "on" : "off");
+  }, []);
   const setReducedMotion = useCallback((on: boolean) => {
     const next: MotionPref = on ? "reduced" : "full";
     setMotionState(next);
@@ -124,6 +134,8 @@ export const PrefsProvider = ({ children }: { children: ReactNode }) => {
       setReducedMotion,
       shortcuts,
       setShortcuts,
+      sounds,
+      setSounds,
       t: (key, vars) =>
         vars === undefined
           ? MESSAGES[lang][key]
@@ -131,7 +143,18 @@ export const PrefsProvider = ({ children }: { children: ReactNode }) => {
               name in vars ? String(vars[name]) : match,
             ),
     }),
-    [lang, setLang, theme, setTheme, motion, setReducedMotion, shortcuts, setShortcuts],
+    [
+      lang,
+      setLang,
+      theme,
+      setTheme,
+      motion,
+      setReducedMotion,
+      shortcuts,
+      setShortcuts,
+      sounds,
+      setSounds,
+    ],
   );
   return <PrefsContext.Provider value={value}>{children}</PrefsContext.Provider>;
 };

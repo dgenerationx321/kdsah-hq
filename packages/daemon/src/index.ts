@@ -27,5 +27,6 @@ export {
   type AgentWiring,
 } from "./agents/supervisor.js";
 export { mintAgentToken } from "./agents/tokens.js";
+export { readMachineSettings, updateMachineSettings } from "./settings/machine.js";
 export { passThroughGateRunner } from "./flow/pass-through-gates.js";
 export { provisionWorkspace } from "./workspace/plain.js";

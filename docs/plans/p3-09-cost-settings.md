@@ -3,15 +3,17 @@
 Spec: full-project.md §1.14 (cost, budgets, estimate), §1.15 (Cost and Settings screens), §1.18
 (settings), §1.19 (network, grants); ADR 0032 (usage and budgets), ADR 0043 (settings changes and the
 passkey), OQ-24 (sandbox mode is machine-wide); docs/plans/phase-3.md P3-09.
-Branch: `feat/p3-cost` (part A), `feat/p3-settings` (part B)
+Branch: `feat/p3-cost` (part A), `feat/p3-settings` (part B), `feat/p3-network` (part C)
 Status: In progress
-Stopped at / next step: part A (Cost) in review; then part B (Settings).
+Stopped at / next step: part A merged (PR #79); part B (Settings) in review; then part C (Network).
 
-Two PRs:
+Three PRs:
 
 - **A — Cost:** today, the last two weeks, budgets, per milestone / agent / model, estimate vs actual.
-- **B — Settings:** budgets, limits, Copilot / Autopilot and its limits, network, notifications, sandbox
-  mode, language, theme, sounds, reduced motion.
+- **B — Settings:** budgets, limits, Copilot / Autopilot and its limits, the network preset and project
+  list, notifications, sandbox mode, language, theme, sounds, reduced motion.
+- **C — Network:** each agent's effective allowlist with its layers, grants, `request_access` history,
+  blocked requests with "request on the agent's behalf" (§1.7 Visibility).
 
 ## Design (A, ADR 0055)
 
@@ -32,7 +34,30 @@ Two PRs:
 - e2e: `tests/e2e/cost.e2e.ts` — the demo's $2.75 + $1.45 show as today and total, per agent and per
   model; screenshots dark / light × English / Hindi; no CSP violation.
 
-## Part B
+## Design (B, ADR 0056)
 
-Planned after A merges: read §1.18 and the settings routes, and record any product gap in
-docs/open-questions.md before building it.
+- `GET/PUT /api/settings`: this machine's `settings.json` (sandbox mode, notifications); no passkey;
+  an unreadable file is never overwritten; the CLI's `kdsah-hq sandbox` uses the same writer.
+- `/p/:id/settings`, three sections:
+  - **This project** (`GET/PUT /api/projects/:id/settings`): mode, agents at once, gate rounds, daily
+    and project budgets, Autopilot's largest team and on-demand roles, network preset and the project's
+    websites. Field errors in words; the widening reasons (core `wideningReasons`) are listed before
+    saving and a widening save is confirmed with the passkey; "Use the files' values" when the
+    committed files differ.
+  - **This computer:** where agents run (sbx / Lite, Lite's warning, "not chosen: no one is hired");
+    Telegram toggles per §1.18 kind and quiet hours.
+  - **This browser:** theme, language, reduced motion, shortcuts, sounds (new, off by default).
+
+## Tests (B)
+
+- Unit: core widening (unchanged sentences), `screens/settings/model.test.ts` (round trip, empty
+  fields, errors per field, every reason in both languages, quiet hours), daemon
+  `machine-settings.test.ts` (defaults, keeps the rest of the file, refusals, unreadable file kept,
+  token).
+- e2e: `tests/e2e/settings.e2e.ts` — files differ → accept; a narrowing save; a bad domain; a widening
+  save confirmed with the virtual passkey; sandbox Lite with its warning; quiet hours refused then
+  saved and read back; screenshots dark / light × English / Hindi.
+
+## Part C
+
+After B merges: plan the Network section from §1.7 and the snapshot's `allowlists`.
