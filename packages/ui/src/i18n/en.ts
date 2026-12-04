@@ -510,6 +510,20 @@ export const en = {
   "team.connect.thisProject": "Use this token for this project only",
   "team.connect.submit": "Connect",
   "team.connect.done": "Account connected.",
+  "prs.state.open": "Open",
+  "prs.state.merged": "Merged",
+  "prs.state.closed": "Closed",
+  "prs.none": "No pull requests yet.",
+  "prs.isRevert": "Revert",
+  "prs.checkedNewest": "HQ's checks ran on the newest push",
+  "prs.notChecked": "A newer push waits for HQ's checks",
+  "prs.toMerge": "Its merge item waits in the Inbox",
+  "prs.toEscalation": "Its escalation waits in the Inbox",
+  "prs.revert": "Revert this task",
+  "prs.revert.title": "Revert {task}?",
+  "prs.revert.body":
+    "A revert pull request opens that takes this task's change back out. The task goes back to To do and waits until you merge the revert in the Inbox.",
+  "prs.revert.confirm": "Open the revert",
 } as const;
 
 export type MessageKey = keyof typeof en;

@@ -503,4 +503,18 @@ export const hi: Messages = {
   "team.connect.thisProject": "यह टोकन सिर्फ़ इस प्रोजेक्ट के लिए",
   "team.connect.submit": "जोड़ें",
   "team.connect.done": "अकाउंट जुड़ गया।",
+  "prs.state.open": "खुला",
+  "prs.state.merged": "मर्ज हुआ",
+  "prs.state.closed": "बंद",
+  "prs.none": "अभी कोई पुल रिक्वेस्ट नहीं।",
+  "prs.isRevert": "रिवर्ट",
+  "prs.checkedNewest": "HQ की जाँच सबसे नए पुश पर चली",
+  "prs.notChecked": "एक नया पुश HQ की जाँच का इंतज़ार कर रहा है",
+  "prs.toMerge": "इसका मर्ज आइटम इनबॉक्स में इंतज़ार कर रहा है",
+  "prs.toEscalation": "इसका एस्केलेशन इनबॉक्स में इंतज़ार कर रहा है",
+  "prs.revert": "इस टास्क को रिवर्ट करें",
+  "prs.revert.title": "{task} रिवर्ट करें?",
+  "prs.revert.body":
+    "एक रिवर्ट पुल रिक्वेस्ट खुलता है जो इस टास्क का बदलाव वापस हटाता है। टास्क वापस “करना है” में जाता है और तब तक इंतज़ार करता है जब तक आप इनबॉक्स में रिवर्ट मर्ज नहीं करते।",
+  "prs.revert.confirm": "रिवर्ट खोलें",
 };
