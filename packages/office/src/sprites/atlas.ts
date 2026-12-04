@@ -1,0 +1,114 @@
+import type { Rect } from "../layout/types.js";
+import { AGENT_FRAME_NAMES, agentFrameName, agentImage, ROLES } from "./agents.js";
+import { PROP_ART } from "./art.js";
+import {
+  beltTile,
+  bench,
+  blank,
+  costMeter,
+  doorTile,
+  floorTile,
+  gateTile,
+  mainSign,
+  paint,
+  rug,
+  wallTile,
+  whiteboard,
+  woodTile,
+  type PixelImage,
+} from "./image.js";
+import { SURFACES, VARIANTS } from "./palette.js";
+
+/** Every frame packed into one RGBA image (§1.16: one texture atlas), with each frame's rectangle. */
+export interface Atlas {
+  w: number;
+  h: number;
+  data: Uint8ClampedArray;
+  frames: Record<string, Rect>;
+}
+
+const GUTTER = 1;
+const WIDTH = 512;
+
+const nextPow2 = (n: number): number => 2 ** Math.ceil(Math.log2(Math.max(1, n)));
+
+/**
+ * Shelf packing, tallest first (ties by name, so the atlas is the same on every machine), into a 512 px
+ * wide image whose height is rounded up to a power of two; a transparent gutter keeps frames from
+ * bleeding into each other when scaled.
+ */
+export const packAtlas = (images: Readonly<Record<string, PixelImage>>): Atlas => {
+  const names = Object.keys(images).sort((a, b) => {
+    const ia = images[a];
+    const ib = images[b];
+    return (ib?.h ?? 0) - (ia?.h ?? 0) || (ib?.w ?? 0) - (ia?.w ?? 0) || a.localeCompare(b);
+  });
+  const frames: Record<string, Rect> = {};
+  let x = GUTTER;
+  let y = GUTTER;
+  let shelf = 0;
+  for (const name of names) {
+    const img = images[name];
+    if (img === undefined) continue;
+    if (img.w + 2 * GUTTER > WIDTH) throw new Error(`Frame ${name} is wider than the atlas`);
+    if (x + img.w + GUTTER > WIDTH) {
+      x = GUTTER;
+      y += shelf + GUTTER;
+      shelf = 0;
+    }
+    frames[name] = { x, y, w: img.w, h: img.h };
+    x += img.w + GUTTER;
+    shelf = Math.max(shelf, img.h);
+  }
+  const h = nextPow2(y + shelf + GUTTER);
+  const atlas = blank(WIDTH, h);
+  for (const [name, r] of Object.entries(frames)) {
+    const img = images[name];
+    if (img === undefined) continue;
+    for (let row = 0; row < img.h; row += 1) {
+      const from = row * img.w * 4;
+      atlas.data.set(img.data.subarray(from, from + img.w * 4), ((r.y + row) * WIDTH + r.x) * 4);
+    }
+  }
+  return { w: WIDTH, h, data: atlas.data, frames };
+};
+
+/** Every image the office draws, by frame name. */
+export const officeImages = (): Record<string, PixelImage> => {
+  const images: Record<string, PixelImage> = {};
+  for (const role of ROLES) {
+    for (let v = 0; v < VARIANTS; v += 1) {
+      for (const frame of AGENT_FRAME_NAMES) {
+        images[agentFrameName(role, v, frame)] = agentImage(role, v, frame);
+      }
+    }
+  }
+  for (const [name, rows] of Object.entries(PROP_ART)) images[`prop:${name}`] = paint(rows);
+  for (let v = 0; v < 2; v += 1) {
+    images[`tile:floor:${String(v)}`] = floorTile(SURFACES.floor, v);
+    images[`tile:carpet:${String(v)}`] = floorTile(SURFACES.carpet, v);
+    images[`tile:tile:${String(v)}`] = floorTile(SURFACES.tile, v);
+    images[`tile:wood:${String(v)}`] = woodTile(v);
+    images[`tile:belt:${String(v)}`] = beltTile(v);
+    images[`prop:testBench:${String(v)}`] = bench(3, "lab", v);
+  }
+  images["tile:wall"] = wallTile();
+  images["tile:door"] = doorTile();
+  for (const lamp of ["off", "amber", "green", "red"] as const) {
+    images[`prop:gate:${lamp}`] = gateTile(lamp);
+  }
+  images["prop:whiteboard"] = whiteboard(4);
+  images["prop:chaiCounter"] = bench(3, "chai", 0);
+  images["prop:inboxDesk"] = bench(2, "inbox", 0);
+  for (let v = 0; v < SURFACES.rugs.length; v += 1) {
+    images[`prop:rug:5x2:${String(v)}`] = rug(5, 2, v);
+    images[`prop:rug:5x1:${String(v)}`] = rug(5, 1, v);
+  }
+  images["prop:mainSign"] = mainSign();
+  images["prop:costMeter:ok"] = costMeter(false);
+  images["prop:costMeter:hot"] = costMeter(true);
+  return images;
+};
+
+/** The office atlas, built once at start (pure: the renderer uploads it as one texture). */
+export const buildOfficeAtlas = (): Atlas => packAtlas(officeImages());

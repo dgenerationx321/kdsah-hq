@@ -20,6 +20,9 @@
       "path": "packages/daemon"
     },
     {
+      "path": "packages/office"
+    },
+    {
       "path": "packages/ui"
     },
     {

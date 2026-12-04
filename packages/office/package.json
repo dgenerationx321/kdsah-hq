@@ -1,0 +1,29 @@
+{
+  "name": "@kdsah-hq/office",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": {
+      "@kdsah-hq/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./path-worker": {
+      "@kdsah-hq/source": "./src/path/worker.ts",
+      "types": "./dist/path/worker.d.ts",
+      "default": "./dist/path/worker.js"
+    }
+  },
+  "files": [
+    "dist",
+    "!dist/**/*.test.*"
+  ],
+  "scripts": {
+    "build": "tsc -b"
+  },
+  "dependencies": {
+    "@kdsah-hq/shared": "workspace:*"
+  }
+}
