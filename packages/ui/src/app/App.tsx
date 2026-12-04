@@ -1,5 +1,7 @@
 import { lazy, Suspense, useEffect, type ReactNode } from "react";
+import { ChunkBoundary } from "../components/ChunkBoundary.js";
 import { useHqState } from "../data/react.js";
+import { ChunkFailed } from "../shell/ChunkFailed.js";
 import { Lobby } from "../screens/Lobby.js";
 import { NotFound } from "../screens/NotFound.js";
 import { CommandPalette } from "../shell/CommandPalette.js";
@@ -69,9 +71,11 @@ export const App = () => {
       {route.kind === "lobby" ? (
         <Lobby />
       ) : route.kind === "passkeys" ? (
-        <Suspense fallback={null}>
-          <Passkeys />
-        </Suspense>
+        <ChunkBoundary fallback={(reload) => <ChunkFailed reload={reload} />}>
+          <Suspense fallback={null}>
+            <Passkeys />
+          </Suspense>
+        </ChunkBoundary>
       ) : route.kind === "project" ? (
         <ProjectShell projectId={route.projectId} screen={route.screen} />
       ) : (

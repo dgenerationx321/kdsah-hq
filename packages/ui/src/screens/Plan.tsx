@@ -1,8 +1,10 @@
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useMemo, useState } from "react";
 import type { WaitReason } from "@kdsah-hq/core";
 import type { TaskRow, TaskStatus } from "@kdsah-hq/shared";
 import { useT } from "../app/prefs.js";
+import { ChunkBoundary } from "../components/ChunkBoundary.js";
 import { DataPanel } from "../components/Panel.js";
+import { ChunkFailed } from "../shell/ChunkFailed.js";
 import { Segmented } from "../components/Segmented.js";
 import { useHqState } from "../data/react.js";
 import type { ProjectState } from "../data/selectors.js";
@@ -116,7 +118,11 @@ const TaskCard = ({
 /** Tasks by state (§2.1): one column per state, in plan order. */
 const Board = ({ state }: { state: ProjectState }) => {
   const t = useT();
-  const reasons = reasonsOf(state);
+  // Only the tasks, milestones and pending changes decide the reasons (each check compiles globs).
+  const reasons = useMemo(
+    () => reasonsOf(state),
+    [state.tasks, state.milestones, state.planChanges],
+  );
   const columns = boardColumns(state);
   return (
     <div className="flex gap-3 overflow-x-auto pb-2" data-testid="board">
@@ -228,9 +234,11 @@ export const Plan = ({ projectId }: { projectId: string }) => {
       ) : view === "board" ? (
         <Board state={state} />
       ) : (
-        <Suspense fallback={<p className="text-sm text-text-muted">{t("app.loading")}</p>}>
-          <PlanGraph state={state} />
-        </Suspense>
+        <ChunkBoundary fallback={(reload) => <ChunkFailed reload={reload} />}>
+          <Suspense fallback={<p className="text-sm text-text-muted">{t("app.loadingScreen")}</p>}>
+            <PlanGraph state={state} />
+          </Suspense>
+        </ChunkBoundary>
       )}
       <Draft state={state} />
     </div>

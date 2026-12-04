@@ -428,6 +428,10 @@ export const en = {
   "plan.graph.zoomIn": "Zoom in",
   "plan.graph.zoomOut": "Zoom out",
   "plan.graph.fit": "Fit",
+  "app.loadingScreen": "Loading…",
+  "app.chunkFailed":
+    "This part of HQ could not load, probably because HQ was updated. Reload the page to continue.",
+  "app.reload": "Reload",
 } as const;
 
 export type MessageKey = keyof typeof en;

@@ -4,6 +4,8 @@ import { PrefsBar } from "../app/PrefsBar.js";
 import { usePageTitle } from "../app/title.js";
 import type { Screen } from "../app/router.js";
 import { Button } from "../components/Button.js";
+import { ChunkBoundary } from "../components/ChunkBoundary.js";
+import { ChunkFailed } from "./ChunkFailed.js";
 import { useHq, useHqState, useProjectStream } from "../data/react.js";
 import { Home } from "../screens/Home.js";
 import { Later } from "../screens/Later.js";
@@ -65,9 +67,13 @@ export const ProjectShell = ({ projectId, screen }: { projectId: string; screen:
               </Button>
             </div>
           )}
-          <Suspense fallback={<p className="text-sm text-text-muted">{t("app.loading")}</p>}>
-            <ScreenBody projectId={projectId} screen={screen} />
-          </Suspense>
+          <ChunkBoundary key={screen} fallback={(reload) => <ChunkFailed reload={reload} />}>
+            <Suspense
+              fallback={<p className="text-sm text-text-muted">{t("app.loadingScreen")}</p>}
+            >
+              <ScreenBody projectId={projectId} screen={screen} />
+            </Suspense>
+          </ChunkBoundary>
         </main>
       </div>
       <PrefsBar />

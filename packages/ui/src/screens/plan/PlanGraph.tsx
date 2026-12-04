@@ -1,5 +1,6 @@
 import {
   Handle,
+  MarkerType,
   Position,
   ReactFlow,
   ReactFlowProvider,
@@ -10,7 +11,6 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/base.css";
 import { useMemo } from "react";
-import type { WaitReason } from "@kdsah-hq/core";
 import type { TaskStatus } from "@kdsah-hq/shared";
 import { useT } from "../../app/prefs.js";
 import { Button } from "../../components/Button.js";
@@ -25,7 +25,13 @@ interface TaskData extends Record<string, unknown> {
   status: string;
   draft: boolean;
   holdsLock: boolean;
-  why?: WaitReason["kind"];
+}
+
+/** What a milestone's column label shows. */
+interface ColumnData extends Record<string, unknown> {
+  id: string;
+  title: string;
+  width: number;
 }
 
 /** A task on the graph: id, title, role and state; drafts dashed; a lock mark on lock holders. */
@@ -40,9 +46,9 @@ const TaskNode = ({ data }: NodeProps<Node<TaskData>>) => {
       style={{ width: NODE_W, height: NODE_H }}
     >
       <Handle type="target" position={Position.Left} className="!opacity-0" isConnectable={false} />
-      <span className="flex items-baseline justify-between gap-2">
+      <span className="flex items-baseline justify-between gap-2 overflow-hidden whitespace-nowrap">
         <span className="num text-text-muted">{data.id}</span>
-        <span className="text-text-muted">
+        <span className="truncate text-text-muted">
           {data.draft ? t("plan.graph.draft") : t(`plan.col.${data.status as TaskStatus}`)}
           {data.holdsLock ? ` · ${t("plan.graph.lock")}` : ""}
         </span>
@@ -62,11 +68,8 @@ const TaskNode = ({ data }: NodeProps<Node<TaskData>>) => {
 };
 
 /** A milestone's column label: no handles, nothing connects to it. */
-const ColumnNode = ({ data }: NodeProps<Node<TaskData>>) => (
-  <div
-    className="plan-column-label border-b-2 border-border pb-1"
-    style={{ width: data.width as number }}
-  >
+const ColumnNode = ({ data }: NodeProps<Node<ColumnData>>) => (
+  <div className="plan-column-label border-b-2 border-border pb-1" style={{ width: data.width }}>
     <span className="num">{data.id}</span> <span lang="en">{data.title}</span>
   </div>
 );
@@ -119,7 +122,6 @@ export const PlanGraph = ({ state }: { state: ProjectState }) => {
     const flowNodes: Node<TaskData>[] = layout.nodes.map((placed) => {
       const task = byId.get(placed.id);
       const draft = state.tasks[placed.id] === undefined;
-      const why = reasons[placed.id]?.kind;
       return {
         id: placed.id,
         type: "task",
@@ -133,7 +135,6 @@ export const PlanGraph = ({ state }: { state: ProjectState }) => {
           status: draft ? "draft" : (state.tasks[placed.id]?.status ?? "todo"),
           draft,
           holdsLock: holders.has(placed.id),
-          ...(why === undefined ? {} : { why }),
         },
       };
     });
@@ -146,6 +147,7 @@ export const PlanGraph = ({ state }: { state: ProjectState }) => {
             source: need,
             target: task.id,
             className: "plan-edge-need",
+            markerEnd: { type: MarkerType.ArrowClosed, color: "var(--text-muted)" },
           })),
       ),
       ...locks.map((lock) => ({
@@ -153,6 +155,7 @@ export const PlanGraph = ({ state }: { state: ProjectState }) => {
         source: lock.from,
         target: lock.to,
         className: "plan-edge-lock",
+        markerEnd: { type: MarkerType.ArrowClosed, color: "var(--accent)" },
       })),
     ];
     return { nodes: flowNodes, edges: flowEdges, columns: layout.columns };
@@ -173,22 +176,14 @@ export const PlanGraph = ({ state }: { state: ProjectState }) => {
           <Zoom />
           <ReactFlow
             nodes={[
-              ...columns.map((c): Node<TaskData> => ({
+              ...columns.map((c): Node<ColumnData> => ({
                 id: `col:${c.milestoneId}`,
                 type: "column",
                 position: { x: c.x, y: 0 },
                 draggable: false,
                 selectable: false,
                 connectable: false,
-                data: {
-                  id: c.milestoneId,
-                  title: titles.get(c.milestoneId) ?? "",
-                  width: c.width,
-                  role: "",
-                  status: "",
-                  draft: false,
-                  holdsLock: false,
-                },
+                data: { id: c.milestoneId, title: titles.get(c.milestoneId) ?? "", width: c.width },
               })),
               ...nodes,
             ]}
@@ -197,6 +192,14 @@ export const PlanGraph = ({ state }: { state: ProjectState }) => {
             nodesDraggable={false}
             nodesConnectable={false}
             elementsSelectable={false}
+            // The Board is the accessible view: the graph adds no tab stops and no English-only
+            // announcements (React Flow's keyboard layer speaks of selecting and deleting nodes).
+            nodesFocusable={false}
+            edgesFocusable={false}
+            disableKeyboardA11y
+            // The page scrolls under the wheel; the buttons zoom.
+            zoomOnScroll={false}
+            preventScrolling={false}
             fitView
             minZoom={0.2}
             maxZoom={1.5}

@@ -99,13 +99,16 @@
   }
 
   /* The plan graph (P3-06): needs as solid edges, lock waits dashed in the accent; column labels. */
-  .plan-edge-need .react-flow__edge-path {
-    stroke: var(--text-muted);
-    stroke-width: 1.5;
+  /* React Flow's base.css is unlayered and wins over these rules, so set the variables it reads. */
+  .plan-edge-need {
+    --xy-edge-stroke: var(--text-muted);
+    --xy-edge-stroke-width: 1.5;
+  }
+  .plan-edge-lock {
+    --xy-edge-stroke: var(--accent);
+    --xy-edge-stroke-width: 1.5;
   }
   .plan-edge-lock .react-flow__edge-path {
-    stroke: var(--accent);
-    stroke-width: 1.5;
     stroke-dasharray: 6 4;
   }
   .plan-column-label {

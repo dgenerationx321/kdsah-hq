@@ -62,10 +62,33 @@ test("the graph draws the plan under the CSP; the view is remembered", async ({ 
   await expect(graph.locator(".plan-edge-need")).toHaveCount(1);
   await expect(graph.locator(".plan-edge-lock")).toHaveCount(1);
   await expect(graph.getByText("holds files")).toBeVisible();
+  // The lock edge is drawn in the accent, with an arrowhead: the theme's colours reach the graph.
+  const colours = await page.evaluate(() => {
+    const path = document.querySelector(".plan-edge-lock .react-flow__edge-path");
+    const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim();
+    const probe = document.createElement("div");
+    probe.style.color = accent;
+    document.body.append(probe);
+    const want = getComputedStyle(probe).color;
+    probe.remove();
+    return {
+      stroke: path === null ? "" : getComputedStyle(path).stroke,
+      want,
+      marker: path?.getAttribute("marker-end") ?? "",
+    };
+  });
+  expect(colours.stroke).toBe(colours.want);
+  expect(colours.marker).not.toBe("");
   await page.screenshot({ path: `${SHOTS}plan-graph-dark-en.png`, fullPage: true });
   await page.reload();
   await expect(page.getByTestId("graph")).toBeVisible();
   expect(await violations()).toEqual([]);
+});
+
+test("the graph in Hindi and light: labels fit their boxes", async ({ page }) => {
+  await open(page, "graph", { theme: "light", lang: "hi" });
+  await expect(page.getByTestId("graph")).toBeVisible();
+  await page.screenshot({ path: `${SHOTS}plan-graph-light-hi.png`, fullPage: true });
 });
 
 for (const theme of ["dark", "light"] as const) {

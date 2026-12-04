@@ -422,4 +422,8 @@ export const hi: Messages = {
   "plan.graph.zoomIn": "बड़ा करें",
   "plan.graph.zoomOut": "छोटा करें",
   "plan.graph.fit": "पूरा दिखाएँ",
+  "app.loadingScreen": "लोड हो रहा है…",
+  "app.chunkFailed":
+    "HQ का यह हिस्सा लोड नहीं हो सका, शायद HQ अपडेट हुआ है। जारी रखने के लिए पेज रीलोड करें।",
+  "app.reload": "रीलोड करें",
 };
