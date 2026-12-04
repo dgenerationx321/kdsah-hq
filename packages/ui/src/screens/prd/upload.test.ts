@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   kindOf,
+  bodyBytes,
   listProblem,
+  shortName,
   pastedDoc,
   readFile,
   sizeOf,
@@ -48,6 +50,35 @@ describe("reading files", () => {
     expect(await readFile(file("s.md", "  \n "))).toEqual({ refused: "empty", name: "s.md" });
   });
 
+  it("refuses a file too large by its size before reading it, and one that cannot be read", async () => {
+    let read = false;
+    const huge: FileLike = {
+      name: "huge.pdf",
+      size: 2_000_000_000,
+      text: () => Promise.reject(new Error("never")),
+      arrayBuffer: () => {
+        read = true;
+        return Promise.reject(new Error("never"));
+      },
+    };
+    expect(await readFile(huge)).toEqual({ refused: "tooLarge", name: "huge.pdf" });
+    expect(read).toBe(false);
+    const gone: FileLike = {
+      name: "gone.md",
+      size: 10,
+      text: () => Promise.reject(new DOMException("moved", "NotReadableError")),
+      arrayBuffer: () => Promise.reject(new Error("moved")),
+    };
+    expect(await readFile(gone)).toEqual({ refused: "unreadable", name: "gone.md" });
+  });
+
+  it("shortens a long name but keeps its extension", () => {
+    const long = `${"a".repeat(200)}.pdf`;
+    expect(shortName(long)).toHaveLength(UPLOAD_LIMITS.maxName);
+    expect(shortName(long).endsWith(".pdf")).toBe(true);
+    expect(shortName("prd.md")).toBe("prd.md");
+  });
+
   it("encodes a large PDF without overflowing the stack", () => {
     const big = new Uint8Array(200_000).fill(65);
     expect(toBase64(big).length).toBe(Math.ceil(200_000 / 3) * 4);
@@ -71,8 +102,15 @@ describe("the list", () => {
     expect(listProblem(Array.from({ length: UPLOAD_LIMITS.maxDocuments + 1 }, () => doc))).toBe(
       "tooMany",
     );
-    const half = { ...doc, content: "x".repeat(UPLOAD_LIMITS.maxTotal / 2 + 1) };
-    expect(listProblem([half, half])).toBe("tooLarge");
+    // One document over its own limit (a long paste).
+    expect(listProblem([{ ...doc, content: "x".repeat(UPLOAD_LIMITS.maxContent + 1) }])).toBe(
+      "tooLarge",
+    );
+    // The body in bytes, as the server counts it: Hindi is three bytes a character.
+    const hindi = { ...doc, content: "\u0939".repeat(6_000_000) };
+    expect(hindi.content.length).toBeLessThan(UPLOAD_LIMITS.maxContent);
+    expect(bodyBytes([hindi])).toBeGreaterThan(UPLOAD_LIMITS.maxBodyBytes);
+    expect(listProblem([hindi])).toBe("tooLarge");
   });
 
   it("sizes a PDF by its bytes, text by its UTF-8 length", () => {

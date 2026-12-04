@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import type { SpecRow } from "@kdsah-hq/shared";
+import type { MilestoneReviewRow, SpecRow } from "@kdsah-hq/shared";
 import { errorText, type ErrorText } from "../app/errors.js";
 import { useFormat } from "../app/format.js";
 import { ErrorNote } from "../app/passkey.js";
@@ -21,6 +21,7 @@ import {
   sizeOf,
   uploadClosed,
   UPLOAD_LIMITS,
+  type Refusal,
   type UploadDoc,
 } from "./prd/upload.js";
 
@@ -33,10 +34,11 @@ const SPEC_STATUS: Record<SpecStatus, { status: Status; label: MessageKey }> = {
   approved: { status: "passed", label: "prd.spec.approved" },
 };
 
-const REFUSED: Record<"kind" | "empty" | "tooLarge", MessageKey> = {
+const REFUSED: Record<Refusal, MessageKey> = {
   kind: "prd.refused.kind",
   empty: "prd.refused.empty",
   tooLarge: "prd.refused.tooLarge",
+  unreadable: "prd.refused.unreadable",
 };
 
 /** Documents for the lead (§1.8, ADR 0039): files and pasted text, checked here, sent together. */
@@ -85,7 +87,9 @@ const AddDocuments = ({ projectId, state }: { projectId: string; state: ProjectS
         documents: docs,
       });
       setSent(docs.length);
-      setDocs([]);
+      // Only what was sent leaves the list.
+      const sentDocs = new Set(docs);
+      setDocs((d) => d.filter((doc) => !sentDocs.has(doc)));
       setRefused([]);
     } catch (e) {
       setError(errorText(t, e));
@@ -127,6 +131,7 @@ const AddDocuments = ({ projectId, state }: { projectId: string; state: ProjectS
             ref={fileInput}
             type="file"
             multiple
+            disabled={busy}
             accept=".md,.markdown,.txt,.pdf,text/markdown,text/plain,application/pdf"
             className="text-sm file:mr-3 file:h-9 file:rounded-sm file:border-2 file:border-border-input file:bg-surface file:px-3 file:text-sm file:text-text"
             onChange={(e) => void choose(e.target.files)}
@@ -152,7 +157,7 @@ const AddDocuments = ({ projectId, state }: { projectId: string; state: ProjectS
             }}
           />
           <div>
-            <Button size="sm" disabled={pasteText.trim() === ""} onClick={addPaste}>
+            <Button size="sm" disabled={pasteText.trim() === "" || busy} onClick={addPaste}>
               {t("prd.paste.add")}
             </Button>
           </div>
@@ -177,6 +182,7 @@ const AddDocuments = ({ projectId, state }: { projectId: string; state: ProjectS
                 <Button
                   size="sm"
                   variant="ghost"
+                  disabled={busy}
                   aria-label={t("prd.remove", { name: doc.name })}
                   onClick={() => {
                     setDocs(docs.filter((_, j) => j !== i));
@@ -299,7 +305,7 @@ const Spec = ({ projectId, state }: { projectId: string; state: ProjectState }) 
   );
 };
 
-const REVIEW_STATUS: Record<string, { status: Status; label: MessageKey }> = {
+const REVIEW_STATUS: Record<MilestoneReviewRow["status"], { status: Status; label: MessageKey }> = {
   ready: { status: "working", label: "prd.review.ready" },
   waiting: { status: "needsYou", label: "prd.review.waiting" },
   sent_back: { status: "working", label: "prd.review.sentBack" },
@@ -325,7 +331,7 @@ const Review = ({
       ? `/api/projects/${encodeURIComponent(projectId)}/milestones/${encodeURIComponent(milestoneId)}/review?v=${String(row.version)}`
       : undefined,
   );
-  const shown = REVIEW_STATUS[row.status] ?? REVIEW_STATUS.ready;
+  const shown = REVIEW_STATUS[row.status];
   return (
     <li className="flex flex-col gap-2 border-b border-border py-3 last:border-b-0">
       <div className="flex flex-wrap items-center gap-3 text-sm">
@@ -333,7 +339,7 @@ const Review = ({
         <span className="font-medium" lang="en">
           {title}
         </span>
-        {shown === undefined ? null : <StatusBadge status={shown.status} label={t(shown.label)} />}
+        <StatusBadge status={shown.status} label={t(shown.label)} />
         {row.path === undefined ? null : (
           <Button
             size="sm"
