@@ -313,6 +313,12 @@ export interface SessionHost {
   kill(agentId: string): Promise<void>;
 }
 
+/**
+ * Every agent terminal's size (ADR 0012, ADR 0053): the session (tmux, node-pty), the daemon's mirror
+ * and the browser's view use the same columns and rows, so a TUI's cursor moves land where it meant.
+ */
+export const TERMINAL_SIZE = { cols: 200, rows: 50 } as const;
+
 export interface GitProvider {
   /** Real providers, plus "local" (a bare repo) for tests only (ADR 0001). */
   kind: GitProviderKind | "local";

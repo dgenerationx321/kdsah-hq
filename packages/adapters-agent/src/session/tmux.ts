@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { HqError, type SessionHost } from "@kdsah-hq/shared";
+import { HqError, TERMINAL_SIZE, type SessionHost } from "@kdsah-hq/shared";
 import { endProcessTree } from "../process/pid.js";
 import { agentEnvironment } from "./env.js";
 import { readTail, tailFile } from "./log-file.js";
@@ -119,9 +119,9 @@ export const startArgs = (input: {
     "-s",
     input.name,
     "-x",
-    "200",
+    String(TERMINAL_SIZE.cols),
     "-y",
-    "50",
+    String(TERMINAL_SIZE.rows),
     "-c",
     noFormats(input.cwd),
     ...envArgs,

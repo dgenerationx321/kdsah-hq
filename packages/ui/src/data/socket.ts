@@ -12,7 +12,8 @@ export interface ProjectSocketHandlers {
   /** Events after the last one applied, in order (token hashes already removed by the daemon). */
   onEvents(from: number, events: ClientEvent[]): void;
   onLimits(limits: LimitsView): void;
-  onTerminal(agentId: string, data: string): void;
+  /** `history`: the terminal's whole history (sent first after each `sub-term`). */
+  onTerminal(agentId: string, data: string, history: boolean): void;
   onStatus(status: SocketStatus): void;
   /** A connection closed before it ever opened (the upgrade was refused, or the daemon is down). */
   onRefused?(): void;
@@ -94,7 +95,7 @@ export const openProjectSocket: SocketOpener = (input) => {
       if (parsed.t === "events") input.handlers.onEvents(parsed.from, parsed.events);
       else if (parsed.t === "limits")
         input.handlers.onLimits({ machine: parsed.machine, accounts: parsed.accounts });
-      else input.handlers.onTerminal(parsed.agentId, parsed.data);
+      else input.handlers.onTerminal(parsed.agentId, parsed.data, parsed.history === true);
     };
     ws.onclose = (event: CloseEvent) => {
       if (socket !== ws || closed) return;

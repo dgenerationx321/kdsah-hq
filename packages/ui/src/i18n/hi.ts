@@ -521,4 +521,12 @@ export const hi: Messages = {
   "prs.neverChecked": "HQ की जाँच अभी नहीं चली",
   "prs.noneMatch": "इस फ़िल्टर से कोई पुल रिक्वेस्ट नहीं मिलता।",
   "prs.revert.opened": "रिवर्ट PR #{n} खुला।",
+  "drawer.terminal": "टर्मिनल",
+  "drawer.terminal.label": "{name} का टर्मिनल",
+  "drawer.terminal.notHere": "इस प्रोजेक्ट के एजेंट यह HQ नहीं चलाता, इसलिए दिखाने को कोई टर्मिनल नहीं है।",
+  "drawer.terminal.stopped": "यह एजेंट रोका जा चुका है; इसका टर्मिनल बंद है।",
+  "drawer.terminal.readOnly":
+    "सिर्फ़ पढ़ने के लिए: HQ एक तय याद-दिलाने वाले संदेश के अलावा किसी एजेंट के टर्मिनल में कुछ नहीं लिखता।",
+  "drawer.terminal.readOnlyStops":
+    "सिर्फ़ पढ़ने के लिए। इस कंप्यूटर पर HQ रुकने पर एजेंट भी रुक जाते हैं, इसलिए रीस्टार्ट के बाद टर्मिनल नए सिरे से शुरू होता है।",
 };

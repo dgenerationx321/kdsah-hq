@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import type { AgentView, MessageHistoryRow, MessagesPage } from "@kdsah-hq/shared";
 import { closeAgent, useUi } from "../app/controls.js";
 import { errorText, type ErrorText } from "../app/errors.js";
@@ -6,6 +6,7 @@ import { useFormat } from "../app/format.js";
 import { ErrorNote } from "../app/passkey.js";
 import { useT } from "../app/prefs.js";
 import { Button } from "../components/Button.js";
+import { ChunkBoundary } from "../components/ChunkBoundary.js";
 import { Dialog, DialogClose } from "../components/Dialog.js";
 import { Sheet } from "../components/Sheet.js";
 import { StatusBadge } from "../components/StatusGlyph.js";
@@ -15,6 +16,58 @@ import type { ProjectState } from "../data/selectors.js";
 import type { MessageKey } from "../i18n/en.js";
 import { agentCost, currentTask } from "../screens/team/model.js";
 import { AGENT_STATUS, STATUS_LABEL } from "./agent-status.js";
+import { ChunkFailed } from "./ChunkFailed.js";
+
+/** xterm.js is its own chunk, loaded when a drawer with a live terminal opens (§1.16). */
+const TerminalView = lazy(() =>
+  import("./terminal/TerminalView.js").then((m) => ({ default: m.TerminalView })),
+);
+
+/**
+ * The agent's live terminal (ADR 0012): history from the daemon's mirror, then chunks; read-only. On a
+ * session host that does not outlive HQ (node-pty on Windows) the drawer says so.
+ */
+const Terminal = ({ projectId, agent }: { projectId: string; agent: AgentView }) => {
+  const t = useT();
+  const hq = useHq();
+  const sessions = useHqState((s) => s.connections[projectId]?.meta?.sessions);
+  const follow = useCallback(
+    (listener: Parameters<typeof hq.terminal>[2]) => hq.terminal(projectId, agent.id, listener),
+    [hq, projectId, agent.id],
+  );
+  return (
+    <section className="flex flex-col gap-2" aria-labelledby="drawer-terminal">
+      <h3 id="drawer-terminal" className="text-sm">
+        {t("drawer.terminal")}
+      </h3>
+      {sessions === null ? (
+        <p className="text-sm text-text-muted">{t("drawer.terminal.notHere")}</p>
+      ) : agent.status === "stopped" ? (
+        <p className="text-sm text-text-muted">{t("drawer.terminal.stopped")}</p>
+      ) : (
+        <>
+          <ChunkBoundary fallback={(reload) => <ChunkFailed reload={reload} />}>
+            <Suspense
+              fallback={<p className="text-xs text-text-muted">{t("app.loadingScreen")}</p>}
+            >
+              <TerminalView
+                follow={follow}
+                label={t("drawer.terminal.label", { name: agent.name })}
+              />
+            </Suspense>
+          </ChunkBoundary>
+          <p className="text-xs text-text-muted">
+            {t(
+              sessions?.survivesRestart === false
+                ? "drawer.terminal.readOnlyStops"
+                : "drawer.terminal.readOnly",
+            )}
+          </p>
+        </>
+      )}
+    </section>
+  );
+};
 
 /** A task's latest handoff, as `GET /tasks/:taskId/handoff` returns it (ADR 0053). */
 interface Handoff {
@@ -346,7 +399,7 @@ const Stop = ({ projectId, agent }: { projectId: string; agent: AgentView }) => 
 
 /**
  * The agent drawer (§1.15): who the agent is and what it does now — its task and last handoff, its
- * messages, its cost — and stopping it. The live terminal joins in P3-07 part B.
+ * messages, its cost, its live terminal — and stopping it.
  */
 export const AgentDrawer = ({ projectId }: { projectId: string }) => {
   const t = useT();
@@ -382,6 +435,7 @@ export const AgentDrawer = ({ projectId }: { projectId: string }) => {
               </span>
             )}
           </div>
+          <Terminal projectId={projectId} agent={agent} />
           <TaskPart projectId={projectId} agent={agent} state={state} />
           <Cost agent={agent} state={state} />
           <Messages projectId={projectId} agent={agent} state={state} />
