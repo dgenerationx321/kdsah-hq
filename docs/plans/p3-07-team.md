@@ -78,8 +78,9 @@ Two PRs:
 
 ## Notes from building part B
 
-- xterm.js 6.0.0 and @xterm/addon-fit 0.11.0 (MIT), pinned, in their own chunk (84 kB gzipped); first
-  load unchanged (168 kB).
+- xterm.js 6.0.0 and @xterm/addon-webgl 0.19.0 (MIT), pinned, in their own chunk (115 kB gzipped);
+  first load unchanged (168 kB). The review moved from fitting the view to the session's fixed 200×50
+  (ADR 0053 §3).
 - The e2e daemon runs no agents, so the gallery shows a terminal fed with sample output: it proves
   xterm.js renders under the CSP with the nonce (ADR 0053 §3); the drawer's own e2e checks the "not run
   here" state. The store's subscription is unit-tested with a fake socket.

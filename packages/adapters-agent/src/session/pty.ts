@@ -1,6 +1,6 @@
 import { closeSync, mkdirSync, openSync, writeSync } from "node:fs";
 import { dirname } from "node:path";
-import { HqError, type SessionHost } from "@kdsah-hq/shared";
+import { HqError, TERMINAL_SIZE, type SessionHost } from "@kdsah-hq/shared";
 import { endProcessTree } from "../process/pid.js";
 import { agentEnvironment } from "./env.js";
 import { readTail } from "./log-file.js";
@@ -86,8 +86,8 @@ export const createPtySessionHost = (options: {
           process.platform === "win32" ? resolveWindowsExecutable(file, childEnv) : file;
         child = pty.spawn(program, args, {
           name: "xterm-256color",
-          cols: 200,
-          rows: 50,
+          cols: TERMINAL_SIZE.cols,
+          rows: TERMINAL_SIZE.rows,
           cwd,
           env: childEnv,
         });

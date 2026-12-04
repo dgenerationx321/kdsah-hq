@@ -1,12 +1,12 @@
 import headless from "@xterm/headless";
 import { SerializeAddon } from "@xterm/addon-serialize";
-import type { Logger, SessionHost } from "@kdsah-hq/shared";
+import { TERMINAL_SIZE, type Logger, type SessionHost } from "@kdsah-hq/shared";
 
 const { Terminal } = headless;
 
 /** The mirror's size matches the sessions' (200×50); 1 000 lines of scrollback per agent. */
-const COLS = 200;
-const ROWS = 50;
+const COLS = TERMINAL_SIZE.cols;
+const ROWS = TERMINAL_SIZE.rows;
 const SCROLLBACK = 1_000;
 /** How much of a session's log seeds a mirror after a daemon restart. */
 const SEED_BYTES = 256 * 1024;

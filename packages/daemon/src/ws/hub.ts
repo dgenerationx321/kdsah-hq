@@ -222,7 +222,7 @@ export const registerWsHub = async (
               return;
             }
             entry.stop = stop;
-            send({ t: "term", agentId, data: history });
+            send({ t: "term", agentId, data: history, history: true });
           })
           .catch((error: unknown) => {
             if (followed.get(agentId) === entry) followed.delete(agentId);

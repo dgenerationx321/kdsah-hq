@@ -21,6 +21,9 @@ const SAMPLE_OUTPUT = [
   "\u001b[31m\u2717\u001b[0m cart/stock.test.ts > refuses an empty cart",
   "\u001b[33mwarn\u001b[0m a slow test took 2.1 s",
   "Tests  1 failed | 4 passed",
+  // Truecolour, as Claude Code draws it, and a line wider than the drawer (the terminal is 200 wide).
+  "\u001b[38;2;242;165;58mtruecolour marigold\u001b[0m and \u001b[48;2;94;211;165m mint \u001b[0m",
+  `${"wide line ".repeat(17)}end`,
   "",
 ].join("\r\n");
 

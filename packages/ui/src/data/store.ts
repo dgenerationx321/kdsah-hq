@@ -113,8 +113,9 @@ export interface Hq {
   socket(projectId: string): ProjectSocket | undefined;
   /**
    * Follows an agent's terminal (ADR 0012): the first listener subscribes (`sub-term`), the last one
-   * unsubscribes. The daemon sends the history, then chunks; after a reconnect or a resync it sends the
-   * history again, so listeners are told to clear first (`{ reset: true }`).
+   * unsubscribes; a later listener follows again so it gets the history too. Each history frame tells
+   * the listeners to clear first (`{ reset: true }`), so a reconnect, a resync or a stale chunk never
+   * doubles the output.
    */
   terminal(projectId: string, agentId: string, listener: TerminalListener): () => void;
   api(): Api | undefined;
@@ -168,11 +169,6 @@ export const createHq = (
   const sessions = new Map<string, Session>();
   /** Terminal listeners by project, then agent. */
   const terminalListeners = new Map<string, Map<string, Set<TerminalListener>>>();
-  const resetTerminals = (id: string): void => {
-    for (const listeners of terminalListeners.get(id)?.values() ?? []) {
-      for (const listener of listeners) listener({ reset: true });
-    }
-  };
   const open = deps.openSocket ?? openProjectSocket;
 
   const setConnection = (id: string, patch: Partial<ProjectConnection>): void => {
@@ -276,15 +272,17 @@ export const createHq = (
         onLimits: (limits) => {
           store.setState({ limits });
         },
-        onTerminal: (agentId, data) => {
+        onTerminal: (agentId, data, history) => {
           if (!live(id, session)) return;
-          for (const listener of terminalListeners.get(id)?.get(agentId) ?? []) listener({ data });
+          for (const listener of terminalListeners.get(id)?.get(agentId) ?? []) {
+            // A history replaces whatever the view shows (a reconnect, a resync, a late joiner, or a
+            // chunk from an earlier subscription that arrived first).
+            if (history) listener({ reset: true });
+            listener({ data });
+          }
         },
         onStatus: (status) => {
-          if (!live(id, session)) return;
-          // (Re)connected: the daemon sends each followed terminal's history again.
-          if (status === "open") resetTerminals(id);
-          setConnection(id, { status });
+          if (live(id, session)) setConnection(id, { status });
         },
         onRefused: checkToken,
       },
@@ -383,8 +381,14 @@ export const createHq = (
       const listeners = byAgent.get(agentId) ?? new Set<TerminalListener>();
       byAgent.set(agentId, listeners);
       listeners.add(listener);
-      if (listeners.size === 1) sessions.get(id)?.socket?.subscribeTerminal(agentId);
+      const socket = sessions.get(id)?.socket;
+      // A later listener needs the history too: follow again, and every view gets a fresh one.
+      if (listeners.size > 1) socket?.unsubscribeTerminal(agentId);
+      socket?.subscribeTerminal(agentId);
+      let stopped = false;
       return () => {
+        if (stopped) return;
+        stopped = true;
         listeners.delete(listener);
         if (listeners.size > 0) return;
         byAgent.delete(agentId);

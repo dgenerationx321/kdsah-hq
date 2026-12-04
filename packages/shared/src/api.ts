@@ -228,7 +228,8 @@ export type ClientEvent =
 /** Server → client. `events` are batched about every 50 ms. */
 export type WsServerMessage =
   | { t: "events"; from: number; events: ClientEvent[] }
-  | { t: "term"; agentId: string; data: string }
+  /** `history`: the mirror's whole screen and scrollback, sent first; the client clears before it. */
+  | { t: "term"; agentId: string; data: string; history?: true }
   | { t: "limits"; machine: MachineUsage; accounts: AccountUsage[] };
 
 /** Client → server; validated on receipt. */

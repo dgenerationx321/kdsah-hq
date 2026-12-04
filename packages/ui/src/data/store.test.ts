@@ -223,7 +223,7 @@ describe("store", () => {
     expect(w.sockets).toHaveLength(1);
   });
 
-  it("follows a terminal once for many listeners, clears on reconnect, and re-follows after a resync", async () => {
+  it("follows a terminal, clears on each history, re-follows for a late listener and after a resync", async () => {
     const w = world();
     await w.hq.boot();
     await w.hq.openProject("shop-7f3a2c");
@@ -233,15 +233,17 @@ describe("store", () => {
         seen.push("reset" in chunk ? `${tag}:reset` : `${tag}:${chunk.data}`);
       });
     const stopA = listen("a");
-    const stopB = listen("b");
     expect(w.sockets[0]?.terms).toEqual(["sub:meera"]);
-    w.handlers(0).onTerminal("meera", "history");
-    w.handlers(0).onTerminal("ravi", "not followed");
-    expect(seen).toEqual(["a:history", "b:history"]);
-    // A reconnect: the daemon sends the history again, so the listeners clear first.
+    w.handlers(0).onTerminal("meera", "history", true);
+    w.handlers(0).onTerminal("meera", "chunk", false);
+    w.handlers(0).onTerminal("ravi", "not followed", false);
+    expect(seen).toEqual(["a:reset", "a:history", "a:chunk"]);
+    // A second view follows again, so both get a fresh history.
     seen.length = 0;
-    w.handlers(0).onStatus("open");
-    expect(seen).toEqual(["a:reset", "b:reset"]);
+    const stopB = listen("b");
+    expect(w.sockets[0]?.terms).toEqual(["sub:meera", "unsub:meera", "sub:meera"]);
+    w.handlers(0).onTerminal("meera", "history 2", true);
+    expect(seen).toEqual(["a:reset", "a:history 2", "b:reset", "b:history 2"]);
     // A resync opens a fresh socket, which follows the terminal again.
     w.handlers(0).onEvents(5, [event(6)] as never);
     w.setSnapshot(9);
@@ -250,6 +252,7 @@ describe("store", () => {
     await tick();
     expect(w.sockets).toHaveLength(2);
     expect(w.sockets[1]?.terms).toEqual(["sub:meera"]);
+    stopA();
     stopA();
     expect(w.sockets[1]?.terms).toEqual(["sub:meera"]);
     stopB();
