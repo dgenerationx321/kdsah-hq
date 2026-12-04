@@ -7,8 +7,8 @@ agent), §1.14 (cost per agent), §1.15 (Team screen, agent drawer: live termina
 (terminal mirrors), ADR 0044 (stop one agent), ADR 0046 (CSP), ADR 0050 (hotkeys `1`–`9`);
 docs/plans/phase-3.md P3-07.
 Branch: `feat/p3-team` (part A), `feat/p3-terminal` (part B)
-Status: In progress
-Stopped at / next step: part A merged (PR #75); part B in review (PR open).
+Status: Done
+Stopped at / next step: merged (part A PR #75, part B PR #76).
 
 Two PRs:
 
