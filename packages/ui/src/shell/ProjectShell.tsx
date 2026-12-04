@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import { useT } from "../app/prefs.js";
 import { PrefsBar } from "../app/PrefsBar.js";
 import { usePageTitle } from "../app/title.js";
@@ -5,12 +6,15 @@ import type { Screen } from "../app/router.js";
 import { Button } from "../components/Button.js";
 import { useHq, useHqState, useProjectStream } from "../data/react.js";
 import { Home } from "../screens/Home.js";
-import { Inbox } from "../screens/Inbox.js";
-import { Prd } from "../screens/Prd.js";
 import { Later } from "../screens/Later.js";
 import { NotFound } from "../screens/NotFound.js";
 import { Hud } from "./Hud.js";
 import { Nav, screenLabel } from "./Nav.js";
+
+/** Screens past Home load as their own chunks, so the first load stays small (§1.16). */
+const Inbox = lazy(() => import("../screens/Inbox.js").then((m) => ({ default: m.Inbox })));
+const Prd = lazy(() => import("../screens/Prd.js").then((m) => ({ default: m.Prd })));
+const Plan = lazy(() => import("../screens/Plan.js").then((m) => ({ default: m.Plan })));
 
 /** The screen itself; screens later tasks build show where to look meanwhile. */
 const ScreenBody = ({ projectId, screen }: { projectId: string; screen: Screen }) =>
@@ -18,6 +22,8 @@ const ScreenBody = ({ projectId, screen }: { projectId: string; screen: Screen }
     <Home projectId={projectId} />
   ) : screen === "inbox" ? (
     <Inbox projectId={projectId} />
+  ) : screen === "plan" ? (
+    <Plan projectId={projectId} />
   ) : screen === "prd" ? (
     <Prd projectId={projectId} />
   ) : (
@@ -59,7 +65,9 @@ export const ProjectShell = ({ projectId, screen }: { projectId: string; screen:
               </Button>
             </div>
           )}
-          <ScreenBody projectId={projectId} screen={screen} />
+          <Suspense fallback={<p className="text-sm text-text-muted">{t("app.loading")}</p>}>
+            <ScreenBody projectId={projectId} screen={screen} />
+          </Suspense>
         </main>
       </div>
       <PrefsBar />

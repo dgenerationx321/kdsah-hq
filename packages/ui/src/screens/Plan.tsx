@@ -126,7 +126,10 @@ const Board = ({ state }: { state: ProjectState }) => {
           aria-labelledby={`col-${column.status}`}
           className="flex w-60 shrink-0 flex-col gap-2 rounded-md border border-panel-edge bg-panel-bg p-2.5"
         >
-          <h3 id={`col-${column.status}`} className="flex items-baseline justify-between gap-2 text-sm">
+          <h3
+            id={`col-${column.status}`}
+            className="flex items-baseline justify-between gap-2 text-sm"
+          >
             <span>{t(COLUMN[column.status])}</span>
             <span className="num font-ui text-xs text-text-muted">{column.tasks.length}</span>
           </h3>

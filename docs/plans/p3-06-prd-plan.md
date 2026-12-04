@@ -64,6 +64,12 @@ Two PRs:
 - B: `waitReasons` unit tests against the scheduler's rules; layout unit tests; e2e: Board columns and
   reasons, Graph renders under the CSP; screenshots.
 
+## Notes from building part B
+
+- The screens past Home (Inbox, PRD, Plan, Passkeys) now load as their own chunks; the graph is a
+  further chunk. First load: 164 kB gzipped (ADR 0052 §5).
+- The e2e Inbox project gained two `todo` tasks so the board and graph show a need and a lock wait.
+
 ## Follow-ups
 
 - Spec history (earlier versions) is not shown; the current one is.

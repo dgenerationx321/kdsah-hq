@@ -45,6 +45,13 @@ export const reasonsOf = (state: ProjectState): Record<string, WaitReason> =>
     held: new Set(Object.keys(state.planChanges)),
   });
 
+/** What the layout needs of a task (approved or draft). */
+export interface Laid {
+  id: string;
+  milestoneId: string;
+  needs: readonly string[];
+}
+
 /** A node of the graph, placed. */
 export interface PlacedNode {
   id: string;
@@ -66,10 +73,10 @@ const MILESTONE_GAP = 80;
  * other milestones never move a task inside its own column.
  */
 export const layoutGraph = (
-  tasks: readonly Pick<TaskRow, "id" | "milestoneId" | "needs">[],
+  tasks: readonly Laid[],
   milestoneOrder: readonly string[],
 ): { nodes: PlacedNode[]; columns: { milestoneId: string; x: number; width: number }[] } => {
-  const byId = new Map(tasks.map((t) => [t.id, t]));
+  const byId = new Map<string, Laid>(tasks.map((t) => [t.id, t]));
   const depth = new Map<string, number>();
   const depthOf = (id: string, seen: Set<string>): number => {
     const known = depth.get(id);
@@ -79,14 +86,16 @@ export const layoutGraph = (
     seen.add(id);
     const inside = task.needs
       .map((n) => byId.get(n))
-      .filter((n): n is NonNullable<typeof n> => n !== undefined && n.milestoneId === task.milestoneId);
+      .filter((n): n is Laid => n?.milestoneId === task.milestoneId);
     const d = inside.length === 0 ? 0 : 1 + Math.max(...inside.map((n) => depthOf(n.id, seen)));
     depth.set(id, d);
     return d;
   };
   const order = [
     ...milestoneOrder,
-    ...[...new Set(tasks.map((t) => t.milestoneId))].filter((m) => !milestoneOrder.includes(m)).sort(),
+    ...[...new Set(tasks.map((t) => t.milestoneId))]
+      .filter((m) => !milestoneOrder.includes(m))
+      .sort(),
   ];
   const nodes: PlacedNode[] = [];
   const columns: { milestoneId: string; x: number; width: number }[] = [];
