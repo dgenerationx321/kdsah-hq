@@ -50,6 +50,8 @@ test("agents by role; a row opens the drawer with the task, its handoff, message
   await page.screenshot({ path: `${SHOTS}drawer-dark-en.png`, fullPage: true });
   await page.keyboard.press("Escape");
   await expect(drawer).toBeHidden();
+  // Focus returns to the row that opened it.
+  await expect(page.getByTestId("team-agent").filter({ hasText: "Meera" })).toBeFocused();
   expect(await violations()).toEqual([]);
 });
 
@@ -67,6 +69,12 @@ test("stopping asks first; the lead cannot be stopped", async ({ page }) => {
   await expect(confirm.getByRole("button", { name: "Cancel" })).toBeFocused();
   await confirm.getByRole("button", { name: "Cancel" }).click();
   await expect(confirm).toBeHidden();
+  // Confirmed: this e2e daemon runs no agents, so HQ refuses plainly and the dialog says why.
+  await page.getByRole("button", { name: "Stop this agent" }).click();
+  await page.getByRole("button", { name: "Stop the agent" }).click();
+  await expect(page.getByRole("dialog", { name: "Stop Ravi?" }).getByRole("alert")).toContainText(
+    "not run by this daemon",
+  );
 });
 
 test("an account is connected; its key never shows again", async ({ page }) => {
@@ -81,7 +89,12 @@ test("an account is connected; its key never shows again", async ({ page }) => {
   await expect(page.getByTestId("accounts")).toContainText("E2E OpenAI");
   await expect(page.getByTestId("accounts")).toContainText("Key stored in your keychain");
   await expect(page.getByLabel("API key")).toHaveValue("");
-  expect(await page.content()).not.toContain(key);
+  const stored = await page.evaluate(() => {
+    const all = (store: Storage): string[] =>
+      Object.keys(store).map((k) => `${k}=${store.getItem(k) ?? ""}`);
+    return [...all(localStorage), ...all(sessionStorage)].join(" ");
+  });
+  expect(stored).not.toContain(key);
 });
 
 for (const theme of ["dark", "light"] as const) {

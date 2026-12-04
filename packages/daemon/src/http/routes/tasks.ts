@@ -42,7 +42,7 @@ export const registerTaskRoutes = (
     for (const event of registry
       .runtime(id)
       .store.since(0, { types: ["handoff.written"], taskId: taskId.data })) {
-      if (event.type === "handoff.written") {
+      if (event.type === "handoff.written" && event.taskId === taskId.data) {
         latest = {
           taskId: event.taskId,
           agentId: event.agentId,

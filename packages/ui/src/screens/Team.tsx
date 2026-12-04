@@ -136,7 +136,10 @@ const SigninQueue = ({ projectId, state }: { projectId: string; state: ProjectSt
     let live = true;
     api.get<SigninQueueItem[]>(`/api/projects/${encodeURIComponent(projectId)}/signin-queue`).then(
       (q) => {
-        if (live) setQueue(q);
+        if (live) {
+          setQueue(q);
+          setError(undefined);
+        }
       },
       (e: unknown) => {
         if (live) setError(errorText(t, e));
@@ -157,43 +160,54 @@ const SigninQueue = ({ projectId, state }: { projectId: string; state: ProjectSt
           {t("team.signin.none")}
         </p>
       ) : (
-        <ol className="flex flex-col gap-2" data-testid="signin-queue">
-          <p className="text-xs text-text-muted">{t("team.signin.body")}</p>
-          {queue.map((item) => (
-            <li key={item.agentId} className="flex flex-wrap items-center gap-3 text-sm">
-              <span className="font-medium">{item.name}</span>
-              <span className="text-xs text-text-muted">
-                {item.cli === "codex" ? "Codex" : "Claude Code"}
-              </span>
-              <StatusBadge
-                status={item.status === "failed" ? "failed" : "needsYou"}
-                label={t(SIGNIN[item.status])}
-              />
-              {item.detail === undefined ? null : (
-                <span className="text-xs text-text-muted" lang="en">
-                  {item.detail}
+        <>
+          <p className="mb-2 text-xs text-text-muted">{t("team.signin.body")}</p>
+          <ol className="flex flex-col gap-2" data-testid="signin-queue">
+            {queue.map((item) => (
+              <li key={item.agentId} className="flex flex-wrap items-center gap-3 text-sm">
+                <span className="font-medium">{item.name}</span>
+                <span className="text-xs text-text-muted">
+                  {item.cli === "codex" ? "Codex" : "Claude Code"}
                 </span>
-              )}
-              <Button
-                size="sm"
-                onClick={() => {
-                  openAgent(projectId, item.agentId);
-                }}
-              >
-                {t("team.signin.open")}
-              </Button>
-            </li>
-          ))}
-        </ol>
+                <StatusBadge
+                  status={item.status === "failed" ? "failed" : "needsYou"}
+                  label={t(SIGNIN[item.status])}
+                />
+                {item.detail === undefined ? null : (
+                  <span className="text-xs text-text-muted" lang="en">
+                    {item.detail}
+                  </span>
+                )}
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    openAgent(projectId, item.agentId);
+                  }}
+                >
+                  {t("team.signin.open")}
+                </Button>
+              </li>
+            ))}
+          </ol>
+        </>
       )}
     </DataPanel>
   );
 };
 
 /** Accounts (§1.6, ADR 0010): what is connected, and connecting one. Secrets are never shown. */
-const Accounts = ({ projectId }: { projectId: string }) => {
+const Accounts = ({
+  projectId,
+  accounts,
+  error,
+  reload,
+}: {
+  projectId: string;
+  accounts: AccountSummary[] | undefined;
+  error: ErrorText | undefined;
+  reload: () => void;
+}) => {
   const t = useT();
-  const { accounts, error, reload } = useAccounts();
   return (
     <DataPanel title={t("team.accounts.title")}>
       <div className="flex flex-col gap-4">
@@ -231,7 +245,8 @@ const Accounts = ({ projectId }: { projectId: string }) => {
 export const Team = ({ projectId }: { projectId: string }) => {
   const t = useT();
   const state = useHqState((s) => s.connections[projectId]?.state);
-  const { accounts } = useAccounts();
+  // One read for the rows and the panel, so a connect updates both.
+  const { accounts, error, reload } = useAccounts();
   if (state === undefined) {
     return <p className="text-sm text-text-muted">{t("app.loadingProject")}</p>;
   }
@@ -284,7 +299,7 @@ export const Team = ({ projectId }: { projectId: string }) => {
         </DataPanel>
         <SigninQueue projectId={projectId} state={state} />
       </div>
-      <Accounts projectId={projectId} />
+      <Accounts projectId={projectId} accounts={accounts} error={error} reload={reload} />
     </div>
   );
 };

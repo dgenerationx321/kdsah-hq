@@ -172,8 +172,8 @@ const HandoffList = ({ title, items }: { title: string; items: string[] }) =>
     <div className="text-xs">
       <p className="text-text-muted">{title}</p>
       <ul className="list-disc pl-5" lang="en">
-        {items.map((item) => (
-          <li key={item}>{item}</li>
+        {items.map((item, i) => (
+          <li key={i}>{item}</li>
         ))}
       </ul>
     </div>
@@ -195,37 +195,57 @@ const Messages = ({
   const [rows, setRows] = useState<MessageHistoryRow[]>();
   const [next, setNext] = useState<number | null>(null);
   const [error, setError] = useState<ErrorText>();
-  // A new message (in memory until delivered) makes the list read again from the newest.
-  const pending = Object.keys(state.messages).length;
+  const [busy, setBusy] = useState(false);
+  /** Bumped by each fresh read, so an older page asked for before it is dropped. */
+  const generation = useRef(0);
+  // Any new event may be a message (one to the user settles at once and never sits in the
+  // projection): read again from the newest, at most every 400 ms while events stream in.
+  const lastEventId = useHqState((s) => s.connections[projectId]?.lastEventId ?? 0);
+  const first = rows === undefined;
   useEffect(() => {
     const api = hq.api();
     if (api === undefined) return;
     let live = true;
-    api.messages(projectId, { agent: agent.id, limit: 30 }).then(
-      (page: MessagesPage) => {
-        if (!live) return;
-        setRows(page.messages);
-        setNext(page.nextBefore);
-        setError(undefined);
-      },
-      (e: unknown) => {
-        if (live) setError(errorText(t, e));
-      },
-    );
+    const read = (): void => {
+      const mine = ++generation.current;
+      api.messages(projectId, { agent: agent.id, limit: 30 }).then(
+        (page: MessagesPage) => {
+          if (!live || mine !== generation.current) return;
+          setRows(page.messages);
+          setNext(page.nextBefore);
+          setError(undefined);
+        },
+        (e: unknown) => {
+          if (live) setError(errorText(t, e));
+        },
+      );
+    };
+    const timer = setTimeout(read, first ? 0 : 400);
     return () => {
       live = false;
+      clearTimeout(timer);
     };
-  }, [hq, projectId, agent.id, pending, t]);
+    // `first` only picks the delay; it must not cause a read of its own.
+  }, [hq, projectId, agent.id, lastEventId, t]);
 
   const older = async (): Promise<void> => {
     const api = hq.api();
-    if (api === undefined || next === null) return;
+    if (api === undefined || next === null || busy) return;
+    const mine = generation.current;
+    setBusy(true);
     try {
       const page = await api.messages(projectId, { agent: agent.id, before: next, limit: 30 });
-      setRows((r) => [...(r ?? []), ...page.messages]);
+      // A fresh read came in meanwhile: this page no longer follows the list.
+      if (mine !== generation.current) return;
+      setRows((r) => {
+        const seen = new Set((r ?? []).map((m) => m.id));
+        return [...(r ?? []), ...page.messages.filter((m) => !seen.has(m.id))];
+      });
       setNext(page.nextBefore);
     } catch (e) {
       setError(errorText(t, e));
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -271,7 +291,7 @@ const Messages = ({
       )}
       {next === null ? null : (
         <div>
-          <Button size="sm" onClick={() => void older()}>
+          <Button size="sm" disabled={busy} aria-busy={busy} onClick={() => void older()}>
             {t("drawer.older")}
           </Button>
         </div>
@@ -322,6 +342,7 @@ const Stop = ({ projectId, agent }: { projectId: string; agent: AgentView }) => 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ErrorText>();
   const cancel = useRef<HTMLButtonElement>(null);
+  if (agent.status === "stopped") return null;
   if (agent.role === "lead") {
     return <p className="text-xs text-text-muted">{t("drawer.stop.lead")}</p>;
   }
@@ -386,6 +407,10 @@ export const AgentDrawer = ({ projectId }: { projectId: string }) => {
   const state = useHqState((s) => s.connections[projectId]?.state);
   const open = drawer?.projectId === projectId;
   const agent = open && state !== undefined ? state.agents[drawer.agentId] : undefined;
+  // An agent HQ does not know (any more): nothing to show, so the drawer does not stay pending.
+  useEffect(() => {
+    if (open && state !== undefined && agent === undefined) closeAgent();
+  }, [open, state, agent]);
   const status = agent === undefined ? undefined : AGENT_STATUS[agent.status];
   return (
     <Sheet
