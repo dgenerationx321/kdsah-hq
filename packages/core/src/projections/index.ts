@@ -9,6 +9,7 @@ import { agentsProjection, type AgentsState } from "./agents.js";
 import { settledWhen, type ProjectionRegistration } from "./engine.js";
 import { messagesProjection, type MessageRow, type MessagesState } from "./messages.js";
 import { milestonesProjection, type MilestonesState } from "./milestones.js";
+import { networkBlockedProjection, type NetworkBlockedState } from "./network-blocked.js";
 import { prioritiesProjection, type PrioritiesState } from "./priorities.js";
 import { gateRunsProjection, type GateRunsState } from "./gate-runs.js";
 import { watchdogProjection, type WatchdogState } from "./watchdog.js";
@@ -47,6 +48,7 @@ export * from "./engine.js";
 export * from "./machines.js";
 export * from "./messages.js";
 export * from "./milestones.js";
+export * from "./network-blocked.js";
 export * from "./priorities.js";
 export * from "./gate-runs.js";
 export * from "./watchdog.js";
@@ -92,6 +94,7 @@ export const HQ_PROJECTIONS: {
   milestoneReviews: ProjectionRegistration<MilestoneReviewsState>;
   settings: ProjectionRegistration<SettingsState>;
   projectStatus: ProjectionRegistration<ProjectStatusState>;
+  networkBlocked: ProjectionRegistration<NetworkBlockedState>;
 } = {
   // v2: rows carry implements and sizeReason (ADR 0036); v3: revertPr (ADR 0042).
   tasks: { projection: tasksProjection, initial: {}, version: 3 },
@@ -144,6 +147,8 @@ export const HQ_PROJECTIONS: {
   settings: { projection: settingsProjection, initial: {}, version: 1 },
   // Whether the project runs, and why it is paused (ADR 0049).
   projectStatus: { projection: projectStatusProjection, initial: {}, version: 1 },
+  // The newest blocked requests, for Settings → Network (ADR 0057).
+  networkBlocked: { projection: networkBlockedProjection, initial: {}, version: 1 },
 };
 
 export type HqProjections = typeof HQ_PROJECTIONS;

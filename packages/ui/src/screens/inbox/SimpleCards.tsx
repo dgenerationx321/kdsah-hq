@@ -7,6 +7,7 @@ import { Segmented } from "../../components/Segmented.js";
 import { TextArea } from "../../components/TextArea.js";
 import type { ProjectState } from "../../data/selectors.js";
 import type { MessageKey } from "../../i18n/en.js";
+import { isExfilRisk } from "@kdsah-hq/core";
 import { accessPayload, accessRequestOf, type AccessScope } from "./model.js";
 import { DecisionBar, Fact, LongText, useDecider } from "./parts.js";
 
@@ -90,6 +91,15 @@ export const AccessCard = ({ projectId, action, state }: CardProps) => {
           </Fact>
         )}
       </div>
+      {request?.kind === "domain" && isExfilRisk(request.value) ? (
+        // §1.7: sites that let data out easily are flagged before approval.
+        <p
+          className="max-w-prose border-l-4 border-danger pl-3 text-sm"
+          data-testid="exfil-warning"
+        >
+          {t("network.exfil")}
+        </p>
+      ) : null}
       {(request?.reason ?? action.body) === undefined ? null : (
         <p className="max-w-prose text-sm" lang="en">
           {request?.reason ?? action.body}

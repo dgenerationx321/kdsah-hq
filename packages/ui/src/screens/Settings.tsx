@@ -9,6 +9,7 @@ import { DataPanel } from "../components/Panel.js";
 import { Switch } from "../components/Switch.js";
 import { useHq, useHqState } from "../data/react.js";
 import { MachineForm } from "./settings/MachineForm.js";
+import { NetworkSection } from "./settings/NetworkSection.js";
 import { ProjectForm } from "./settings/ProjectForm.js";
 
 /** Whether two reads show the same settings and the same files. */
@@ -18,7 +19,7 @@ const same = (a: SettingsView, b: SettingsView): boolean =>
 
 /**
  * The Settings screen (§1.15): this project's settings (ADR 0043), this machine's (ADR 0056) and this
- * browser's. Network allowlists, grants and blocked requests follow in their own section (P3-09 C).
+ * browser's, with the project's network (allowlists, grants, requests, blocked requests; ADR 0057).
  */
 export const Settings = ({ projectId }: { projectId: string }) => {
   const { t, sounds, setSounds } = usePrefs();
@@ -123,6 +124,7 @@ export const Settings = ({ projectId }: { projectId: string }) => {
           />
         </>
       )}
+      <NetworkSection projectId={projectId} />
       {machine === undefined ? null : (
         // Not keyed: after its own save the form already shows what was saved; only the CLI changes
         // this file elsewhere, and the sandbox choice is read from the view itself.

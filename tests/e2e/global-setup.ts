@@ -81,6 +81,10 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     process.env.HQ_E2E_SETTINGS = (
       (await settingsRes.json()) as { project: { id: string } }
     ).project.id;
+    const { NETWORK_EVENTS } = await import("./network-seed.js");
+    daemon.registry
+      .runtime(process.env.HQ_E2E_SETTINGS)
+      .store.appendMany(NETWORK_EVENTS, { actor: "hq" });
     const projectJson = join(settingsRepo, ".kdsah-hq", "project.json");
     const committed = JSON.parse(readFileSync(projectJson, "utf8")) as {
       limits?: Record<string, unknown>;

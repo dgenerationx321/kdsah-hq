@@ -5,7 +5,7 @@ Spec: full-project.md §1.14 (cost, budgets, estimate), §1.15 (Cost and Setting
 passkey), OQ-24 (sandbox mode is machine-wide); docs/plans/phase-3.md P3-09.
 Branch: `feat/p3-cost` (part A), `feat/p3-settings` (part B), `feat/p3-network` (part C)
 Status: In progress
-Stopped at / next step: part A merged (PR #79); part B (Settings) in review; then part C (Network).
+Stopped at / next step: A merged (PR #79), B merged (PR #80); part C (Network) in review.
 
 Three PRs:
 
@@ -58,6 +58,25 @@ Three PRs:
   save confirmed with the virtual passkey; sandbox Lite with its warning; quiet hours refused then
   saved and read back; screenshots dark / light × English / Hindi.
 
-## Part C
+## Design (C, ADR 0057)
 
-After B merges: plan the Network section from §1.7 and the snapshot's `allowlists`.
+- `GET /api/projects/:id/network`: every agent's allowlist now (layers, exfil flag) and the network.yaml
+  error; read again on grants, settings, team or request changes and once a minute.
+- `networkBlocked` projection (newest 200 `network.blocked`), in the snapshot and the browser's view.
+- `POST /api/projects/:id/access-requests`: a domain asked for on an agent's behalf, recorded by the
+  same function as `request_access` (actor `user`); decided in the Inbox with the passkey.
+- Settings → Network: each agent's list (collapsible) with layer and expiry; blocked requests with
+  "Ask for it on X's behalf", "Waiting in your Inbox", "Allowed now", "An address", "No longer on the
+  team"; grants in force; access requests with status. Exfil warnings everywhere a domain shows, and on
+  the Inbox access card.
+- Taking a grant back early: OQ-31, not built.
+- The Hindi dictionary becomes a lazy chunk (first load back under budget).
+
+## Tests (C)
+
+- Unit: core `networkBlocked` (keeps newest), UI `settings/network.test.ts` (coverage of subdomains,
+  each blocked state, ordering, ended grants), daemon `http/network.test.ts` (fresh allowlist with a
+  grant, request as user, duplicate refused, address / unknown agent / other kind / agent token
+  refused, snapshot carries the log); MCP tool tests unchanged.
+- e2e: Network section in `settings.e2e.ts` — layers, grant, three blocked rows (address, exfil, ask),
+  the request opens an Inbox item.

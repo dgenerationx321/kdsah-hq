@@ -4,18 +4,29 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
-import { en, type MessageKey } from "../i18n/en.js";
-import { hi } from "../i18n/hi.js";
+import { en, type MessageKey, type Messages } from "../i18n/en.js";
 
 export type Lang = "en" | "hi";
 export type ThemePref = "system" | "light" | "dark";
 /** "system": follow the OS; otherwise the user's own choice in this browser. */
 export type MotionPref = "system" | "reduced" | "full";
 
-const MESSAGES = { en, hi } as const;
+/**
+ * The dictionaries loaded so far. English is always there; Hindi is its own chunk, fetched before the
+ * first render when it is the saved language and before switching to it, so English pages never carry
+ * it in their first load (§1.16 budget).
+ */
+const MESSAGES: Partial<Record<Lang, Messages>> = { en };
+
+/** Loads a language's strings (once); resolves when `t` can use them. */
+export const loadLang = async (lang: Lang): Promise<void> => {
+  if (MESSAGES[lang] !== undefined) return;
+  if (lang === "hi") MESSAGES.hi = (await import("../i18n/hi.js")).hi;
+};
 
 /** Per-browser conveniences only; storage can be missing or refuse (private windows): never required. */
 const read = (key: string): string | null => {
@@ -61,9 +72,13 @@ const reflect = (lang: Lang, theme: ThemePref, motion: MotionPref): void => {
   else root.dataset.motion = motion;
 };
 
-/** Applies the saved preferences before React renders, so the first paint is already right. */
-export const applyPrefs = (): void => {
+/**
+ * Applies the saved preferences before React renders, so the first paint is already right, and loads
+ * the saved language's strings.
+ */
+export const applyPrefs = (): Promise<void> => {
   reflect(savedLang(), savedTheme(), savedMotion());
+  return loadLang(savedLang()).catch(() => undefined);
 };
 
 const osReducesMotion = (): boolean =>
@@ -92,7 +107,13 @@ const PrefsContext = createContext<Prefs | null>(null);
 
 /** Language, theme and motion, kept on `<html>` and in this browser's storage. */
 export const PrefsProvider = ({ children }: { children: ReactNode }) => {
-  const [lang, setLangState] = useState<Lang>(savedLang);
+  // A saved language whose strings failed to load starts as English, so choosing it again works.
+  const [lang, setLangState] = useState<Lang>(() => {
+    const saved = savedLang();
+    return MESSAGES[saved] === undefined ? "en" : saved;
+  });
+  /** The language asked for last: an earlier, slower load never wins over it. */
+  const wanted = useRef<Lang>(lang);
   const [theme, setThemeState] = useState<ThemePref>(savedTheme);
   const [motion, setMotionState] = useState<MotionPref>(savedMotion);
   const [shortcuts, setShortcutsState] = useState<boolean>(savedShortcuts);
@@ -103,8 +124,16 @@ export const PrefsProvider = ({ children }: { children: ReactNode }) => {
   }, [lang, theme, motion]);
 
   const setLang = useCallback((next: Lang) => {
-    setLangState(next);
-    write("hq.lang", next);
+    wanted.current = next;
+    // Switch, and remember it, once its strings are here; a failed fetch keeps the current language.
+    loadLang(next).then(
+      () => {
+        if (wanted.current !== next) return;
+        write("hq.lang", next);
+        setLangState(next);
+      },
+      () => undefined,
+    );
   }, []);
   const setTheme = useCallback((next: ThemePref) => {
     setThemeState(next);
@@ -138,8 +167,8 @@ export const PrefsProvider = ({ children }: { children: ReactNode }) => {
       setSounds,
       t: (key, vars) =>
         vars === undefined
-          ? MESSAGES[lang][key]
-          : MESSAGES[lang][key].replace(/\{(\w+)\}/gu, (match, name: string) =>
+          ? (MESSAGES[lang] ?? en)[key]
+          : (MESSAGES[lang] ?? en)[key].replace(/\{(\w+)\}/gu, (match, name: string) =>
               name in vars ? String(vars[name]) : match,
             ),
     }),

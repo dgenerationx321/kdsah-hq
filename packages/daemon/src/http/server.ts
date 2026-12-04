@@ -21,6 +21,7 @@ import { registerPrRoutes } from "./routes/prs.js";
 import { registerTaskRoutes } from "./routes/tasks.js";
 import { registerSettingsRoutes } from "./routes/settings.js";
 import { registerMachineSettingsRoutes } from "./routes/machine-settings.js";
+import { registerNetworkRoutes } from "./routes/network.js";
 import { registerGitCredentialRoute } from "./routes/git-credential.js";
 import { registerActionRoutes } from "./routes/actions.js";
 import { registerInputRoutes } from "./routes/input.js";
@@ -144,6 +145,7 @@ export const buildServer = async (deps: ServerDeps): Promise<FastifyInstance> =>
     approvals: deps.approvals,
     supervisor: deps.supervisor,
   });
+  registerNetworkRoutes(app, { registry: deps.registry, network: deps.network });
   registerMachineSettingsRoutes(app, {
     home: deps.home,
     registry: deps.registry,
