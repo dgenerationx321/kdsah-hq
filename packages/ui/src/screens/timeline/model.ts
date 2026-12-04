@@ -136,7 +136,7 @@ export const describeEvent = (raw: ClientEvent, keys: ReadonlySet<string>): Desc
     const usage = e.usage as { inputTokens?: number; outputTokens?: number } | undefined;
     vars.tokens = (usage?.inputTokens ?? 0) + (usage?.outputTokens ?? 0);
   }
-  if (e.type === "budget.warning") vars.spent = Number(e.spentUsd ?? 0).toFixed(2);
+  if (e.type === "budget.warning") vars.spent = e.spentUsd.toFixed(2);
   if (e.type === "tasks.prioritized") vars.count = Array.isArray(e.taskIds) ? e.taskIds.length : 0;
   if (e.type === "plan.created") vars.count = Array.isArray(e.milestones) ? e.milestones.length : 0;
   const key = `ev.${e.type}`;

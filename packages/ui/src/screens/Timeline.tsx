@@ -11,6 +11,7 @@ import { Switch } from "../components/Switch.js";
 import { useHq, useHqState } from "../data/react.js";
 import type { PasskeySummary } from "../data/passkey.js";
 import { en, type MessageKey } from "../i18n/en.js";
+import { STATUS_LABEL } from "../shell/agent-status.js";
 import {
   describeEvent,
   KINDS,
@@ -162,7 +163,10 @@ const Replay = ({
               />
             </label>
             {moment === undefined ? null : (
-              <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm" data-testid="moment">
+              <dl
+                className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm"
+                data-testid="moment"
+              >
                 <dt className="text-text-muted">{t("timeline.replay.tasks")}</dt>
                 <dd className="num">
                   {Object.entries(moment.tasks)
@@ -347,8 +351,29 @@ export const Timeline = ({ projectId }: { projectId: string }) => {
               const e = shown[item.index];
               if (e === undefined) return null;
               const { key, vars } = describeEvent(e, KEYS);
+              // States in words, numbers grouped, agents by name — as everywhere else on the page.
+              if (e.type === "task.status") {
+                for (const name of ["from", "to"]) {
+                  const v = vars[name];
+                  if (typeof v === "string" && `plan.col.${v}` in en) {
+                    vars[name] = t(`plan.col.${v}` as MessageKey);
+                  }
+                }
+              }
+              if (e.type === "agent.state" && typeof vars.status === "string") {
+                const labels: Partial<Record<string, MessageKey>> = STATUS_LABEL;
+                const label = labels[vars.status];
+                if (label !== undefined) vars.status = t(label);
+              }
+              if (typeof vars.tokens === "number") vars.tokens = f.count(vars.tokens);
+              for (const name of ["agentId", "fromId", "toId"]) {
+                const id = vars[name];
+                if (typeof id === "string" && state?.agents[id] !== undefined) {
+                  vars[name] = state.agents[id].name;
+                }
+              }
               const passkey =
-                e.type === "approval.confirmed" ? passkeys.get(String(e.passkeyId)) : undefined;
+                e.type === "approval.confirmed" ? passkeys.get(e.passkeyId) : undefined;
               return (
                 <li
                   key={e.id}
@@ -366,7 +391,9 @@ export const Timeline = ({ projectId }: { projectId: string }) => {
                       </span>
                     )}
                   </span>
-                  <span className="hidden text-xs text-text-muted sm:inline">{e.actor}</span>
+                  <span className="hidden text-xs text-text-muted sm:inline">
+                    {state?.agents[e.actor]?.name ?? e.actor}
+                  </span>
                   <span className="num shrink-0 text-xs text-text-muted">{f.dateTime(e.at)}</span>
                   <Button
                     size="sm"
