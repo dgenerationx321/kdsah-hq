@@ -19,6 +19,11 @@
       "@kdsah-hq/source": "./src/render/index.ts",
       "types": "./dist/render/index.d.ts",
       "default": "./dist/render/index.js"
+    },
+    "./life": {
+      "@kdsah-hq/source": "./src/life/director.ts",
+      "types": "./dist/life/director.d.ts",
+      "default": "./dist/life/director.js"
     }
   },
   "files": [

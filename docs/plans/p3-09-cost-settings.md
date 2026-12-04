@@ -4,8 +4,8 @@ Spec: full-project.md §1.14 (cost, budgets, estimate), §1.15 (Cost and Setting
 (settings), §1.19 (network, grants); ADR 0032 (usage and budgets), ADR 0043 (settings changes and the
 passkey), OQ-24 (sandbox mode is machine-wide); docs/plans/phase-3.md P3-09.
 Branch: `feat/p3-cost` (part A), `feat/p3-settings` (part B), `feat/p3-network` (part C)
-Status: In progress
-Stopped at / next step: A merged (PR #79), B merged (PR #80); part C (Network) in review.
+Status: Done
+Stopped at / next step: merged (A PR #79, B PR #80, C PR #81).
 
 Three PRs:
 

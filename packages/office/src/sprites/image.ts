@@ -113,22 +113,39 @@ export const beltTile = (frame: number): PixelImage => {
   return img;
 };
 
-/** A gate arch over the belt with its lamp (amber while checking, then green or red; off when idle). */
+/**
+ * Each lamp's glyph, 7 x 5 (x = lit): three dots while checking, a check when passed, a cross when
+ * failed — so a gate's state reads by shape, not only colour (§1.15).
+ */
+const LAMP_GLYPHS: Record<"amber" | "green" | "red", readonly string[]> = {
+  amber: [".......", ".......", "x.x.x.x", ".......", "......."],
+  green: ["......x", ".....x.", "x...x..", ".x.x...", "..x...."],
+  red: ["x.....x", ".x...x.", "..x.x..", ".x...x.", "x.....x"],
+};
+
+/** A gate arch over the belt with its lamp: off, or a lit glyph (amber checking, green passed, red failed). */
 export const gateTile = (lamp: "off" | "amber" | "green" | "red"): PixelImage => {
   const img = blank(T, T);
-  const color =
-    lamp === "amber"
-      ? SURFACES.lampAmber
-      : lamp === "green"
-        ? SURFACES.lampGreen
-        : lamp === "red"
-          ? SURFACES.lampRed
-          : SURFACES.lampOff;
   fill(img, 1, 0, 2, T, SURFACES.wallTop);
   fill(img, 13, 0, 2, T, SURFACES.wallTop);
-  fill(img, 1, 0, 14, 3, SURFACES.wallTop);
-  fill(img, 6, 0, 4, 3, color);
+  fill(img, 1, 0, 14, 7, SURFACES.wallTop);
   fill(img, 1, 0, 14, 1, O);
+  // The lamp plate.
+  fill(img, 4, 1, 9, 6, O);
+  fill(img, 5, 1, 7, 5, SURFACES.lampOff);
+  if (lamp !== "off") {
+    const color =
+      lamp === "amber"
+        ? SURFACES.lampAmber
+        : lamp === "green"
+          ? SURFACES.lampGreen
+          : SURFACES.lampRed;
+    LAMP_GLYPHS[lamp].forEach((row, y) => {
+      for (let x = 0; x < row.length; x += 1) {
+        if (row[x] === "x") setPixel(img, 5 + x, 1 + y, color);
+      }
+    });
+  }
   return img;
 };
 

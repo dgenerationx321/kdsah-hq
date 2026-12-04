@@ -4,3 +4,4 @@
  */
 export { createOffice, type OfficeHandle, type OfficeOptions, type OfficeStats } from "./office.js";
 export { assignDesks, fitZoom, variantOf, walkAt, type OfficeAgent } from "./plan.js";
+export type { Cue, LifeInput, Scene } from "../life/director.js";

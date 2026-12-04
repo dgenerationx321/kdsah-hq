@@ -5,8 +5,8 @@ budgets: PixiJS, one atlas, static layers cached, culling, pooling, idle frame r
 off the render path), §1.20 (`packages/office`, PixiJS v8), §2.1 (agent states have office looks — P3-11),
 §2.2 (`office` imports `shared` and pure `core`); docs/plans/phase-3.md P3-10.
 Branch: `feat/p3-office-engine` (part A), `feat/p3-office-render` (part B)
-Status: In progress
-Stopped at / next step: part A merged (PR #82); part B (renderer, Office screen) in review.
+Status: Done
+Stopped at / next step: merged (part A PR #82, part B PR #83).
 
 Two PRs:
 

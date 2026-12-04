@@ -32,3 +32,4 @@ export {
 } from "./sprites/atlas.js";
 export type { PixelImage } from "./sprites/image.js";
 export { VARIANTS } from "./sprites/palette.js";
+export * from "./life/director.js";

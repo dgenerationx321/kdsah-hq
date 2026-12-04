@@ -85,6 +85,27 @@ test("from the focused office canvas, Tab switches to the dashboard (ADR 0050)",
   await expect(page.getByRole("heading", { name: "Home", level: 2 })).toBeFocused();
 });
 
+test("the office shows what needs the user, and a click on an agent opens its drawer", async ({
+  page,
+}) => {
+  await open(page);
+  const office = page.getByTestId("office");
+  // Two Inbox items wait on two agents: a red ! over each and the dot on the user's desk; one
+  // milestone done is ticked on the whiteboard (§1.15).
+  await expect
+    .poll(async () => JSON.parse((await office.getAttribute("data-scene")) ?? "{}") as object)
+    .toMatchObject({ inboxDot: true, bubbles: 2, ticks: 1 });
+  const points = JSON.parse((await office.getAttribute("data-points")) ?? "{}") as Record<
+    string,
+    { x: number; y: number }
+  >;
+  const kabir = points.kabir;
+  expect(kabir).toBeDefined();
+  if (kabir === undefined) return;
+  await office.locator("canvas").click({ position: kabir });
+  await expect(page.getByRole("dialog", { name: "Kabir" })).toBeVisible();
+});
+
 for (const theme of ["dark", "light"] as const) {
   for (const lang of ["en", "hi"] as const) {
     test(`Office screenshot (${theme}, ${lang})`, async ({ page }) => {

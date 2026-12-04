@@ -9,6 +9,8 @@ import type { PathWorker } from "../path/protocol.js";
 import { agentFrameName } from "../sprites/agents.js";
 import type { AgentFrame } from "../sprites/art.js";
 import { buildOfficeAtlas } from "../sprites/atlas.js";
+import type { Cue, Scene } from "../life/director.js";
+import { createLife, type Life, type LifeSummary } from "./life.js";
 import { assignDesks, fitZoom, variantOf, walkAt, type OfficeAgent } from "./plan.js";
 import { buildStaticLayer } from "./static-layer.js";
 import { createTextures, type OfficeTextures } from "./textures.js";
@@ -37,6 +39,10 @@ export interface OfficeStats {
   running: boolean;
   agents: number;
   walking: number;
+  /** What the office's life shows now. */
+  scene: LifeSummary;
+  /** Each visible agent's centre, in CSS pixels from the canvas's top-left (to point at it). */
+  points: Record<string, { x: number; y: number }>;
 }
 
 export interface OfficeHandle {
@@ -55,6 +61,8 @@ export interface OfficeHandle {
   setReducedMotion(on: boolean): void;
   setBackground(color: string): void;
   stats(): OfficeStats;
+  /** Plays the director's scene and its cues (P3-11, ADR 0060). */
+  apply(scene: Scene, cues: readonly Cue[]): void;
   /** Frees everything; the handle does nothing afterwards. */
   destroy(): void;
 }
@@ -141,6 +149,9 @@ const build = (
   // view, and the room is one cached texture).
   const monitors = new Container({ label: "office-monitors", eventMode: "none" });
   const people = new Container({ label: "office-agents", sortableChildren: true });
+  // Parcels, lamps, ticks and the like sit on the room; bubbles float above everyone.
+  const propsLayer = new Container({ label: "office-props", eventMode: "none" });
+  const bubbleLayer = new Container({ label: "office-bubbles", eventMode: "none" });
   app.stage.addChild(world);
 
   let layout = generateLayout({ seed: options.seed, desks: options.team.length });
@@ -153,7 +164,7 @@ const build = (
   let room = makeRoom();
   let paths = createPathfinder(layout, options.createWorker);
   keepPaths(paths);
-  world.addChild(room, monitors, people);
+  world.addChild(room, monitors, propsLayer, people, bubbleLayer);
 
   let destroyed = false;
   let reducedMotion = options.reducedMotion;
@@ -164,6 +175,11 @@ const build = (
   const pool: Sprite[] = [];
   const walkers = new Map<string, Walker>();
   const monitorSprites: Sprite[] = [];
+  /** Desks whose monitor shows work; until a scene says otherwise, every occupied desk. */
+  let monitorsOn: Set<number> | undefined;
+  /** Agents walking out through the door before they go (§2.1 stopped). */
+  const leaving = new Set<string>();
+  let lifeMoving = false;
 
   const fit = (): void => {
     const zoom = fitZoom(layout, app.screen.width, app.screen.height);
@@ -181,7 +197,7 @@ const build = (
   resizer.observe(host);
 
   const pace = (): void => {
-    app.ticker.maxFPS = walkers.size > 0 ? 60 : 30;
+    app.ticker.maxFPS = walkers.size > 0 || lifeMoving ? 60 : 30;
   };
 
   const show = (body: Body, x: number, y: number, frame: AgentFrame, mirror = false): void => {
@@ -228,7 +244,7 @@ const build = (
   /** One monitor per desk; only the textures change when desks are taken or freed. */
   const drawMonitors = (): void => {
     while (monitorSprites.length > layout.desks.length) monitorSprites.pop()?.destroy();
-    const used = new Set(desks.values());
+    const used = monitorsOn ?? new Set(desks.values());
     layout.desks.forEach((d, i) => {
       let s = monitorSprites[i];
       if (s === undefined) {
@@ -260,18 +276,36 @@ const build = (
     }
     desks = assignDesks(team, layout.desks.length, desks);
     const ids = new Set(team.map((a) => a.id));
-    for (const [id, body] of bodies) {
-      if (ids.has(id)) continue;
-      interrupt(body);
+    const remove = (id: string, body: Body, walkedOut = false): void => {
+      // A walk out ends here only if it is still leaving (it may have been re-added on the way).
+      if (bodies.get(id) !== body || (walkedOut && !leaving.has(id))) return;
       body.sprite.visible = false;
       people.removeChild(body.sprite);
       pool.push(body.sprite);
       bodies.delete(id);
+      leaving.delete(id);
+    };
+    for (const [id, body] of bodies) {
+      if (ids.has(id) || leaving.has(id)) continue;
+      interrupt(body);
+      if (reducedMotion || !body.sprite.visible) {
+        remove(id, body);
+        continue;
+      }
+      // It leaves through the front door, then goes (§2.1 stopped).
+      leaving.add(id);
+      void walkTo(id, layout.spots.frontDoor).then(() => {
+        remove(id, body, true);
+      });
     }
     for (const agent of team) {
       const desk = desks.get(agent.id);
       const seat = desk === undefined ? undefined : layout.desks[desk]?.seat;
       const existing = bodies.get(agent.id);
+      if (existing !== undefined && leaving.has(agent.id)) {
+        // Back before it reached the door.
+        leaving.delete(agent.id);
+      }
       if (existing !== undefined) {
         const roleChanged = existing.agent.role !== agent.role;
         existing.agent = agent;
@@ -308,6 +342,7 @@ const build = (
       frames = 0;
       windowMs = 0;
     }
+    lifeMoving = life.tick(ticker.deltaMS);
     for (const [id, w] of walkers) {
       const body = bodies.get(id);
       if (body === undefined) {
@@ -326,7 +361,6 @@ const build = (
     }
     pace();
   };
-  app.ticker.add(tick);
 
   // Nothing at all while the tab is hidden (§1.16), including a tab that opened hidden.
   const onVisibility = (): void => {
@@ -337,9 +371,76 @@ const build = (
   document.addEventListener("visibilitychange", onVisibility);
   onVisibility();
 
+  const life: Life = createLife({
+    layout: () => layout,
+    textures,
+    props: propsLayer,
+    bubbles: bubbleLayer,
+    reduced: () => reducedMotion,
+    has: (id) => bodies.has(id) && !leaving.has(id),
+    tileOf: (id) => bodies.get(id)?.tile,
+    drawnAt: (id) => {
+      const s = bodies.get(id)?.sprite;
+      // A mirrored frame flips around its centre (anchor 1, scale -1): its left edge is still x.
+      return s === undefined ? undefined : { x: s.x, y: s.y };
+    },
+    walk: walkTo,
+    place: (id, to, frame) => {
+      place(id, to, frame);
+    },
+    frame: (id, frame) => {
+      const body = bodies.get(id);
+      if (body !== undefined && !walkers.has(id)) show(body, body.tile.x, body.tile.y, frame);
+    },
+    visible: (id, on) => {
+      const body = bodies.get(id);
+      if (body !== undefined) body.sprite.visible = on;
+    },
+    walking: (id) => walkers.has(id),
+    seatOf: (id) => {
+      const desk = desks.get(id);
+      return desk === undefined ? undefined : layout.desks[desk]?.seat;
+    },
+    deskOf: (id) => desks.get(id),
+    setMonitor: (desk, on) => {
+      monitorsOn ??= new Set();
+      if (on) monitorsOn.add(desk);
+      else monitorsOn.delete(desk);
+      const s = monitorSprites[desk];
+      if (s !== undefined) s.texture = textures.frame(on ? "prop:monitorOn" : "prop:monitorOff");
+    },
+  });
+
+  // Frames run only once life exists.
+  app.ticker.add(tick);
   setTeam(options.team);
   fit();
   pace();
+
+  async function walkTo(agentId: string, to: Point): Promise<void> {
+    const body = bodies.get(agentId);
+    if (destroyed || body === undefined) return;
+    interrupt(body);
+    body.seq += 1;
+    const mine = body.seq;
+    if (reducedMotion) {
+      place(agentId, to);
+      return;
+    }
+    const path = await paths.find(body.tile, to);
+    // Something else moved this agent meanwhile (or the office went away): that wins.
+    // (Read through functions: the awaited path may have taken a while, and these can change.)
+    if (gone() || bodies.get(agentId) !== body || body.seq !== mine) return;
+    if (motionReduced()) {
+      place(agentId, to);
+      return;
+    }
+    if (path === null) return;
+    await new Promise<void>((resolve) => {
+      walkers.set(agentId, { path, elapsed: 0, done: resolve });
+      pace();
+    });
+  }
 
   const place = (agentId: string, to: Point, frame: AgentFrame = "down-stand"): void => {
     const body = bodies.get(agentId);
@@ -356,30 +457,7 @@ const build = (
       return layout;
     },
     setTeam,
-    async walk(agentId, to) {
-      const body = bodies.get(agentId);
-      if (destroyed || body === undefined) return;
-      interrupt(body);
-      body.seq += 1;
-      const mine = body.seq;
-      if (reducedMotion) {
-        place(agentId, to);
-        return;
-      }
-      const path = await paths.find(body.tile, to);
-      // Something else moved this agent meanwhile (or the office went away): that wins.
-      // (Read through functions: the awaited path may have taken a while, and these can change.)
-      if (gone() || bodies.get(agentId) !== body || body.seq !== mine) return;
-      if (motionReduced()) {
-        place(agentId, to);
-        return;
-      }
-      if (path === null) return;
-      await new Promise<void>((resolve) => {
-        walkers.set(agentId, { path, elapsed: 0, done: resolve });
-        pace();
-      });
-    },
+    walk: walkTo,
     place,
     seatOf(agentId) {
       const desk = desks.get(agentId);
@@ -403,6 +481,11 @@ const build = (
       }
       pace();
     },
+    apply(scene, cues) {
+      if (destroyed) return;
+      life.apply(scene, cues);
+      pace();
+    },
     setBackground(color) {
       if (!destroyed) app.renderer.background.color = color;
     },
@@ -413,6 +496,15 @@ const build = (
         running: !destroyed && app.ticker.started,
         agents: bodies.size,
         walking: walkers.size,
+        scene: life.summary(),
+        points: Object.fromEntries(
+          [...bodies]
+            .filter(([, b]) => b.sprite.visible && !destroyed)
+            .map(([id, b]) => {
+              const r = b.sprite.getBounds();
+              return [id, { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }];
+            }),
+        ),
       };
     },
     destroy() {
@@ -425,6 +517,7 @@ const build = (
       bodies.clear();
       paths.dispose();
       app.ticker.remove(tick);
+      life.destroy();
       app.destroy({ removeView: true }, { children: true });
       textures.destroy();
       for (const s of pool) s.destroy();
