@@ -47,7 +47,10 @@ showed up while the Inbox was being planned:
 4. **Items that only inform.** A `budget` or `auth` item is closed with `approve` and no payload ("Done"),
    resulting in `action.resolved approved`. Like every resolve it needs the passkey (§2.3). Nothing else
    changes: a budget pause still needs a raised limit and a resume (ADR 0032 §5), and the sign-in queue
-   still shows who must sign in.
+   still shows who must sign in. A watchdog escalation (`ref` `watchdog:…`, a stuck agent, ADR 0031) is
+   the same kind of item: it has no PR or gate to decide (OQ-22's three choices are for gate
+   escalations), so it is closed the same way; what to do about the agent (help it, stop it, change the
+   plan) happens elsewhere. Added with the Inbox cards (P3-05 part B).
 5. **Passkeys screen and the old link.**
    - `/passkeys` lists the passkeys (name, when added, when last used) and adds one. The first is added
      directly, only while no agent runs. Every later one is confirmed first with an existing passkey

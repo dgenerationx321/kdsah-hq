@@ -8,7 +8,7 @@ ADR 0011 (passkey ceremony), ADR 0035 (team edit), ADR 0039 (spec), ADR 0040 (mi
 §3 "Approvals", P3-05.
 Branch: `feat/p3-inbox` (part A), `feat/p3-inbox-cards` (part B)
 Status: In progress
-Stopped at / next step: part A in review (PR open); then part B on `feat/p3-inbox-cards`.
+Stopped at / next step: part A merged (PR #71); part B in review (PR open).
 
 Two PRs, so each review stays readable:
 
@@ -98,6 +98,15 @@ added | modified | removed | renamed, additions, deletions, patch? }], truncated
 - B: per-card unit tests of payload building; e2e on seeded items of every kind: answer a question,
   approve access, send back a spec, edit a team, close a budget item — each with the virtual
   authenticator; screenshots of each card in both themes and languages.
+
+## Notes from building part B
+
+- A watchdog escalation (a stuck agent) has no PR or gate, so OQ-22's choices do not apply; it is closed
+  with "Done" like budget and sign-in notices (ADR 0051 §4).
+- The merge card waits for the diff before "Merge" is enabled, and sends the diff's head with the
+  approval, so a newer push is refused (ADR 0051 §3).
+- First load grows to about 161 kB gzipped (budget 180 kB): the Inbox ships in the main chunk; P3-14
+  measures it with every screen and splits screens into chunks if needed.
 
 ## Follow-ups
 

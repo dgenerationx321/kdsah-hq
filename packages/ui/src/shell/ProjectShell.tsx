@@ -5,6 +5,7 @@ import type { Screen } from "../app/router.js";
 import { Button } from "../components/Button.js";
 import { useHq, useHqState, useProjectStream } from "../data/react.js";
 import { Home } from "../screens/Home.js";
+import { Inbox } from "../screens/Inbox.js";
 import { Later } from "../screens/Later.js";
 import { NotFound } from "../screens/NotFound.js";
 import { Hud } from "./Hud.js";
@@ -14,6 +15,8 @@ import { Nav, screenLabel } from "./Nav.js";
 const ScreenBody = ({ projectId, screen }: { projectId: string; screen: Screen }) =>
   screen === "home" ? (
     <Home projectId={projectId} />
+  ) : screen === "inbox" ? (
+    <Inbox projectId={projectId} />
   ) : (
     <Later projectId={projectId} screen={screen} />
   );

@@ -268,6 +268,29 @@ describe("Inbox items that only inform (ADR 0051)", () => {
       expect(bare.status).toBe(403);
     });
   }
+
+  it("a watchdog escalation (a stuck agent) is marked done the same way", async () => {
+    const w = await createAgentWorld(h);
+    w.runtime.store.append(
+      fixtureEvent("action.created", {
+        actionId: "act_w00001",
+        kind: "escalation",
+        title: "meera is stuck",
+        agentId: "meera",
+        taskId: undefined,
+        prNumber: undefined,
+        ref: "watchdog:meera:-",
+      }),
+      { actor: "hq" },
+    );
+    expect(
+      (await w.resolve("act_w00001", { decision: "answer", payload: { choice: "abandon" } }))
+        .status,
+    ).toBe(400);
+    const done = await w.resolve("act_w00001", { decision: "approve" });
+    expect(done.status).toBe(200);
+    expect(await done.json()).toMatchObject({ status: "resolved", resolution: "approved" });
+  });
 });
 
 describe("PR diff", () => {
