@@ -35,6 +35,11 @@ export const registerMachineSettingsRoutes = (
       ...(body.notifications === undefined ? {} : { notifications: body.notifications }),
     });
     if (body.sandboxMode !== undefined && body.sandboxMode !== before.sandboxMode) {
+      // Where agents run is the machine's isolation: every change is logged.
+      request.log.info(
+        { from: before.sandboxMode, to: body.sandboxMode },
+        "sandbox mode changed from Settings",
+      );
       for (const project of registry.list()) {
         if (supervisor?.isWired(project.id) === true) {
           supervisor.reconcile(project.id).catch(() => undefined);

@@ -74,6 +74,20 @@ describe("project settings form", () => {
     });
   });
 
+  it("takes plain digits only: no hex, exponents, signs or unsafe integers", () => {
+    for (const bad of ["0x10", "1e3", "+3", "99999999999999999999", "3.0"]) {
+      expect(fromDraft(draft({ maxParallel: bad })).errors?.maxParallel, bad).toBe(
+        "settings.error.whole",
+      );
+    }
+    for (const bad of ["0x10", "1e3", "+3", ".5", "5."]) {
+      expect(fromDraft(draft({ dailyBudgetUsd: bad })).errors?.dailyBudgetUsd, bad).toBe(
+        "settings.error.money",
+      );
+    }
+    expect(fromDraft(draft({ dailyBudgetUsd: "0.25" })).errors).toBeUndefined();
+  });
+
   it("words every widening reason in both languages, with its values", () => {
     const wider: ProjectSettings = {
       mode: "autopilot",
@@ -98,16 +112,24 @@ describe("project settings form", () => {
     ]);
     for (const dict of [en, hi]) {
       for (const r of reasons) {
-        const { key, vars } = wideningText(r);
-        const text = Object.entries(vars ?? {}).reduce(
+        const { key, vars, labels } = wideningText(r);
+        const named = Object.fromEntries(
+          Object.entries(labels ?? {}).map(([k, label]) => [k, dict[label]]),
+        );
+        const text = Object.entries({ ...vars, ...named }).reduce(
           (s, [k, v]) => s.replace(`{${k}}`, v),
           dict[key],
         );
         expect(text).not.toMatch(/\{\w+\}/u);
       }
     }
-    expect(wideningText({ kind: "domains", domains: ["api.example.com"] }).vars).toEqual({
-      domains: "api.example.com",
+    const many = ["a1.example.com", "a2.example.com", "a3.example.com", "a4.example.com"];
+    expect(
+      wideningText({ kind: "domains", domains: [...many, "a5.example.com", "a6.example.com"] })
+        .vars,
+    ).toEqual({ domains: `${many.join(", ")}, a5.example.com …` });
+    expect(wideningText({ kind: "preset", preset: "open" }).labels).toEqual({
+      preset: "settings.preset.open",
     });
   });
 });
@@ -125,9 +147,15 @@ describe("notifications form", () => {
     const d = { ...toNotifyDraft(DEFAULT_NOTIFICATIONS), quiet: true };
     expect(fromNotifyDraft({ ...d, from: "", to: "07:00" })).toEqual({
       error: "settings.error.clock",
+      field: "from",
+    });
+    expect(fromNotifyDraft({ ...d, from: "06:00", to: "7" })).toEqual({
+      error: "settings.error.clock",
+      field: "to",
     });
     expect(fromNotifyDraft({ ...d, from: "07:00", to: "07:00" })).toEqual({
       error: "settings.error.sameClock",
+      field: "to",
     });
   });
 });

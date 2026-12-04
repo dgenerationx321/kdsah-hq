@@ -1,4 +1,4 @@
-import { useState, type SyntheticEvent } from "react";
+import { useEffect, useRef, useState, type SyntheticEvent } from "react";
 import {
   NOTIFY_EVENTS,
   type MachineSettingsView,
@@ -41,13 +41,26 @@ export const MachineForm = ({
   const hq = useHq();
   const [notify, setNotify] = useState<NotifyDraft>(() => toNotifyDraft(view.notifications));
   const [error, setError] = useState<ErrorText>();
-  const [notifyError, setNotifyError] = useState<MessageKey>();
+  const [notifyError, setNotifyError] = useState<{ error: MessageKey; field: "from" | "to" }>();
+  // The sandbox choice waits for its own button: an arrow key in the radio group must not move every
+  // later hire out of the sandbox.
+  const [mode, setMode] = useState<SandboxMode | null>(view.sandboxMode);
   const [status, setStatus] = useState<MessageKey>();
   const [busy, setBusy] = useState(false);
+  const notifyForm = useRef<HTMLFormElement>(null);
+  // A refused save moves focus to the time to fix, so its error is read out with it.
+  useEffect(() => {
+    if (notifyError !== undefined) {
+      notifyForm.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+    }
+  }, [notifyError]);
 
   const put = async (body: object, done: MessageKey): Promise<void> => {
     const api = hq.api();
-    if (api === undefined) return;
+    if (api === undefined) {
+      setError({ lead: t("app.noToken") });
+      return;
+    }
     setBusy(true);
     setError(undefined);
     setStatus(undefined);
@@ -65,7 +78,7 @@ export const MachineForm = ({
     event.preventDefault();
     const parsed = fromNotifyDraft(notify);
     if ("error" in parsed) {
-      setNotifyError(parsed.error);
+      setNotifyError(parsed);
       return;
     }
     setNotifyError(undefined);
@@ -87,10 +100,8 @@ export const MachineForm = ({
           <Segmented<SandboxMode>
             label={t("settings.sandbox")}
             // Unset: neither is chosen, and HQ hires no one until one is (OQ-24).
-            value={view.sandboxMode ?? ("" as SandboxMode)}
-            onChange={(mode) => {
-              if (!busy) void put({ sandboxMode: mode }, "settings.sandbox.saved");
-            }}
+            value={mode}
+            onChange={setMode}
             options={[
               { value: "sbx", label: t("settings.sandbox.sbx") },
               { value: "lite", label: t("settings.sandbox.lite") },
@@ -98,18 +109,31 @@ export const MachineForm = ({
           />
           <p className="max-w-prose text-xs text-text-muted">
             {t(
-              view.sandboxMode === null
+              mode === null
                 ? "settings.sandbox.unset"
-                : view.sandboxMode === "sbx"
+                : mode === "sbx"
                   ? "settings.sandbox.sbxBody"
                   : "settings.sandbox.liteBody",
             )}
           </p>
-          {view.sandboxMode === "lite" ? (
+          {mode === "lite" ? (
             <p className="max-w-prose text-xs text-accent">{t("settings.sandbox.liteWarn")}</p>
+          ) : null}
+          {mode !== null && mode !== view.sandboxMode ? (
+            <div>
+              <Button
+                disabled={busy}
+                onClick={() => {
+                  void put({ sandboxMode: mode }, "settings.sandbox.saved");
+                }}
+              >
+                {t(mode === "lite" ? "settings.sandbox.useLite" : "settings.sandbox.useSbx")}
+              </Button>
+            </div>
           ) : null}
         </div>
         <form
+          ref={notifyForm}
           className="flex flex-col gap-3"
           onSubmit={saveNotify}
           noValidate
@@ -145,7 +169,9 @@ export const MachineForm = ({
                   value={notify.from}
                   onChange={(e) => {
                     setNotify((n) => ({ ...n, from: e.target.value }));
+                    setNotifyError(undefined);
                   }}
+                  error={notifyError?.field === "from" ? t(notifyError.error) : undefined}
                 />
                 <Field
                   label={t("settings.quiet.to")}
@@ -153,8 +179,9 @@ export const MachineForm = ({
                   value={notify.to}
                   onChange={(e) => {
                     setNotify((n) => ({ ...n, to: e.target.value }));
+                    setNotifyError(undefined);
                   }}
-                  {...(notifyError === undefined ? {} : { error: t(notifyError) })}
+                  error={notifyError?.field === "to" ? t(notifyError.error) : undefined}
                 />
               </div>
             ) : null}

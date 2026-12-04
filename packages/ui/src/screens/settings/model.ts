@@ -44,13 +44,16 @@ const ROLE = /^[a-z][a-z0-9-]{1,39}$/u;
 // The shape `network.yaml` accepts (DomainSchema): a bare domain; it also covers its subdomains.
 const DOMAIN = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/u;
 
+// Plain digits only: Number() would also take "0x10", "1e3" and "+3", which nobody means here.
 const whole = (value: string): number | undefined => {
-  const n = Number(value.trim());
-  return value.trim() !== "" && Number.isInteger(n) && n >= 1 ? n : undefined;
+  const v = value.trim();
+  const n = Number(v);
+  return /^\d+$/u.test(v) && Number.isSafeInteger(n) && n >= 1 ? n : undefined;
 };
 const money = (value: string): number | undefined => {
-  const n = Number(value.trim());
-  return value.trim() !== "" && Number.isFinite(n) && n > 0 ? n : undefined;
+  const v = value.trim();
+  const n = Number(v);
+  return /^\d+(\.\d+)?$/u.test(v) && Number.isFinite(n) && n > 0 ? n : undefined;
 };
 const list = (value: string, split: RegExp): string[] => [
   ...new Set(
@@ -105,8 +108,23 @@ export const fromDraft = (
   };
 };
 
-/** One widening reason in the reader's words: its message key and values. */
-export const wideningText = (w: Widening): { key: MessageKey; vars?: Record<string, string> } => {
+const PRESET_LABEL: Record<NetworkPreset, MessageKey> = {
+  strict: "settings.preset.strict",
+  balanced: "settings.preset.balanced",
+  open: "settings.preset.open",
+};
+
+/** At most five new websites are named, as the daemon's own list does. */
+const someDomains = (domains: readonly string[]): string =>
+  `${domains.slice(0, 5).join(", ")}${domains.length > 5 ? " …" : ""}`;
+
+/**
+ * One widening reason in the reader's words: its message key, its values, and values that are
+ * themselves messages (`labels`, such as the preset's name) for the caller to translate.
+ */
+export const wideningText = (
+  w: Widening,
+): { key: MessageKey; vars?: Record<string, string>; labels?: Record<string, MessageKey> } => {
   switch (w.kind) {
     case "autopilot":
       return { key: "settings.widen.autopilot" };
@@ -123,9 +141,9 @@ export const wideningText = (w: Widening): { key: MessageKey; vars?: Record<stri
     case "roles":
       return { key: "settings.widen.roles", vars: { roles: w.roles.join(", ") } };
     case "preset":
-      return { key: "settings.widen.preset", vars: { preset: w.preset } };
+      return { key: "settings.widen.preset", labels: { preset: PRESET_LABEL[w.preset] } };
     case "domains":
-      return { key: "settings.widen.domains", vars: { domains: w.domains.join(", ") } };
+      return { key: "settings.widen.domains", vars: { domains: someDomains(w.domains) } };
   }
 };
 
@@ -149,9 +167,10 @@ const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/u;
 /** The notification settings the form describes, or why quiet hours cannot be saved. */
 export const fromNotifyDraft = (
   d: NotifyDraft,
-): { settings: NotificationSettings } | { error: MessageKey } => {
+): { settings: NotificationSettings } | { error: MessageKey; field: "from" | "to" } => {
   if (!d.quiet) return { settings: { events: { ...d.events } } };
-  if (!CLOCK.test(d.from) || !CLOCK.test(d.to)) return { error: "settings.error.clock" };
-  if (d.from === d.to) return { error: "settings.error.sameClock" };
+  if (!CLOCK.test(d.from)) return { error: "settings.error.clock", field: "from" };
+  if (!CLOCK.test(d.to)) return { error: "settings.error.clock", field: "to" };
+  if (d.from === d.to) return { error: "settings.error.sameClock", field: "to" };
   return { settings: { events: { ...d.events }, quietHours: { from: d.from, to: d.to } } };
 };

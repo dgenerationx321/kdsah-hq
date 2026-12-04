@@ -1,4 +1,4 @@
-import { useState, type SyntheticEvent } from "react";
+import { useEffect, useRef, useState, type SyntheticEvent } from "react";
 import { wideningReasons } from "@kdsah-hq/core";
 import type { ProjectSettings, SettingsView } from "@kdsah-hq/shared";
 import { errorText, type ErrorText } from "../../app/errors.js";
@@ -33,8 +33,11 @@ const Widening = ({ from, to }: { from: ProjectSettings; to: ProjectSettings }) 
       <p className="font-medium">{t("settings.widen.title")}</p>
       <ul className="list-disc pl-5 text-text-muted">
         {reasons.map((r) => {
-          const { key, vars } = wideningText(r);
-          return <li key={r.kind}>{t(key, vars)}</li>;
+          const { key, vars, labels } = wideningText(r);
+          const named = Object.fromEntries(
+            Object.entries(labels ?? {}).map(([name, label]) => [name, t(label)]),
+          );
+          return <li key={r.kind}>{t(key, { ...vars, ...named })}</li>;
         })}
       </ul>
     </div>
@@ -51,6 +54,7 @@ export const ProjectForm = ({
   view,
   saved,
   onSaved,
+  onActivity,
 }: {
   projectId: string;
   /** The parent remounts the form (by key) when the settings change, so the form starts from them. */
@@ -58,6 +62,8 @@ export const ProjectForm = ({
   /** The last change was saved here (shown until the form is edited). */
   saved: boolean;
   onSaved: (view: SettingsView) => void;
+  /** Told whether the form holds unsaved edits or is saving, so new settings never replace it then. */
+  onActivity: (activity: { dirty: boolean; busy: boolean }) => void;
 }) => {
   const t = useT();
   const hq = useHq();
@@ -66,11 +72,22 @@ export const ProjectForm = ({
   const [errors, setErrors] = useState<DraftErrors>({});
   const [error, setError] = useState<ErrorText>();
   const [busy, setBusy] = useState(false);
+  // Bumped on a refused save: focus then moves to the first field to fix (its error is read with it).
+  const [refused, setRefused] = useState(0);
+  const form = useRef<HTMLFormElement>(null);
   const base = view.settings;
 
   const parsed = fromDraft(draft);
   const next = parsed.errors === undefined ? parsed.settings : undefined;
   const dirty = JSON.stringify(toDraft(base)) !== JSON.stringify(draft);
+
+  const working = busy || passkey.busy;
+  useEffect(() => {
+    onActivity({ dirty, busy: working });
+  }, [dirty, working, onActivity]);
+  useEffect(() => {
+    if (refused > 0) form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+  }, [refused]);
 
   const set = <K extends keyof Draft>(key: K, value: Draft[K]): void => {
     setDraft((d) => ({ ...d, [key]: value }));
@@ -90,7 +107,10 @@ export const ProjectForm = ({
       );
     }
     const api = hq.api();
-    if (api === undefined) return undefined;
+    if (api === undefined) {
+      setError({ lead: t("app.noToken") });
+      return undefined;
+    }
     setBusy(true);
     try {
       return await put(api);
@@ -108,6 +128,7 @@ export const ProjectForm = ({
     passkey.reset();
     if (parsed.errors !== undefined) {
       setErrors(parsed.errors);
+      setRefused((n) => n + 1);
       return;
     }
     setErrors({});
@@ -127,7 +148,6 @@ export const ProjectForm = ({
     const k = errors[key];
     return k === undefined ? undefined : t(k);
   };
-  const working = busy || passkey.busy;
 
   return (
     <DataPanel title={t("settings.project")}>
@@ -156,6 +176,7 @@ export const ProjectForm = ({
         </p>
       ) : null}
       <form
+        ref={form}
         className="flex flex-col gap-5"
         onSubmit={(e) => {
           void save(e);

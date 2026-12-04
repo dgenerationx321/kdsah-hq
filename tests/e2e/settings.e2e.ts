@@ -34,6 +34,9 @@ const open = async (
   await expect(page.getByTestId("project-settings")).toBeVisible();
 };
 
+// Each test starts from what the one before it left.
+test.describe.configure({ mode: "serial" });
+
 const parallel = (page: Page) => page.getByLabel("Agents working at once");
 
 test("the committed files differ; using them takes their values", async ({ page }) => {
@@ -83,8 +86,16 @@ test("this computer: where agents run, and notifications with quiet hours", asyn
   await open(page);
   const sandbox = page.getByTestId("sandbox-mode");
   await expect(sandbox).toContainText("HQ hires no agent until you choose");
+  // Choosing is not saving: the change waits for its own button.
   await sandbox.getByText("Lite", { exact: true }).click();
+  await expect(sandbox).toContainText("best effort");
+  await page.keyboard.press("ArrowLeft");
+  await expect(sandbox.getByRole("radio", { name: "Sandbox (sbx)" })).toBeChecked();
+  await expect(page.getByText("Agents hired from now on run here")).toHaveCount(0);
+  await sandbox.getByText("Lite", { exact: true }).click();
+  await sandbox.getByRole("button", { name: "Run new agents in Lite" }).click();
   await expect(page.getByText("Agents hired from now on run here")).toBeVisible();
+  await expect(sandbox.getByRole("button")).toHaveCount(0);
   await expect(sandbox).toContainText("best effort");
   const notify = page.getByTestId("notifications");
   await notify.getByRole("switch", { name: "A milestone is done" }).click();
@@ -104,6 +115,28 @@ test("this computer: where agents run, and notifications with quiet hours", asyn
   await expect(
     page.getByTestId("notifications").getByRole("switch", { name: "A milestone is done" }),
   ).toHaveAttribute("aria-checked", "false");
+});
+
+test("a change made elsewhere never replaces unsaved edits", async ({ page }) => {
+  await open(page);
+  await page.getByLabel("Largest team it may approve").fill("5");
+  // Another tab narrows the settings meanwhile.
+  const url = `${env("HQ_E2E_URL")}/api/projects/${env("HQ_E2E_SETTINGS")}/settings`;
+  const headers = { authorization: `Bearer ${env("HQ_E2E_TOKEN")}` };
+  const now = (await (await page.request.get(url, { headers })).json()) as {
+    settings: { limits: Record<string, unknown> };
+  };
+  const res = await page.request.put(url, {
+    headers,
+    data: { settings: { ...now.settings, limits: { ...now.settings.limits, maxGateRounds: 2 } } },
+  });
+  expect(res.status()).toBe(200);
+  const notice = page.getByTestId("changed-elsewhere");
+  await expect(notice).toBeVisible();
+  await expect(page.getByLabel("Largest team it may approve")).toHaveValue("5");
+  await notice.getByRole("button", { name: "Load the new settings" }).click();
+  await expect(page.getByLabel("Gate rounds before you are asked")).toHaveValue("2");
+  await expect(page.getByLabel("Largest team it may approve")).toHaveValue("");
 });
 
 for (const theme of ["dark", "light"] as const) {

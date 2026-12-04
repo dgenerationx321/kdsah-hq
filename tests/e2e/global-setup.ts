@@ -75,7 +75,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     const { longLog } = await import("./log-seed.js");
     daemon.registry.runtime(logProject.id).store.appendMany(longLog(10_000), { actor: "hq" });
     process.env.HQ_E2E_LOG = logProject.id;
-    // One for Settings (P3-09 part B), whose committed project.json changed after HQ seeded from it.
+    // One for Settings (P3-09 part B), whose project.json (in the working tree, which HQ reads) changed after HQ seeded from it.
     const settingsRepo = await h.repo("e2e-config");
     const settingsRes = await h.api(daemon, "/api/projects", { body: { path: settingsRepo } });
     process.env.HQ_E2E_SETTINGS = (

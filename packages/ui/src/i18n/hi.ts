@@ -742,4 +742,9 @@ export const hi: Messages = {
   "settings.browser": "यह ब्राउज़र",
   "settings.browser.body": "सिर्फ़ इसी ब्राउज़र में रखी जाती हैं।",
   "settings.sounds": "इंतज़ार और मर्ज के लिए हल्की आवाज़ें",
+  "settings.elsewhere":
+    "ये सेटिंग अभी कहीं और बदली गईं। आपके बदलाव यहाँ रखे हैं; चाहें तो नई सेटिंग लोड करके वहीं से शुरू करें।",
+  "settings.elsewhere.load": "नई सेटिंग लोड करें",
+  "settings.sandbox.useLite": "नए एजेंट Lite में चलाएँ",
+  "settings.sandbox.useSbx": "नए एजेंट सैंडबॉक्स में चलाएँ",
 };

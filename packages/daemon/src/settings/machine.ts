@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   DEFAULT_NOTIFICATIONS,
@@ -47,7 +47,12 @@ export const updateMachineSettings = (
   mkdirSync(home.root, { recursive: true, mode: 0o700 });
   const next = SettingsJsonSchema.parse({ ...current, ...patch });
   const temp = `${path}.${String(process.pid)}.tmp`;
-  writeFileSync(temp, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 });
-  renameSync(temp, path);
+  try {
+    writeFileSync(temp, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 });
+    renameSync(temp, path);
+  } finally {
+    // Gone after a rename; left only when the write or the rename failed.
+    rmSync(temp, { force: true });
+  }
   return next;
 };

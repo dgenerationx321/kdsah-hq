@@ -756,6 +756,11 @@ export const en = {
   "settings.browser": "This browser",
   "settings.browser.body": "Kept in this browser only.",
   "settings.sounds": "Soft sounds for Needs you and merges",
+  "settings.elsewhere":
+    "These settings were just changed elsewhere. Your edits are kept here; load the new settings to start from them instead.",
+  "settings.elsewhere.load": "Load the new settings",
+  "settings.sandbox.useLite": "Run new agents in Lite",
+  "settings.sandbox.useSbx": "Run new agents in the sandbox",
 } as const;
 
 export type MessageKey = keyof typeof en;
