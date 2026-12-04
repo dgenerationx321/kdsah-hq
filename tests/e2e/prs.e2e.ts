@@ -53,7 +53,7 @@ test("reverting a done task asks first, and says plainly when HQ cannot", async 
   const merged = page.getByTestId("pr").filter({ hasText: "App shell with routing" });
   await merged.getByRole("button").first().click();
   await merged.getByRole("button", { name: "Revert this task" }).click();
-  const confirm = page.getByRole("dialog", { name: "Revert M1-T01?" });
+  const confirm = page.getByRole("dialog", { name: "Revert M1-T01 (App shell with routing)?" });
   await expect(confirm).toContainText("waits until you merge the revert");
   await expect(confirm.getByRole("button", { name: "Cancel" })).toBeFocused();
   await confirm.getByRole("button", { name: "Open the revert" }).click();

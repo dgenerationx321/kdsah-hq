@@ -17,9 +17,9 @@ import {
   authorOf,
   canRevert,
   checkedNewest,
-  isRevertPr,
   openItemOf,
   prList,
+  revertedTask,
   runsOf,
   type PrFilter,
 } from "./prs/model.js";
@@ -31,7 +31,15 @@ const STATE: Record<PullRequestRow["state"], { status: Status; label: MessageKey
 };
 
 /** Revert a done task's merged PR (§1.12, ADR 0033), confirmed: a revert PR opens, the task waits. */
-const Revert = ({ projectId, pr }: { projectId: string; pr: PullRequestRow }) => {
+const Revert = ({
+  projectId,
+  pr,
+  onOpened,
+}: {
+  projectId: string;
+  pr: PullRequestRow;
+  onOpened: (revertPr: number) => void;
+}) => {
   const t = useT();
   const hq = useHq();
   const [open, setOpen] = useState(false);
@@ -46,11 +54,12 @@ const Revert = ({ projectId, pr }: { projectId: string; pr: PullRequestRow }) =>
     setBusy(true);
     setError(undefined);
     try {
-      await api.send(
+      const result = await api.send<{ revertPrNumber: number }>(
         "POST",
         `/api/projects/${encodeURIComponent(projectId)}/tasks/${encodeURIComponent(taskId)}/revert`,
       );
       setOpen(false);
+      onOpened(result.revertPrNumber);
     } catch (e) {
       setError(errorText(t, e));
     } finally {
@@ -74,7 +83,11 @@ const Revert = ({ projectId, pr }: { projectId: string; pr: PullRequestRow }) =>
         open={open}
         onOpenChange={setOpen}
         initialFocus={cancel}
-        title={t("prs.revert.title", { task: taskId })}
+        // The title without its "[M1-T01] " prefix (the id is already in the sentence).
+        title={t("prs.revert.title", {
+          task: taskId,
+          title: pr.title.replace(/^\[[^\]]+\]\s*/u, ""),
+        })}
         description={t("prs.revert.body")}
         body={error === undefined ? undefined : <ErrorNote error={error} alert />}
       >
@@ -106,11 +119,15 @@ const PrItem = ({
   const t = useT();
   const shown = STATE[pr.state];
   const item = openItemOf(state, pr.number);
-  const revert = isRevertPr(state, pr);
+  const reverts = revertedTask(state, pr);
+  const author = authorOf(state, pr);
+  const header = useRef<HTMLButtonElement>(null);
+  const [opened, setOpened] = useState<number>();
   return (
     <li className="border-b border-border last:border-b-0" data-testid="pr">
       <h3 className="text-base">
         <button
+          ref={header}
           type="button"
           aria-expanded={expanded}
           onClick={onToggle}
@@ -120,8 +137,10 @@ const PrItem = ({
           <span className="min-w-0 flex-1 font-medium break-words" lang="en">
             {pr.title}
           </span>
-          {revert ? <span className="text-xs text-accent">{t("prs.isRevert")}</span> : null}
-          <span className="text-xs text-text-muted">{authorOf(state, pr)}</span>
+          {reverts === undefined ? null : (
+            <span className="text-xs text-accent">{t("prs.reverts", { task: reverts })}</span>
+          )}
+          {author === undefined ? null : <span className="text-xs text-text-muted">{author}</span>}
           <StatusBadge status={shown.status} label={t(shown.label)} />
         </button>
       </h3>
@@ -139,7 +158,13 @@ const PrItem = ({
             </span>
             {pr.state === "open" ? (
               <span className={checkedNewest(pr) ? "text-ok" : "text-accent"}>
-                {t(checkedNewest(pr) ? "prs.checkedNewest" : "prs.notChecked")}
+                {t(
+                  checkedNewest(pr)
+                    ? "prs.checkedNewest"
+                    : pr.checkedSha === undefined
+                      ? "prs.neverChecked"
+                      : "prs.notChecked",
+                )}
               </span>
             ) : null}
           </p>
@@ -151,7 +176,30 @@ const PrItem = ({
               </Link>
             </p>
           )}
-          {canRevert(state, pr) ? <Revert projectId={projectId} pr={pr} /> : null}
+          {canRevert(state, pr) ? (
+            <Revert
+              projectId={projectId}
+              pr={pr}
+              onOpened={(n) => {
+                setOpened(n);
+                // The button goes once the stream says the task was reverted: keep focus on the PR.
+                header.current?.focus();
+              }}
+            />
+          ) : null}
+          <p role="status" className="text-sm">
+            {opened === undefined ? null : (
+              <>
+                {t("prs.revert.opened", { n: opened })}{" "}
+                <Link
+                  href={projectPath(projectId, "inbox")}
+                  className="underline underline-offset-4"
+                >
+                  {t("prs.toMerge")}
+                </Link>
+              </>
+            )}
+          </p>
         </div>
       ) : null}
     </li>
@@ -183,7 +231,9 @@ export const Prs = ({ projectId }: { projectId: string }) => {
       />
       <DataPanel>
         {prs.length === 0 ? (
-          <p className="text-sm text-text-muted">{t("prs.none")}</p>
+          <p className="text-sm text-text-muted">
+            {t(Object.keys(state.pullRequests).length === 0 ? "prs.none" : "prs.noneMatch")}
+          </p>
         ) : (
           <ul data-testid="prs">
             {prs.map((pr) => (

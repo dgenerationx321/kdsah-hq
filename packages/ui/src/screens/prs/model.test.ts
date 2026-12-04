@@ -1,8 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { UI_PROJECTIONS } from "@kdsah-hq/core";
-import type { GateRunRow, PullRequestRow, TaskRow } from "@kdsah-hq/shared";
+import type { GateRunRow, PullRequestRow } from "@kdsah-hq/shared";
 import type { ProjectState } from "../../data/selectors.js";
-import { canRevert, checkedNewest, isRevertPr, openItemOf, prList, runsOf } from "./model.js";
+import {
+  authorOf,
+  canRevert,
+  checkedNewest,
+  isRevertPr,
+  openItemOf,
+  prList,
+  revertedTask,
+  runsOf,
+} from "./model.js";
 
 /** The PRs and gates screen's pure reads (P3-08 part A). */
 
@@ -43,7 +52,7 @@ describe("PRs and gates", () => {
       "4": pr(4, "open"),
     },
     tasks: {
-      "M1-T01": { id: "M1-T01", status: "done" },
+      "M1-T01": { id: "M1-T01", status: "done", prNumber: 1 },
       "M1-T03": { id: "M1-T03", status: "todo", revertPr: 4 },
     } as unknown as ProjectState["tasks"],
     gateRuns: {
@@ -56,6 +65,7 @@ describe("PRs and gates", () => {
     actions: {
       x: { id: "x", kind: "merge", status: "open", prNumber: 2 },
       y: { id: "y", kind: "merge", status: "resolved", prNumber: 1 },
+      z: { id: "z", kind: "merge", status: "open", prNumber: 4, ref: "revert:M1-T03:abc" },
     } as unknown as ProjectState["actions"],
   };
 
@@ -84,13 +94,34 @@ describe("PRs and gates", () => {
     // M1-T03 is not done (it waits for its revert PR #4).
     expect(canRevert(state, at(3))).toBe(false);
     expect(isRevertPr(state, at(4))).toBe(true);
-    const done = { ...state, tasks: { "M1-T01": { id: "M1-T01", status: "done" } as TaskRow } };
-    expect(canRevert(done as unknown as ProjectState, pr(4, "merged", "M1-T01"))).toBe(true);
+    // An older merged PR of a task redone after a revert: HQ would revert the newer one, so no.
+    expect(canRevert(state, pr(9, "merged", "M1-T01"))).toBe(false);
   });
 
   it("knows whether HQ's checks ran on the newest push", () => {
     expect(checkedNewest({ ...pr(1, "open"), checkedSha: "a".repeat(40) })).toBe(true);
     expect(checkedNewest({ ...pr(1, "open"), checkedSha: "b".repeat(40) })).toBe(false);
     expect(checkedNewest(pr(1, "open"))).toBe(false);
+  });
+
+  it("keeps a revert PR labelled after it merges, and names the task it reverts", () => {
+    const merged: ProjectState = {
+      ...state,
+      // The hold ended (the revert merged): the task no longer points at it.
+      tasks: { "M1-T03": { id: "M1-T03", status: "todo" } } as unknown as ProjectState["tasks"],
+    };
+    const four = pr(4, "merged");
+    expect(isRevertPr(merged, four)).toBe(true);
+    expect(revertedTask(merged, four)).toBe("M1-T03");
+  });
+
+  it("names the author from the PR's own branch, only for an agent HQ knows", () => {
+    const withAgents: ProjectState = {
+      ...state,
+      agents: { meera: { id: "meera", name: "Meera" } } as unknown as ProjectState["agents"],
+    };
+    expect(authorOf(withAgents, pr(1, "merged"))).toBe("Meera");
+    expect(authorOf(withAgents, { ...pr(5, "open"), branch: "revert-mr-12-abcd" })).toBeUndefined();
+    expect(authorOf(withAgents, { ...pr(5, "open"), branch: "someone/x" })).toBeUndefined();
   });
 });
