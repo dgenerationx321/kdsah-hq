@@ -52,7 +52,7 @@ const ScreenBody = ({ projectId, screen }: { projectId: string; screen: Screen }
   ) : screen === "team" ? (
     <Team projectId={projectId} />
   ) : screen === "timeline" ? (
-    <Timeline projectId={projectId} />
+    <Timeline key={projectId} projectId={projectId} />
   ) : screen === "prs" ? (
     <Prs projectId={projectId} />
   ) : screen === "prd" ? (

@@ -45,10 +45,24 @@ test("10,000 events: only the visible rows are drawn, older pages load as it scr
     await page.waitForTimeout(250);
   }
   // Pages of 200 were read as the list scrolled; the rows drawn stay a window, not thousands.
-  const status = page.getByRole("status").filter({ hasText: "Events shown" });
-  await expect(status).not.toHaveText("Events shown: 200");
+  await expect(page.getByTestId("timeline-count")).not.toHaveText("Events shown: 200");
   expect(await page.getByTestId("event").count()).toBeLessThan(80);
   expect(await violations()).toEqual([]);
+});
+
+test("a new event appears at the top while the Timeline is open", async ({ page }) => {
+  await open(page, env("HQ_E2E_LOG"));
+  const api = (path: string) =>
+    page.evaluate(
+      async ([url, token]) => {
+        await fetch(url, { method: "POST", headers: { authorization: `Bearer ${token}` } });
+      },
+      [`${env("HQ_E2E_URL")}${path}`, env("HQ_E2E_TOKEN")] as const,
+    );
+  await api(`/api/projects/${env("HQ_E2E_LOG")}/pause`);
+  await expect(page.getByTestId("event").first()).toContainText("The project was paused");
+  await api(`/api/projects/${env("HQ_E2E_LOG")}/resume`);
+  await expect(page.getByTestId("event").first()).toContainText("The project was resumed");
 });
 
 test("filters by kind and agent; the audit view names the passkey", async ({ page }) => {

@@ -178,3 +178,39 @@ export const mergeEvents = (
   }
   return out;
 };
+
+/**
+ * The events newer than `knownHead` (the newest one the list has): pages read backwards from the
+ * newest until one reaches what the list has, so a burst of more than a page leaves no gap. At most
+ * `maxPages`; `complete` false means older new events are still missing (the caller reads again later).
+ */
+export const readNewest = async (
+  read: (
+    before: number | undefined,
+    limit: number,
+  ) => Promise<{ events: ClientEvent[]; nextBefore: number | null }>,
+  knownHead: number,
+  pageSize: number,
+  maxPages = 20,
+): Promise<{ events: ClientEvent[]; nextBefore: number | null; complete: boolean }> => {
+  const out: ClientEvent[] = [];
+  let before: number | undefined;
+  let nextBefore: number | null = null;
+  for (let page = 0; page < maxPages; page += 1) {
+    const got = await read(before, pageSize);
+    out.push(...got.events);
+    if (page === 0) nextBefore = got.nextBefore;
+    const oldest = got.events.at(-1)?.id;
+    // An empty list starts from the newest page; older ones are read as it scrolls.
+    if (
+      knownHead === 0 ||
+      got.nextBefore === null ||
+      oldest === undefined ||
+      oldest <= knownHead + 1
+    ) {
+      return { events: out, nextBefore, complete: true };
+    }
+    before = got.nextBefore;
+  }
+  return { events: out, nextBefore, complete: false };
+};
