@@ -19,6 +19,9 @@ const Inbox = lazy(() => import("../screens/Inbox.js").then((m) => ({ default: m
 const Prd = lazy(() => import("../screens/Prd.js").then((m) => ({ default: m.Prd })));
 const Plan = lazy(() => import("../screens/Plan.js").then((m) => ({ default: m.Plan })));
 const Team = lazy(() => import("../screens/Team.js").then((m) => ({ default: m.Team })));
+const Timeline = lazy(() =>
+  import("../screens/Timeline.js").then((m) => ({ default: m.Timeline })),
+);
 const Prs = lazy(() => import("../screens/Prs.js").then((m) => ({ default: m.Prs })));
 const AgentDrawer = lazy(() =>
   import("./AgentDrawer.js").then((m) => ({ default: m.AgentDrawer })),
@@ -48,6 +51,8 @@ const ScreenBody = ({ projectId, screen }: { projectId: string; screen: Screen }
     <Plan projectId={projectId} />
   ) : screen === "team" ? (
     <Team projectId={projectId} />
+  ) : screen === "timeline" ? (
+    <Timeline key={projectId} projectId={projectId} />
   ) : screen === "prs" ? (
     <Prs projectId={projectId} />
   ) : screen === "prd" ? (

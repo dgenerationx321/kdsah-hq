@@ -7,7 +7,7 @@ events scroll smoothly), §2.3 (events paging, revert); ADR 0029 (checks), ADR 0
 (projections in the browser); docs/plans/phase-3.md P3-08.
 Branch: `feat/p3-prs` (part A), `feat/p3-timeline` (part B)
 Status: In progress
-Stopped at / next step: part A in review (PR open); then part B on `feat/p3-timeline`.
+Stopped at / next step: part A merged (PR #77); part B in review (PR open).
 
 Two PRs:
 
@@ -52,3 +52,9 @@ Two PRs:
 - B: `describeEvent` for every event type; filters; replay rebuild (unit, core view); e2e: 10,000
   seeded events scroll (rows rendered stay bounded), filters, audit with the passkey label, replay to an
   earlier event; screenshots.
+
+## Notes from building part B
+
+- Event sentences live in the shared dictionaries, so the first load grows to about 171 kB gzipped
+  (budget 180 kB); P3-14 decides whether dictionaries load per screen.
+- The e2e daemon gains `e2e-log`, a project with 10,000 events.

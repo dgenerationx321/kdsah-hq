@@ -67,6 +67,14 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     }
     daemon.registry.runtime(blog.id).store.appendMany(SPEC_EVENTS, { actor: "hq" });
     process.env.HQ_E2E_BLOG = blog.id;
+    // A long log for the Timeline (§1.16: 10,000 events scroll smoothly).
+    const logRes = await h.api(daemon, "/api/projects", {
+      body: { path: await h.repo("e2e-log") },
+    });
+    const { project: logProject } = (await logRes.json()) as { project: { id: string } };
+    const { longLog } = await import("./log-seed.js");
+    daemon.registry.runtime(logProject.id).store.appendMany(longLog(10_000), { actor: "hq" });
+    process.env.HQ_E2E_LOG = logProject.id;
   } catch (error) {
     await h.cleanup();
     throw error;
