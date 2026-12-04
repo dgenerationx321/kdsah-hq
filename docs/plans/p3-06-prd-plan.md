@@ -7,7 +7,7 @@ states), §2.3 (prd, spec and review routes); ADR 0023 (locks), ADR 0025 (draft 
 reviews), ADR 0042 (revert hold); docs/plans/phase-3.md P3-06.
 Branch: `feat/p3-prd-plan` (part A), `feat/p3-plan` (part B)
 Status: In progress
-Stopped at / next step: part A in review (PR open); then part B on `feat/p3-plan`.
+Stopped at / next step: part A merged (PR #73); part B in review (PR open).
 
 Two PRs:
 
@@ -73,3 +73,5 @@ Two PRs:
 ## Follow-ups
 
 - Spec history (earlier versions) is not shown; the current one is.
+- `agents/task-flow.test.ts` failed twice locally under full-suite load (different cases each time) and
+  passed alone; CI has been green. Watch it; if it shows on CI, find the timing it depends on.

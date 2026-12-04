@@ -69,9 +69,22 @@ export const navigate = (path: string): void => {
   // A new page in place: start at its top, and move focus to its heading so a screen reader announces
   // it (the clicked link may be gone). Back and Forward keep the browser's own scroll restoration.
   window.scrollTo(0, 0);
+  // A screen loaded as its own chunk renders its heading a little later: keep looking for up to a
+  // second (60 frames), then give up quietly.
+  const focusHeading = (tries: number): void => {
+    const heading = document.querySelector<HTMLElement>("[data-page-heading]");
+    if (heading !== null) {
+      heading.focus({ preventScroll: true });
+      return;
+    }
+    if (tries > 0)
+      requestAnimationFrame(() => {
+        focusHeading(tries - 1);
+      });
+  };
   queueMicrotask(() => {
     requestAnimationFrame(() => {
-      document.querySelector<HTMLElement>("[data-page-heading]")?.focus({ preventScroll: true });
+      focusHeading(60);
     });
   });
 };
