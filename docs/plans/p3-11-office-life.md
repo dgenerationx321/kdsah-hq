@@ -45,4 +45,5 @@ Two PRs:
 
 ## Design (B)
 
-Added when part A merges.
+Added when part A merges. Carried over from the part A review: the HUD shows a paused agent's reset
+time (the lounge clock).

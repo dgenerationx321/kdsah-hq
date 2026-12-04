@@ -15,11 +15,17 @@ const agent = (id: string, role: string, status: AgentStatus, over: object = {})
     ...over,
   }) as Agents[string];
 
+/** A team with every gate role, so every gate runs. */
+const TEAM: Agents = {
+  lead: agent("lead", "lead", "working"),
+  meera: agent("meera", "frontend-dev", "working"),
+  qa1: agent("qa1", "qa", "idle"),
+  sec1: agent("sec1", "security-engineer", "idle"),
+  rev1: agent("rev1", "reviewer", "idle"),
+};
+
 const base = (over: Partial<LifeInput> = {}): LifeInput => ({
-  agents: {
-    lead: agent("lead", "lead", "working"),
-    meera: agent("meera", "frontend-dev", "working"),
-  },
+  agents: TEAM,
   tasks: {},
   pullRequests: {},
   gateRuns: {},
@@ -30,11 +36,35 @@ const base = (over: Partial<LifeInput> = {}): LifeInput => ({
   ...over,
 });
 
-const task = (id: string, status: TaskStatus, assignee?: string, prNumber?: number) =>
-  ({ id, status, assignee, prNumber }) as LifeInput["tasks"][string];
+const task = (
+  id: string,
+  status: TaskStatus,
+  assignee?: string,
+  prNumber?: number,
+  over: object = {},
+) => ({ id, status, assignee, prNumber, ...over }) as LifeInput["tasks"][string];
 
-const run = (prNumber: number, gate: string, status: string, round = 1, startedAt = "t1") =>
-  ({ prNumber, gate, status, round, startedAt }) as LifeInput["gateRuns"][string];
+const HEAD = "a".repeat(40);
+const OLD = "b".repeat(40);
+
+const pr = (state: "open" | "merged" | "closed" = "open"): LifeInput["pullRequests"] => ({
+  "7": { number: 7, state, headSha: HEAD, taskId: "T1" as TaskId },
+});
+
+const run = (gate: string, status: string, round = 1, headSha: string = HEAD) =>
+  ({ prNumber: 7, gate, status, round, startedAt: "t1", headSha }) as LifeInput["gateRuns"][string];
+
+const withPr = (
+  status: TaskStatus,
+  runs: LifeInput["gateRuns"] = {},
+  over: Partial<LifeInput> = {},
+): LifeInput =>
+  base({
+    tasks: { T1: task("T1", status, "meera", 7) },
+    pullRequests: pr(),
+    gateRuns: runs,
+    ...over,
+  });
 
 describe("sceneOf: the §2.1 looks", () => {
   it.each<[AgentStatus, object]>([
@@ -47,14 +77,12 @@ describe("sceneOf: the §2.1 looks", () => {
       "paused",
       { place: "lounge", pose: "stand", bubble: "clock", resetAt: "2026-12-05T11:00:00Z" },
     ],
-    ["stuck", { place: "pace", pose: "stand" }],
+    ["stuck", { place: "pace", pose: "stand", bubble: "stuck" }],
     ["offline", { place: "away", pose: "stand" }],
   ])("%s", (status, look) => {
     const scene = sceneOf(
       base({
-        agents: {
-          a: agent("a", "backend-dev", status, { resetAt: "2026-12-05T11:00:00Z" }),
-        },
+        agents: { a: agent("a", "backend-dev", status, { resetAt: "2026-12-05T11:00:00Z" }) },
       }),
     );
     expect(scene.agents[0]).toEqual({ id: "a", ...look });
@@ -74,15 +102,12 @@ describe("sceneOf: the §2.1 looks", () => {
   });
 
   it("an open Inbox item puts a red ! over its agent and the dot on the user's desk", () => {
-    const scene = sceneOf(
-      base({ actions: { x: { status: "open", agentId: "meera" as AgentId } } }),
-    );
+    const open = { x: { status: "open" as const, agentId: "meera" as AgentId } };
+    const scene = sceneOf(base({ actions: open }));
     expect(scene.agents.find((a) => a.id === "meera")?.bubble).toBe("alert");
     expect(scene.inboxDot).toBe(true);
-    expect(
-      sceneOf(base({ actions: { x: { status: "resolved", agentId: "meera" as AgentId } } }))
-        .inboxDot,
-    ).toBe(false);
+    const done = { x: { status: "resolved" as const, agentId: "meera" as AgentId } };
+    expect(sceneOf(base({ actions: done })).inboxDot).toBe(false);
   });
 
   it("ticks done milestones and turns the cost meter red near the budget", () => {
@@ -97,18 +122,11 @@ describe("sceneOf: the §2.1 looks", () => {
 });
 
 describe("sceneOf: parcels and gate lamps", () => {
-  const withPr = (status: TaskStatus, runs: LifeInput["gateRuns"] = {}) =>
-    base({
-      tasks: { T1: task("T1", status, "meera", 7) },
-      pullRequests: { "7": { number: 7, state: "open", taskId: "T1" as TaskId } },
-      gateRuns: runs,
-    });
-
   it("follows the task: checks at the start, gates one by one, then ready", () => {
     expect(sceneOf(withPr("checks")).parcels).toEqual([{ pr: 7, stage: "start", author: "meera" }]);
-    expect(sceneOf(withPr("gates", { a: run(7, "qa", "running") })).parcels[0]?.stage).toBe("qa");
+    expect(sceneOf(withPr("gates", { a: run("qa", "running") })).parcels[0]?.stage).toBe("qa");
     const atSecurity = sceneOf(
-      withPr("gates", { a: run(7, "qa", "passed"), b: run(7, "security", "running") }),
+      withPr("gates", { a: run("qa", "passed"), b: run("security", "running") }),
     );
     expect(atSecurity.parcels[0]?.stage).toBe("security");
     expect(atSecurity.lamps).toEqual({ qa: "off", security: "amber", review: "off" });
@@ -118,19 +136,43 @@ describe("sceneOf: parcels and gate lamps", () => {
   });
 
   it("a failed gate shows red; a newer round and a reset run decide again", () => {
-    const failed = sceneOf(withPr("gates", { a: run(7, "qa", "failed") }));
-    expect(failed.lamps.qa).toBe("red");
+    expect(sceneOf(withPr("gates", { a: run("qa", "failed") })).lamps.qa).toBe("red");
     const retried = sceneOf(
-      withPr("gates", { a: run(7, "qa", "failed", 1), b: run(7, "qa", "running", 2) }),
+      withPr("gates", { a: run("qa", "failed", 1), b: run("qa", "running", 2) }),
     );
     expect(retried.lamps.qa).toBe("amber");
     const reset = sceneOf(
       withPr("gates", {
-        a: { ...run(7, "qa", "failed", 2), reset: true },
-        b: run(7, "qa", "passed", 1),
+        a: { ...run("qa", "failed", 2), reset: true },
+        b: run("qa", "passed", 1),
       }),
     );
     expect(reset.parcels[0]?.stage).toBe("security");
+  });
+
+  it("runs for an older push do not count: a new push waits at the first gate", () => {
+    const pushed = sceneOf(
+      withPr("gates", { a: run("qa", "passed", 1, OLD), b: run("security", "failed", 1, OLD) }),
+    );
+    expect(pushed.parcels[0]?.stage).toBe("qa");
+    expect(pushed.lamps.qa).toBe("amber");
+  });
+
+  it("only the gates this team runs: no security engineer, no Security stop", () => {
+    const noSecurity = Object.fromEntries(Object.entries(TEAM).filter(([id]) => id !== "sec1"));
+    const scene = sceneOf(withPr("gates", { a: run("qa", "passed") }, { agents: noSecurity }));
+    expect(scene.parcels[0]?.stage).toBe("review");
+    expect(scene.lamps.security).toBe("off");
+  });
+
+  it("a blocked task's parcel stays where it was; a PR without a task carries none", () => {
+    const blocked = base({
+      tasks: { T1: task("T1", "blocked", "meera", 7, { blockedFrom: "ready_to_merge" }) },
+      pullRequests: pr(),
+    });
+    expect(sceneOf(blocked).parcels[0]?.stage).toBe("ready");
+    const revert = base({ pullRequests: { "7": { number: 7, state: "open", headSha: HEAD } } });
+    expect(sceneOf(revert).parcels).toEqual([]);
   });
 });
 
@@ -140,7 +182,7 @@ describe("cuesBetween: the one-off moments", () => {
   });
 
   it("new documents: the lead and the PM meet at the whiteboard", () => {
-    const before = base({ agents: { ...base().agents, pm: agent("pm", "pm", "idle") } });
+    const before = base({ agents: { ...TEAM, pm: agent("pm", "pm", "idle") } });
     const after = {
       ...before,
       spec: { inputs: [{ path: "a", source: "pdf" as const, sha256: "x" }] },
@@ -148,41 +190,54 @@ describe("cuesBetween: the one-off moments", () => {
     expect(cuesBetween(before, after)).toEqual([{ kind: "meet", lead: "lead", pm: "pm" }]);
   });
 
-  it("hired agents walk in, stopped ones walk out", () => {
-    const before = base();
+  it("hired agents walk in (stopped ones are walked out by the office itself)", () => {
     const after = base({
       agents: {
-        lead: agent("lead", "lead", "working"),
+        ...TEAM,
         meera: agent("meera", "frontend-dev", "stopped"),
         kabir: agent("kabir", "backend-dev", "provisioning"),
       },
     });
+    expect(cuesBetween(base(), after)).toEqual([{ kind: "arrive", agent: "kabir" }]);
+  });
+
+  it("assigned tasks: the lead walks over to each dev", () => {
+    const before = base({ tasks: { T1: task("T1", "todo"), T2: task("T2", "todo") } });
+    const after = base({
+      tasks: { T1: task("T1", "assigned", "meera"), T2: task("T2", "assigned", "qa1") },
+    });
     expect(cuesBetween(before, after)).toEqual([
-      { kind: "leave", agent: "meera" },
-      { kind: "arrive", agent: "kabir" },
+      { kind: "handover", lead: "lead", to: "meera" },
+      { kind: "handover", lead: "lead", to: "qa1" },
     ]);
   });
 
-  it("an assigned task: the lead walks over to its dev", () => {
-    const before = base({ tasks: { T1: task("T1", "todo") } });
-    const after = base({ tasks: { T1: task("T1", "assigned", "meera") } });
-    expect(cuesBetween(before, after)).toEqual([{ kind: "handover", lead: "lead", to: "meera" }]);
+  it("a sent-back PR flies to its author: from a gate, from checks, or from ready", () => {
+    const back = withPr("in_progress");
+    for (const before of [
+      withPr("gates", { a: run("qa", "running") }),
+      withPr("checks"),
+      withPr("ready_to_merge"),
+    ]) {
+      expect(cuesBetween(before, back)).toEqual([{ kind: "bounce", pr: 7, author: "meera" }]);
+    }
+    // Pushed again while at a gate (back to checks in one batch): no flight back.
+    expect(cuesBetween(withPr("gates", { a: run("qa", "running") }), withPr("checks"))).toEqual([]);
   });
 
-  it("a sent-back PR flies to its author; a merged one leaves for main", () => {
-    const pr = { "7": { number: 7, state: "open" as const, taskId: "T1" as TaskId } };
-    const atQa = base({
-      tasks: { T1: task("T1", "gates", "meera", 7) },
-      pullRequests: pr,
-      gateRuns: { a: run(7, "qa", "running") },
-    });
-    const back = { ...atQa, tasks: { T1: task("T1", "in_progress", "meera", 7) } };
-    expect(cuesBetween(atQa, back)).toEqual([{ kind: "bounce", pr: 7, author: "meera" }]);
+  it("a merged PR leaves for main; a closed one just goes", () => {
+    const atQa = withPr("gates", { a: run("qa", "running") });
     const merged = {
       ...atQa,
       tasks: { T1: task("T1", "done", "meera", 7) },
-      pullRequests: { "7": { number: 7, state: "merged" as const, taskId: "T1" as TaskId } },
+      pullRequests: pr("merged"),
     };
     expect(cuesBetween(atQa, merged)).toEqual([{ kind: "merged", pr: 7 }]);
+    const closed = {
+      ...atQa,
+      tasks: { T1: task("T1", "cancelled", "meera", 7) },
+      pullRequests: pr("closed"),
+    };
+    expect(cuesBetween(atQa, closed)).toEqual([]);
   });
 });

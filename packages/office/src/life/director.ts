@@ -1,11 +1,12 @@
-import type {
-  ActionRow,
-  AgentRow,
-  GateRunRow,
-  MilestoneRow,
-  PullRequestRow,
-  SpecRow,
-  TaskRow,
+import {
+  GATE_OF_ROLE,
+  type ActionRow,
+  type AgentRow,
+  type GateRunRow,
+  type MilestoneRow,
+  type PullRequestRow,
+  type SpecRow,
+  type TaskRow,
 } from "@kdsah-hq/shared";
 
 /**
@@ -21,12 +22,16 @@ export interface LifeInput {
   agents: Readonly<
     Record<string, Pick<AgentRow, "id" | "role" | "status" | "reason" | "resetAt" | "createdAt">>
   >;
-  tasks: Readonly<Record<string, Pick<TaskRow, "id" | "status" | "assignee" | "prNumber">>>;
-  pullRequests: Readonly<Record<string, Pick<PullRequestRow, "number" | "state" | "taskId">>>;
+  tasks: Readonly<
+    Record<string, Pick<TaskRow, "id" | "status" | "assignee" | "prNumber" | "blockedFrom">>
+  >;
+  pullRequests: Readonly<
+    Record<string, Pick<PullRequestRow, "number" | "state" | "taskId" | "headSha">>
+  >;
   gateRuns: Readonly<
     Record<
       string,
-      Pick<GateRunRow, "prNumber" | "gate" | "round" | "status" | "reset" | "startedAt">
+      Pick<GateRunRow, "prNumber" | "gate" | "round" | "status" | "reset" | "startedAt" | "headSha">
     >
   >;
   actions: Readonly<Record<string, Pick<ActionRow, "status" | "agentId">>>;
@@ -38,22 +43,23 @@ export interface LifeInput {
 
 /** Where an agent is (§2.1): at its desk, in the chai lounge, pacing, or away (desk empty). */
 export type Place = "desk" | "lounge" | "pace" | "away";
-/** How it looks there: typing at the monitor, relaxed, or standing. */
+/** How it looks there: typing at the monitor, relaxed (turned to the room), or standing at its desk. */
 export type Pose = "typing" | "idle" | "stand";
-/** What floats over its head. */
-export type Bubble = "alert" | "key" | "clock";
+/** What floats over its head: needs the user, signing in, paused until a reset, stuck. */
+export type Bubble = "alert" | "key" | "clock" | "stuck";
 
 export interface AgentScene {
   id: string;
   place: Place;
   pose: Pose;
   bubble?: Bubble;
-  /** When a pause ends (the lounge clock). */
+  /** When a pause ends (the lounge clock; shown by the HUD, part B). */
   resetAt?: string;
 }
 
 export type GateName = "qa" | "security" | "review";
 export const GATES: readonly GateName[] = ["qa", "security", "review"];
+/** A lamp's state; each has its own glyph as well as its colour (§1.15: never colour alone). */
 export type Lamp = "off" | "amber" | "green" | "red";
 
 /** Where a PR's parcel is: back at its author's desk, at the belt's start, at a gate, or ready. */
@@ -78,20 +84,18 @@ export interface Scene {
   ticks: number;
 }
 
-/** One-off moments, from what changed (§1.15). */
+/** One-off moments, from what changed (§1.15). Leaving is played by the office itself (setTeam). */
 export type Cue =
   /** PRD ingested: the lead and the PM meet at the whiteboard. */
   | { kind: "meet"; lead?: string; pm?: string }
   /** Task assigned: the lead walks to the dev's desk with a bubble. */
   | { kind: "handover"; lead: string; to: string }
-  /** Gate failed: the parcel flies back to its author's desk. */
+  /** Checks or a gate failed, or changes were asked: the parcel flies back to its author's desk. */
   | { kind: "bounce"; pr: number; author?: string }
   /** Merged: the parcel leaves along the belt to `main`. */
   | { kind: "merged"; pr: number }
   /** Hired (team approved): walks in through the door to its desk. */
-  | { kind: "arrive"; agent: string }
-  /** Stopped: leaves through the door. */
-  | { kind: "leave"; agent: string };
+  | { kind: "arrive"; agent: string };
 
 const lookOf = (agent: LifeInput["agents"][string], needsUser: boolean): Omit<AgentScene, "id"> => {
   const alert: Pick<AgentScene, "bubble"> = needsUser ? { bubble: "alert" } : {};
@@ -112,7 +116,8 @@ const lookOf = (agent: LifeInput["agents"][string], needsUser: boolean): Omit<Ag
         ...(agent.resetAt === undefined ? {} : { resetAt: agent.resetAt }),
       };
     case "stuck":
-      return { place: "pace", pose: "stand", ...alert };
+      // Pacing, and a "?" so it reads the same with reduced motion (no pacing then).
+      return { place: "pace", pose: "stand", bubble: needsUser ? "alert" : "stuck" };
     case "offline":
       return { place: "away", pose: "stand" };
     case "idle":
@@ -121,12 +126,33 @@ const lookOf = (agent: LifeInput["agents"][string], needsUser: boolean): Omit<Ag
   }
 };
 
-/** The latest run of each gate for a PR, in its current round (runs the user reset do not count). */
-const latestRuns = (input: LifeInput, pr: number): Partial<Record<GateName, Lamp>> => {
+/** The gates this team runs: one per gate role on the team (as core's pipeline does, ADR 0030). */
+const teamGates = (input: LifeInput): GateName[] => {
+  const roles = new Set(
+    Object.values(input.agents)
+      .filter((a) => a.status !== "stopped")
+      .map((a) => a.role),
+  );
+  return GATES.filter((g) =>
+    Object.entries(GATE_OF_ROLE).some(([role, gate]) => gate === g && roles.has(role as never)),
+  );
+};
+
+/**
+ * Each gate's lamp for a PR at its current head: the latest run there in the newest round (runs the
+ * user reset, cancelled runs and runs for older pushes do not count). A gate with no run at this head
+ * yet is waiting (amber).
+ */
+const lampsAt = (
+  input: LifeInput,
+  pr: LifeInput["pullRequests"][string],
+  gates: readonly GateName[],
+): Record<GateName, Lamp | undefined> => {
   const best: Partial<Record<GateName, { round: number; at: string; status: string }>> = {};
   for (const run of Object.values(input.gateRuns)) {
-    if (run.prNumber !== pr || run.gate === "checks" || run.reset === true) continue;
+    if (run.prNumber !== pr.number || run.gate === "checks" || run.reset === true) continue;
     if (run.status === "cancelled") continue;
+    if (run.headSha !== undefined && run.headSha !== pr.headSha) continue;
     const prev = best[run.gate];
     if (
       prev === undefined ||
@@ -136,42 +162,72 @@ const latestRuns = (input: LifeInput, pr: number): Partial<Record<GateName, Lamp
       best[run.gate] = { round: run.round, at: run.startedAt, status: run.status };
     }
   }
-  const lamps: Partial<Record<GateName, Lamp>> = {};
-  for (const gate of GATES) {
+  const lamps: Record<GateName, Lamp | undefined> = {
+    qa: undefined,
+    security: undefined,
+    review: undefined,
+  };
+  for (const gate of gates) {
     const r = best[gate];
-    if (r !== undefined) {
-      lamps[gate] = r.status === "passed" ? "green" : r.status === "failed" ? "red" : "amber";
-    }
+    lamps[gate] =
+      r === undefined
+        ? "amber"
+        : r.status === "passed"
+          ? "green"
+          : r.status === "failed"
+            ? "red"
+            : "amber";
   }
   return lamps;
 };
 
-const parcelsOf = (input: LifeInput): ParcelScene[] =>
-  Object.values(input.pullRequests)
-    .filter((pr) => pr.state === "open")
-    .sort((a, b) => a.number - b.number)
-    .flatMap((pr): ParcelScene[] => {
-      const task = pr.taskId === undefined ? undefined : input.tasks[pr.taskId];
-      const author = task?.assignee === undefined ? {} : { author: task.assignee };
-      switch (task?.status) {
-        case "checks":
-          return [{ pr: pr.number, stage: "start", ...author }];
-        case "gates": {
-          const lamps = latestRuns(input, pr.number);
-          const at = GATES.find((g) => lamps[g] !== "green");
-          return [{ pr: pr.number, stage: at ?? "ready", ...author }];
-        }
-        case "ready_to_merge":
-          return [{ pr: pr.number, stage: "ready", ...author }];
-        case "in_progress":
-        case "assigned":
-        case "blocked":
-          // Sent back (checks or a gate failed, changes asked): it waits on its author's desk.
-          return [{ pr: pr.number, stage: "desk", ...author }];
-        default:
-          return [];
-      }
-    });
+const stageFor = (
+  input: LifeInput,
+  pr: LifeInput["pullRequests"][string],
+  status: TaskRow["status"] | undefined,
+  gates: readonly GateName[],
+): ParcelStage | undefined => {
+  switch (status) {
+    case "checks":
+      return "start";
+    case "gates": {
+      const lamps = lampsAt(input, pr, gates);
+      return gates.find((g) => lamps[g] !== "green") ?? "ready";
+    }
+    case "ready_to_merge":
+      return "ready";
+    case "in_progress":
+    case "assigned":
+      // Sent back (checks or a gate failed, changes asked): it waits on its author's desk.
+      return "desk";
+    default:
+      return undefined;
+  }
+};
+
+const parcelsOf = (input: LifeInput): ParcelScene[] => {
+  const gates = teamGates(input);
+  return (
+    Object.values(input.pullRequests)
+      // A PR with no task (a revert PR, ADR 0042) carries no parcel.
+      .filter((pr) => pr.state === "open" && pr.taskId !== undefined)
+      .sort((a, b) => a.number - b.number)
+      .flatMap((pr): ParcelScene[] => {
+        const task = pr.taskId === undefined ? undefined : input.tasks[pr.taskId];
+        // A blocked task waits on the user or another task: its parcel stays where it was.
+        const status = task?.status === "blocked" ? task.blockedFrom : task?.status;
+        const stage = stageFor(input, pr, status, gates);
+        if (stage === undefined) return [];
+        return [
+          {
+            pr: pr.number,
+            stage,
+            ...(task?.assignee === undefined ? {} : { author: task.assignee }),
+          },
+        ];
+      })
+  );
+};
 
 /** What the office shows now. */
 export const sceneOf = (input: LifeInput): Scene => {
@@ -185,11 +241,13 @@ export const sceneOf = (input: LifeInput): Scene => {
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || (a.id < b.id ? -1 : 1))
     .map((a) => ({ id: a.id, ...lookOf(a, waiting.has(a.id)) }));
   const parcels = parcelsOf(input);
+  const gates = teamGates(input);
   const lamps: Record<GateName, Lamp> = { qa: "off", security: "off", review: "off" };
   for (const gate of GATES) {
     // The newest parcel at a gate decides its lamp.
     const here = parcels.filter((p) => p.stage === gate).at(-1);
-    if (here !== undefined) lamps[gate] = latestRuns(input, here.pr)[gate] ?? "amber";
+    const pr = here === undefined ? undefined : input.pullRequests[String(here.pr)];
+    if (pr !== undefined) lamps[gate] = lampsAt(input, pr, gates)[gate] ?? "amber";
   }
   return {
     agents,
@@ -221,13 +279,11 @@ export const cuesBetween = (before: LifeInput | undefined, after: LifeInput): Cu
       ...(pm === undefined ? {} : { pm: pm.id }),
     });
   }
-  // Hired and stopped agents.
+  // Hired agents walk in.
   for (const a of Object.values(after.agents)) {
     const was = before.agents[a.id];
     if (a.status !== "stopped" && (was === undefined || was.status === "stopped")) {
       cues.push({ kind: "arrive", agent: a.id });
-    } else if (a.status === "stopped" && was !== undefined && was.status !== "stopped") {
-      cues.push({ kind: "leave", agent: a.id });
     }
   }
   // Task assigned: the lead hands it over (not to itself).

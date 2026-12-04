@@ -15,6 +15,9 @@ import { budgets } from "./cost/model.js";
 
 const TOKENS = ["--bg"] as const;
 
+/** More events than this between two scenes is a catch-up (a reconnect), not live work. */
+const CATCH_UP_EVENTS = 40;
+
 /** A lazy chunk that could not be fetched (HQ was updated while the tab stayed open). */
 const isChunkError = (error: unknown): boolean =>
   error instanceof TypeError && /dynamically imported module|import/iu.test(error.message);
@@ -34,22 +37,43 @@ export const Office = ({ projectId }: { projectId: string }) => {
   const agents = state?.agents;
   const now = useNow();
   // What the director reads (ADR 0060): the project's state, and whether spend is near a budget.
-  const life = useMemo<LifeInput | undefined>(() => {
-    if (state === undefined) return undefined;
-    const b = budgets(state, now);
-    return {
-      agents: state.agents,
-      tasks: state.tasks,
-      pullRequests: state.pullRequests,
-      gateRuns: state.gateRuns,
-      actions: state.actions,
-      milestones: state.milestones,
-      spec: state.spec.current,
-      budgetHot: [b.daily, b.project].some((x) => x !== undefined && x.level !== "ok"),
-    };
-  }, [state, now]);
+  const budgetHot =
+    state === undefined
+      ? false
+      : (() => {
+          const b = budgets(state, now);
+          return [b.daily, b.project].some((x) => x !== undefined && x.level !== "ok");
+        })();
+  // Built from just the slices it reads, so messages, costs and the like do not replay the scene.
+  const tasks = state?.tasks;
+  const pullRequests = state?.pullRequests;
+  const gateRuns = state?.gateRuns;
+  const actions = state?.actions;
+  const milestones = state?.milestones;
+  const spec = state?.spec.current;
+  const life = useMemo<LifeInput | undefined>(
+    () =>
+      agents === undefined ||
+      tasks === undefined ||
+      pullRequests === undefined ||
+      gateRuns === undefined ||
+      actions === undefined ||
+      milestones === undefined
+        ? undefined
+        : { agents, tasks, pullRequests, gateRuns, actions, milestones, spec, budgetHot },
+    [agents, tasks, pullRequests, gateRuns, actions, milestones, spec, budgetHot],
+  );
+  // A fresh snapshot (a resync) or a long catch-up after a reconnect shows the office as it is: its
+  // moments are history, not news (ADR 0060 §1).
+  const status = useHqState((s) => s.connections[projectId]?.status);
+  const lastEventId = useHqState((s) => s.connections[projectId]?.lastEventId ?? 0);
+  const playedAt = useRef(0);
+  const sawLoading = useRef(false);
+  if (status === "loading") sawLoading.current = true;
   /** The input last played, for the cues (undefined until the office is ready: no replayed moments). */
   const played = useRef<LifeInput | undefined>(undefined);
+  const lastEventIdRef = useRef(lastEventId);
+  lastEventIdRef.current = lastEventId;
   const tokens = useThemeTokens(TOKENS);
   // Only what the office draws decides when the team changed (not every status change).
   const teamKey = Object.values(agents ?? {})
@@ -109,6 +133,8 @@ export const Office = ({ projectId }: { projectId: string }) => {
         const first = latest.current.life;
         if (first !== undefined) handle.apply(sceneOf(first), []);
         played.current = first;
+        playedAt.current = lastEventIdRef.current;
+        sawLoading.current = false;
         el.dataset.ready = "true";
         // The frame rate as the page sees it, for the performance budget checks (§1.16).
         timer = setInterval(() => {
@@ -142,8 +168,12 @@ export const Office = ({ projectId }: { projectId: string }) => {
   useEffect(() => {
     const handle = office.current;
     if (handle === undefined || life === undefined) return;
-    handle.apply(sceneOf(life), cuesBetween(played.current, life));
+    // More than a burst of events since the last scene, or a new snapshot: no cues this time.
+    const catchUp = sawLoading.current || lastEventId - playedAt.current > CATCH_UP_EVENTS;
+    handle.apply(sceneOf(life), catchUp ? [] : cuesBetween(played.current, life));
     played.current = life;
+    playedAt.current = lastEventId;
+    sawLoading.current = false;
   }, [life]);
   useEffect(() => {
     office.current?.setReducedMotion(reducedMotion);

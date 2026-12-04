@@ -276,8 +276,9 @@ const build = (
     }
     desks = assignDesks(team, layout.desks.length, desks);
     const ids = new Set(team.map((a) => a.id));
-    const remove = (id: string, body: Body): void => {
-      if (bodies.get(id) !== body) return;
+    const remove = (id: string, body: Body, walkedOut = false): void => {
+      // A walk out ends here only if it is still leaving (it may have been re-added on the way).
+      if (bodies.get(id) !== body || (walkedOut && !leaving.has(id))) return;
       body.sprite.visible = false;
       people.removeChild(body.sprite);
       pool.push(body.sprite);
@@ -294,7 +295,7 @@ const build = (
       // It leaves through the front door, then goes (§2.1 stopped).
       leaving.add(id);
       void walkTo(id, layout.spots.frontDoor).then(() => {
-        remove(id, body);
+        remove(id, body, true);
       });
     }
     for (const agent of team) {
@@ -341,7 +342,6 @@ const build = (
       frames = 0;
       windowMs = 0;
     }
-    // (Set below, before the first frame.)
     lifeMoving = life.tick(ticker.deltaMS);
     for (const [id, w] of walkers) {
       const body = bodies.get(id);
@@ -361,7 +361,6 @@ const build = (
     }
     pace();
   };
-  app.ticker.add(tick);
 
   // Nothing at all while the tab is hidden (§1.16), including a tab that opened hidden.
   const onVisibility = (): void => {
@@ -382,7 +381,8 @@ const build = (
     tileOf: (id) => bodies.get(id)?.tile,
     drawnAt: (id) => {
       const s = bodies.get(id)?.sprite;
-      return s === undefined ? undefined : { x: s.x - (s.scale.x < 0 ? TILE : 0), y: s.y };
+      // A mirrored frame flips around its centre (anchor 1, scale -1): its left edge is still x.
+      return s === undefined ? undefined : { x: s.x, y: s.y };
     },
     walk: walkTo,
     place: (id, to, frame) => {
@@ -411,6 +411,8 @@ const build = (
     },
   });
 
+  // Frames run only once life exists.
+  app.ticker.add(tick);
   setTeam(options.team);
   fit();
   pace();

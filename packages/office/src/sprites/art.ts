@@ -664,6 +664,24 @@ export const PROP_ART = {
     "................",
     "................",
   ],
+  bubbleStuck: [
+    ".....oooooo.....",
+    "....owwwwwwo....",
+    "....owwKKwwo....",
+    "....owKwwKwo....",
+    "....owwwKwwo....",
+    "....owwKwwwo....",
+    "....owwwwwwo....",
+    "....owwKwwwo....",
+    ".....oowwoo.....",
+    ".......oo.......",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+  ],
 } as const;
 
 export type PropArt = keyof typeof PROP_ART;

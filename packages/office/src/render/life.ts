@@ -58,7 +58,9 @@ interface Override {
   tile: Point;
   frame: AgentFrame;
   bubble?: "talk";
-  until: number;
+  /** How long it lasts once it starts (ms); `until` is set when it becomes the agent's current one. */
+  ms: number;
+  until?: number;
 }
 
 interface Parcel {
@@ -88,7 +90,9 @@ export const createLife = (stage: Stage): Life => {
   let now = 0;
   let scene: Scene | undefined;
   const goals = new Map<string, Point>();
-  const overrides = new Map<string, Override>();
+  const overrides = new Map<string, Override[]>();
+  /** The first apply shows the office as it is: nothing walks or rolls in (ADR 0060 §1). */
+  let first = true;
   const bubbleSprites = new Map<string, Sprite>();
   const parcels = new Map<number, Parcel>();
   const chairs = new Map<string, Sprite>();
@@ -114,20 +118,27 @@ export const createLife = (stage: Stage): Life => {
     ].find((p) => l.walkable[p.y * l.cols + p.x] === 1);
   };
 
+  /** Typing at the monitor (seen from behind), relaxed (turned to the room), or standing at its desk. */
   const frameFor = (a: AgentScene): AgentFrame =>
-    a.place === "desk" && a.pose === "typing"
+    a.pose === "typing"
       ? stage.reduced()
         ? "type-0"
         : typeFrame
-      : a.place === "desk" && a.pose === "idle"
+      : a.pose === "idle"
         ? "down-stand"
-        : "down-stand";
+        : "up-stand";
+
+  const current = (id: string): Override | undefined => overrides.get(id)?.[0];
 
   /** Where an agent belongs in the scene. */
   const targetOf = (a: AgentScene, loungeIndex: number): Point | undefined => {
     const l = stage.layout();
     if (a.place === "lounge") return l.spots.lounge[loungeIndex % l.spots.lounge.length];
-    return stage.seatOf(a.id) ?? l.spots.door;
+    const seat = stage.seatOf(a.id);
+    // Stuck, with reduced motion (no pacing): it stands beside its desk, so it still reads as stuck.
+    if (a.place === "pace" && stage.reduced() && seat !== undefined)
+      return besideSeat(seat) ?? seat;
+    return seat ?? l.spots.door;
   };
 
   /** Sends an agent to a tile (walking, or at once with reduced motion), then shows `frame` there. */
@@ -137,16 +148,22 @@ export const createLife = (stage: Stage): Life => {
       return;
     }
     goals.set(id, to);
-    if (stage.reduced() || same(stage.tileOf(id), to)) {
+    if (first || stage.reduced() || same(stage.tileOf(id), to)) {
       stage.place(id, to, frame);
       return;
     }
     void stage.walk(id, to).then(() => {
-      if (same(goals.get(id), to) && same(stage.tileOf(id), to)) stage.frame(id, frame);
+      if (!same(goals.get(id), to) || stage.walking(id)) return;
+      // Arrived, or no path there (then it is put there, rather than asking again on every change).
+      if (same(stage.tileOf(id), to)) stage.frame(id, frame);
+      else stage.place(id, to, frame);
     });
   };
 
-  const bubble = (id: string, kind: "alert" | "key" | "clock" | "talk" | undefined): void => {
+  const bubble = (
+    id: string,
+    kind: "alert" | "key" | "clock" | "stuck" | "talk" | undefined,
+  ): void => {
     const s = bubbleSprites.get(id);
     if (kind === undefined) {
       if (s !== undefined) s.visible = false;
@@ -159,7 +176,9 @@ export const createLife = (stage: Stage): Life => {
           ? "prop:bubbleKey"
           : kind === "clock"
             ? "prop:bubbleClock"
-            : "prop:bubbleTalk";
+            : kind === "stuck"
+              ? "prop:bubbleStuck"
+              : "prop:bubbleTalk";
     const sprite = s ?? new Sprite();
     if (s === undefined) {
       bubbleSprites.set(id, sprite);
@@ -215,7 +234,7 @@ export const createLife = (stage: Stage): Life => {
       if (!stage.has(a.id)) continue;
       const desk = stage.deskOf(a.id);
       const index = a.place === "lounge" ? lounge++ : 0;
-      const override = overrides.get(a.id);
+      const override = current(a.id);
       if (a.place === "away") {
         // Offline: the desk is empty and its chair turned (§2.1).
         stage.visible(a.id, false);
@@ -238,8 +257,15 @@ export const createLife = (stage: Stage): Life => {
     // Monitors show work only where someone is typing (§2.1 working).
     const l = stage.layout();
     for (let i = 0; i < l.desks.length; i += 1) stage.setMonitor(i, deskAgents.has(i));
+    const inScene = new Set(s.agents.map((a) => a.id));
     for (const id of [...bubbleSprites.keys()]) {
-      if (!s.agents.some((a) => a.id === id) || !stage.has(id)) bubble(id, undefined);
+      if (!inScene.has(id) || !stage.has(id)) bubble(id, undefined);
+    }
+    // A turned chair goes with its agent (stopped while offline): the desk may be someone else's next.
+    for (const [id, sprite] of [...chairs]) {
+      if (inScene.has(id) && stage.has(id)) continue;
+      sprite.destroy();
+      chairs.delete(id);
     }
   };
 
@@ -287,7 +313,8 @@ export const createLife = (stage: Stage): Life => {
     const bounced = new Set(cues.filter((c) => c.kind === "bounce").map((c) => c.pr));
     const open = new Set(s.parcels.map((p) => p.pr));
     for (const [pr, parcel] of parcels) {
-      if (open.has(pr)) continue;
+      // Rolling out to main: the tick removes it when it gets there.
+      if (open.has(pr) || parcel.leaving) continue;
       const l = stage.layout();
       const exit = l.belt.at(-1);
       if (merged.has(pr) && exit !== undefined && !stage.reduced()) {
@@ -308,8 +335,8 @@ export const createLife = (stage: Stage): Life => {
         continue;
       }
       if (parcel === undefined) {
-        // A new PR: it rolls onto the belt at its start.
-        const start = parcelAt("start", undefined) ?? to;
+        // A new PR rolls onto the belt at its start; on the first look it is simply where it is.
+        const start = first ? to : (parcelAt("start", undefined) ?? to);
         const sprite = new Sprite(textures.frame("prop:parcel"));
         stage.props.addChild(sprite);
         parcel = { sprite, x: start.x, y: start.y, tx: to.x, ty: to.y, leaving: false };
@@ -330,6 +357,10 @@ export const createLife = (stage: Stage): Life => {
     }
   };
 
+  const queue = (id: string, o: Override): void => {
+    overrides.set(id, [...(overrides.get(id) ?? []), o]);
+  };
+
   const playCues = (cues: readonly Cue[]): void => {
     const l = stage.layout();
     for (const cue of cues) {
@@ -338,19 +369,14 @@ export const createLife = (stage: Stage): Life => {
         [cue.lead, cue.pm].forEach((id, i) => {
           const spot = l.spots.whiteboard[i];
           if (id === undefined || spot === undefined || !stage.has(id)) return;
-          overrides.set(id, { tile: spot, frame: "up-stand", until: now + MEET_MS });
+          queue(id, { tile: spot, frame: "up-stand", ms: MEET_MS });
         });
       } else if (cue.kind === "handover") {
         // Task assigned: the lead walks to the dev's desk with a bubble.
         const seat = stage.seatOf(cue.to);
         const by = seat === undefined ? undefined : besideSeat(seat);
         if (by !== undefined && stage.has(cue.lead)) {
-          overrides.set(cue.lead, {
-            tile: by,
-            frame: "side-stand",
-            bubble: "talk",
-            until: now + HANDOVER_MS,
-          });
+          queue(cue.lead, { tile: by, frame: "side-stand", bubble: "talk", ms: HANDOVER_MS });
         }
       } else if (cue.kind === "arrive" && stage.has(cue.agent) && !stage.reduced()) {
         // Hired: it appears at the front door and walks to its place.
@@ -366,6 +392,7 @@ export const createLife = (stage: Stage): Life => {
     placeAgents(next);
     placeProps(next);
     placeParcels(next, cues);
+    first = false;
   };
 
   return {
@@ -385,9 +412,18 @@ export const createLife = (stage: Stage): Life => {
       let moving = false;
       // Overrides that ran out: those agents go back to where the scene puts them.
       let expired = false;
-      for (const [id, o] of overrides) {
-        if (o.until <= now) {
+      for (const [id, q] of overrides) {
+        const o = q[0];
+        if (o === undefined) {
           overrides.delete(id);
+          continue;
+        }
+        o.until ??= now + o.ms;
+        if (o.until <= now) {
+          // The next queued moment (another hand-over) starts, or it goes back to its place.
+          const rest = q.slice(1);
+          if (rest.length > 0) overrides.set(id, rest);
+          else overrides.delete(id);
           expired = true;
         }
       }
@@ -429,6 +465,17 @@ export const createLife = (stage: Stage): Life => {
       // Parcels roll along the belt, fly back, or leave.
       const speed = (PARCEL_TILES_PER_SECOND * TILE * deltaMs) / 1000;
       for (const [pr, p] of parcels) {
+        if (stage.reduced()) {
+          // Reduced motion turned on mid-roll: it is where it is going at once.
+          delete p.fly;
+          p.x = p.tx;
+          p.y = p.ty;
+          if (p.leaving) {
+            p.sprite.destroy();
+            parcels.delete(pr);
+            continue;
+          }
+        }
         if (p.fly !== undefined) {
           p.fly.t = Math.min(1, p.fly.t + deltaMs / FLY_MS);
           const t = p.fly.t;
