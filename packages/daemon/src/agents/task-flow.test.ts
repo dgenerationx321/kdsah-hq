@@ -1,7 +1,7 @@
 import { createServer } from "node:net";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createChildProcessSessionHost,
   createFakeAgentAdapter,
@@ -30,6 +30,10 @@ import { addPasskey, putSettings, resolveAction } from "../testing/approvals-kit
 import { createHarness } from "../testing/harness.js";
 import { mintAgentToken } from "./tokens.js";
 import type { AgentWiring } from "./supervisor.js";
+
+// These flows run real git and real child processes, and some wait up to 45 s for HQ's timers; under a
+// full parallel suite on a busy machine the default 30 s per test is too short (never a shorter wait).
+vi.setConfig({ testTimeout: 120_000 });
 
 let h = createHarness();
 afterEach(async () => {

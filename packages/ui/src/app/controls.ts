@@ -13,6 +13,8 @@ export interface UiState {
   emergency: boolean;
   /** Per project: the selected agent's id. */
   selected: Readonly<Record<string, string>>;
+  /** The agent drawer, while open (P3-07): which project's which agent. */
+  drawer: { projectId: string; agentId: string } | null;
   /** Per project: a pause / resume in flight, or why the last one was refused. */
   run: Readonly<Record<string, RunAttempt>>;
 }
@@ -29,6 +31,7 @@ export const ui = createStore<UiState>(() => ({
   palette: false,
   emergency: false,
   selected: {},
+  drawer: null,
   run: {},
 }));
 
@@ -42,6 +45,16 @@ export const openEmergency = (open = true): void => {
 };
 export const selectAgent = (projectId: string, agentId: string): void => {
   ui.setState((s) => ({ selected: { ...s.selected, [projectId]: agentId } }));
+};
+/** Selects an agent and opens its drawer on the current screen (Team, Home, `1`–`9`, the palette). */
+export const openAgent = (projectId: string, agentId: string): void => {
+  ui.setState((s) => ({
+    selected: { ...s.selected, [projectId]: agentId },
+    drawer: { projectId, agentId },
+  }));
+};
+export const closeAgent = (): void => {
+  ui.setState({ drawer: null });
 };
 
 export interface RunStatus {

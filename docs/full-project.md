@@ -1122,6 +1122,7 @@ The daemon binds to 127.0.0.1 only; browser calls carry the per-start browser to
 | POST   | `/api/projects/:id/emergency-stop`       | UI, Telegram, CLI | Stop all agents in the project (and pause it, ADR 0031) |
 | POST   | `/api/emergency-stop`                    | UI, Telegram, CLI | Stop all agents in every project (ADR 0031)           |
 | POST   | `/api/projects/:id/tasks/:taskId/revert` | UI                | Open a revert PR/MR                                   |
+| GET    | `/api/projects/:id/tasks/:taskId/handoff` | UI               | The task's latest handoff, for the agent drawer (ADR 0053) |
 | GET/PUT | `/api/projects/:id/settings`            | UI                | Mode, limits, budgets, network preset and project list; seeded from the committed files, then kept in the event log; widening changes need a passkey (ADR 0043) |
 | POST   | `/api/accounts`                          | UI                | Connect an account (secret goes to SecretStore; body in ADR 0007) |
 | GET    | `/api/accounts`                          | UI                | List accounts (never secrets; ADR 0010)               |

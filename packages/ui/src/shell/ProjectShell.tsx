@@ -1,4 +1,5 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useState } from "react";
+import { useUi } from "../app/controls.js";
 import { useT } from "../app/prefs.js";
 import { PrefsBar } from "../app/PrefsBar.js";
 import { usePageTitle } from "../app/title.js";
@@ -17,6 +18,24 @@ import { Nav, screenLabel } from "./Nav.js";
 const Inbox = lazy(() => import("../screens/Inbox.js").then((m) => ({ default: m.Inbox })));
 const Prd = lazy(() => import("../screens/Prd.js").then((m) => ({ default: m.Prd })));
 const Plan = lazy(() => import("../screens/Plan.js").then((m) => ({ default: m.Plan })));
+const Team = lazy(() => import("../screens/Team.js").then((m) => ({ default: m.Team })));
+const AgentDrawer = lazy(() =>
+  import("./AgentDrawer.js").then((m) => ({ default: m.AgentDrawer })),
+);
+
+/** The agent drawer, loaded the first time one opens (its own chunk, like the screens). */
+const Drawer = ({ projectId }: { projectId: string }) => {
+  const open = useUi((s) => s.drawer?.projectId === projectId);
+  const [loaded, setLoaded] = useState(false);
+  if (open && !loaded) setLoaded(true);
+  return loaded ? (
+    <ChunkBoundary fallback={(reload) => <ChunkFailed reload={reload} />}>
+      <Suspense fallback={null}>
+        <AgentDrawer projectId={projectId} />
+      </Suspense>
+    </ChunkBoundary>
+  ) : null;
+};
 
 /** The screen itself; screens later tasks build show where to look meanwhile. */
 const ScreenBody = ({ projectId, screen }: { projectId: string; screen: Screen }) =>
@@ -26,6 +45,8 @@ const ScreenBody = ({ projectId, screen }: { projectId: string; screen: Screen }
     <Inbox projectId={projectId} />
   ) : screen === "plan" ? (
     <Plan projectId={projectId} />
+  ) : screen === "team" ? (
+    <Team projectId={projectId} />
   ) : screen === "prd" ? (
     <Prd projectId={projectId} />
   ) : (
@@ -77,6 +98,7 @@ export const ProjectShell = ({ projectId, screen }: { projectId: string; screen:
         </main>
       </div>
       <PrefsBar />
+      <Drawer projectId={projectId} />
     </div>
   );
 };

@@ -5,7 +5,7 @@ import {
   openEmergency,
   openPalette,
   runStatusOf,
-  selectAgent,
+  openAgent,
   toggleAll,
   toggleRunning,
   useUi,
@@ -70,8 +70,7 @@ const useCommands = (route: Route): Command[] => {
             label: t("palette.select", { name: agent.name, role: agent.role }),
             ...(i < 9 ? cap(String(i + 1)) : {}),
             run: () => {
-              selectAgent(id, agent.id);
-              navigate(projectPath(id, "home"));
+              openAgent(id, agent.id);
             },
           });
         });
