@@ -26,6 +26,7 @@ const LOG: HqEvent[] = [
   fixture("action.created"),
   fixture("action.resolved"),
   fixture("settings.changed"),
+  fixture("project.paused", { reason: "budget" }),
 ];
 
 /** The daemon side: a real store and engine, returning what it stored. */
@@ -120,7 +121,7 @@ describe("projection view", () => {
     const view = createProjectionView(UI_PROJECTIONS, { lastEventId: 0, state: {} });
     const before = view.all();
     const result = view.apply([
-      { ...(fixture("project.paused") as StoredEvent), id: 1, at: "t", actor: "user" },
+      { ...(fixture("emergency.stop") as StoredEvent), id: 1, at: "t", actor: "user" },
     ]);
     expect(result).toEqual({ changed: [] });
     expect(view.all()).toBe(before);

@@ -361,6 +361,15 @@ export interface SettingsRow {
 }
 export type SettingsState = Readonly<Record<string, SettingsRow>>;
 
+/** Whether the project runs (ADR 0049), under `current`; no row: active since it was created. */
+export interface ProjectStatusRow {
+  status: "active" | "paused";
+  /** Why it is paused; absent while active. */
+  reason?: "user" | "emergency" | "budget";
+  since: string;
+}
+export type ProjectStatusState = Readonly<Record<string, ProjectStatusRow>>;
+
 /** A milestone's review (ADR 0040): asked for when its tasks are done, then approved or sent back. */
 export interface MilestoneReviewRow {
   milestoneId: MilestoneId;

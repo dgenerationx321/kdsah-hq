@@ -1,0 +1,63 @@
+import { useT } from "../app/prefs.js";
+import { Link, projectPath, SCREENS, type Screen } from "../app/router.js";
+import { useHqState } from "../data/react.js";
+import type { MessageKey } from "../i18n/en.js";
+
+const LABEL: Record<Screen, MessageKey> = {
+  office: "screen.office",
+  home: "screen.home",
+  inbox: "screen.inbox",
+  prd: "screen.prd",
+  plan: "screen.plan",
+  team: "screen.team",
+  prs: "screen.prs",
+  timeline: "screen.timeline",
+  cost: "screen.cost",
+  settings: "screen.settings",
+};
+
+export const screenLabel = (screen: Screen): MessageKey => LABEL[screen];
+
+/**
+ * Every project screen (§1.15): a rail on wide windows, a scrolling strip on narrow ones. The active one
+ * is marked like a selected unit (an accent bar) and announced with `aria-current`.
+ */
+export const Nav = ({ projectId, current }: { projectId: string; current: Screen }) => {
+  const t = useT();
+  const open = useHqState((s) => {
+    const actions = s.connections[projectId]?.state?.actions;
+    return actions === undefined
+      ? 0
+      : Object.values(actions).filter((a) => a.status === "open").length;
+  });
+  return (
+    <nav aria-label={t("nav.label")} className="md:w-44 md:shrink-0">
+      <ul className="-mx-4 flex gap-1 overflow-x-auto px-4 pb-1 md:mx-0 md:flex-col md:overflow-visible md:px-0">
+        {SCREENS.map((screen) => {
+          const active = screen === current;
+          return (
+            <li key={screen} className="shrink-0">
+              <Link
+                href={projectPath(projectId, screen)}
+                aria-current={active ? "page" : undefined}
+                className={[
+                  "flex items-center justify-between gap-3 rounded-sm border-l-[3px] px-3 py-2 text-sm",
+                  active
+                    ? "border-accent bg-raised font-medium text-text"
+                    : "border-transparent text-text-muted hover:bg-raised hover:text-text",
+                ].join(" ")}
+              >
+                <span>{t(LABEL[screen])}</span>
+                {screen === "inbox" && open > 0 ? (
+                  <span className="num rounded-sm bg-accent px-1.5 text-xs text-on-accent">
+                    {open}
+                  </span>
+                ) : null}
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
+  );
+};

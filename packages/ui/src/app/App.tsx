@@ -1,17 +1,59 @@
-import { lazy, Suspense } from "react";
-import { Shell } from "./Shell.js";
+import { lazy, Suspense, type ReactNode } from "react";
+import { useHqState } from "../data/react.js";
+import { Lobby } from "../screens/Lobby.js";
+import { NotFound } from "../screens/NotFound.js";
+import { ProjectShell } from "../shell/ProjectShell.js";
+import { useT } from "./prefs.js";
+import { PrefsBar } from "./PrefsBar.js";
+import { useRoute } from "./router.js";
 
 /** The component gallery (a separate chunk: it never weighs on the first load). */
 const Gallery = lazy(() =>
   import("../gallery/Gallery.js").then((module) => ({ default: module.Gallery })),
 );
 
-/** Routes: the gallery at `/__gallery`, the shell everywhere else (the screens replace it, P3-04). */
-export const App = () =>
-  window.location.pathname.startsWith("/__gallery") ? (
-    <Suspense fallback={null}>
-      <Gallery />
-    </Suspense>
-  ) : (
-    <Shell />
+/** Until the token and the project list are ready: opening, or how to get access. */
+const AuthGate = ({ children }: { children: ReactNode }) => {
+  const t = useT();
+  const auth = useHqState((s) => s.auth);
+  if (auth === "ready") return children;
+  return (
+    <main className="mx-auto flex min-h-screen max-w-3xl flex-col justify-center gap-8 px-4 py-12">
+      <div className="flex flex-col gap-3">
+        <h1>{t("app.name")}</h1>
+        <p className="text-md text-text-muted">{t("app.tagline")}</p>
+      </div>
+      {auth === "checking" ? (
+        <p className="text-sm text-text-muted">{t("app.loading")}</p>
+      ) : (
+        <p role="alert" className="max-w-prose text-sm">
+          {t(auth === "missing" ? "app.noToken" : "app.unreachable")}
+        </p>
+      )}
+      <PrefsBar />
+    </main>
   );
+};
+
+/** Routes (ADR 0049): the gallery, the Lobby, a project's screens. */
+export const App = () => {
+  const route = useRoute();
+  if (window.location.pathname.startsWith("/__gallery")) {
+    return (
+      <Suspense fallback={null}>
+        <Gallery />
+      </Suspense>
+    );
+  }
+  return (
+    <AuthGate>
+      {route.kind === "lobby" ? (
+        <Lobby />
+      ) : route.kind === "project" ? (
+        <ProjectShell projectId={route.projectId} screen={route.screen} />
+      ) : (
+        <NotFound />
+      )}
+    </AuthGate>
+  );
+};

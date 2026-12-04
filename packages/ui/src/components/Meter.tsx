@@ -8,8 +8,11 @@ export const Meter = ({
   max,
   valueText,
   warnAt,
+  ariaLabel,
 }: {
   label: string;
+  /** The meter's accessible name when the visible label alone is ambiguous (several on a page). */
+  ariaLabel?: string;
   value: number;
   max: number;
   /** The value as a person reads it ("$4.20 of $10"). */
@@ -27,7 +30,7 @@ export const Meter = ({
       </div>
       <div
         role="meter"
-        aria-label={label}
+        aria-label={ariaLabel ?? label}
         aria-valuemin={0}
         aria-valuemax={max}
         // Within the range ARIA allows; the real amount (an overrun too) is in the value text.

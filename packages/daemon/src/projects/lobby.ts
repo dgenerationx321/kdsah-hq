@@ -1,24 +1,22 @@
+import { lobbySummary } from "@kdsah-hq/core";
 import type { LimitsView, LobbySummary } from "@kdsah-hq/shared";
 import { runningAgentIds } from "../agents/scheduling.js";
 import type { ProjectRegistry } from "./registry.js";
 import type { ProjectRuntime } from "./runtime.js";
 
-/** One project's Lobby line (§1.4, ADR 0045), from its projections. */
-export const lobbySummary = (runtime: ProjectRuntime, now: Date = new Date()): LobbySummary => {
+/** One project's Lobby line (§1.4, ADR 0045, ADR 0049), from its projections. */
+export const lobbyLine = (runtime: ProjectRuntime, now: Date = new Date()): LobbySummary => {
   const state = runtime.engine.state.bind(runtime.engine);
-  const agents = Object.values(state("agents")).filter((a) => a.status !== "stopped");
-  const milestones = Object.values(state("milestones"));
-  const day = now.toISOString().slice(0, 10);
-  return {
-    agentsWorking: runningAgentIds(runtime).size,
-    agentsTotal: agents.length,
-    needsYou: Object.values(state("actions")).filter((a) => a.status === "open").length,
-    costTodayUsd: state("costs")[`day:${day}`]?.apiUsd ?? 0,
-    milestones: {
-      completed: milestones.filter((m) => m.status === "completed").length,
-      total: milestones.length,
+  return lobbySummary(
+    {
+      agents: state("agents"),
+      tasks: state("tasks"),
+      actions: state("actions"),
+      costs: state("costs"),
+      milestones: state("milestones"),
     },
-  };
+    now,
+  );
 };
 
 /**

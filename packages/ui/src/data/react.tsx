@@ -21,14 +21,8 @@ export const useHq = (): Hq => {
 /** A slice of the page's data; the component re-renders only when that slice changes. */
 export const useHqState = <T,>(select: (state: HqState) => T): T => useStore(useHq().store, select);
 
-/** Keeps a project's snapshot and live stream open while the component is mounted. */
+/** Keeps a project's snapshot and live stream open while the component is mounted (ADR 0049). */
 export const useProjectStream = (projectId: string | undefined): void => {
   const hq = useHq();
-  useEffect(() => {
-    if (projectId === undefined) return;
-    void hq.openProject(projectId);
-    return () => {
-      hq.closeProject(projectId);
-    };
-  }, [hq, projectId]);
+  useEffect(() => (projectId === undefined ? undefined : hq.hold(projectId)), [hq, projectId]);
 };

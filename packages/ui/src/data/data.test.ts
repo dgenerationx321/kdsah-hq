@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { UI_PROJECTIONS } from "@kdsah-hq/core";
 import type { ProjectSnapshot } from "@kdsah-hq/shared";
 import { openProjectSocket, reconnectDelay, type SocketStatus } from "./socket.js";
 import { seedFromSnapshot } from "./store.js";
@@ -171,10 +172,15 @@ describe("snapshot seed", () => {
       signins: empty,
       watchdog: empty,
       settings: { settings: {}, source: "file", changedAt: "t" },
+      projectStatus: { status: "paused", reason: "budget", since: "t" },
     } as unknown as ProjectSnapshot;
     const seed = seedFromSnapshot(snapshot);
     expect(seed.spec).toEqual({});
     expect(seed.settings).toEqual({ current: { settings: {}, source: "file", changedAt: "t" } });
-    expect(Object.keys(seed)).toHaveLength(21);
+    expect(seed.projectStatus).toEqual({
+      current: { status: "paused", reason: "budget", since: "t" },
+    });
+    // Every projection the page keeps is seeded (a new one cannot be forgotten here).
+    expect(Object.keys(seed).sort()).toEqual(Object.keys(UI_PROJECTIONS).sort());
   });
 });

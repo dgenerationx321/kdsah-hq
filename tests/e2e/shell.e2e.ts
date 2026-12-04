@@ -1,0 +1,153 @@
+import { mkdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { expect, test, type Page } from "@playwright/test";
+import { watchCsp } from "./csp.js";
+
+/** The Lobby, the project shell, the HUD and Home (docs/plans/p3-04-shell.md part A). */
+
+const env = (name: string): string => {
+  const value = process.env[name];
+  if (value === undefined) throw new Error(`global-setup did not set ${name}`);
+  return value;
+};
+
+const SHOTS = fileURLToPath(new URL("./screenshots/", import.meta.url));
+mkdirSync(SHOTS, { recursive: true });
+
+/** Opens `path` with the token and these saved preferences; waits for fonts. */
+const open = async (
+  page: Page,
+  path: string,
+  prefs: { theme: "light" | "dark"; lang: "en" | "hi" } = { theme: "dark", lang: "en" },
+): Promise<void> => {
+  await page.addInitScript((p) => {
+    localStorage.setItem("hq.theme", p.theme);
+    localStorage.setItem("hq.lang", p.lang);
+  }, prefs);
+  await page.goto(`${env("HQ_E2E_URL")}${path}#t=${env("HQ_E2E_TOKEN")}`);
+  await page.locator("h1").first().waitFor();
+  await page.evaluate(() => document.fonts.ready);
+};
+
+const demoRow = (page: Page) =>
+  page
+    .getByTestId("lobby-row")
+    .filter({ has: page.getByRole("link", { name: "e2e-studio", exact: true }) });
+
+for (const theme of ["dark", "light"] as const) {
+  for (const lang of ["en", "hi"] as const) {
+    test(`Lobby and Home in ${theme} / ${lang}: live figures, no CSP violation, screenshots`, async ({
+      page,
+    }) => {
+      const violations = await watchCsp(page);
+      await open(page, "/", { theme, lang });
+      await expect(page.getByTestId("lobby-row")).toHaveCount(2);
+      // The demo project's figures come from its live stream (the same rule as the daemon's list).
+      await expect(demoRow(page).getByTestId("lobby-working")).toContainText("2");
+      await expect(demoRow(page).getByTestId("lobby-working")).toContainText("4");
+      await expect(page.getByTestId("lobby-needs-you")).toHaveText("2");
+      await page.screenshot({ path: `${SHOTS}lobby-${theme}-${lang}.png`, fullPage: true });
+
+      await page.goto(`${env("HQ_E2E_URL")}/p/${env("HQ_E2E_DEMO")}/home`);
+      await expect(page.getByTestId("connection")).toBeVisible();
+      await expect(page.getByTestId("hud-agents")).toContainText("2");
+      await expect(page.getByTestId("hud-needs-you")).toContainText("2");
+      await expect(page.getByTestId("hud-cost")).toContainText("4.20");
+      await expect(page.getByText("Product grid with filters")).toBeVisible();
+      await expect(
+        page.getByText("Should out-of-stock products stay visible in the grid?"),
+      ).toBeVisible();
+      await expect(page.getByText("[M1-T02] Health route and database setup")).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      await page.screenshot({ path: `${SHOTS}home-${theme}-${lang}.png`, fullPage: true });
+      expect(await violations()).toEqual([]);
+    });
+  }
+}
+
+test("every screen is one click away and marked as the current one", async ({ page }) => {
+  await open(page, `/p/${env("HQ_E2E_DEMO")}`);
+  const nav = page.getByRole("navigation", { name: "Screens" });
+  // The office is the main screen; until it lands it points to Home.
+  await expect(nav.getByRole("link", { name: "Office" })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByTestId("later")).toBeVisible();
+  await page.screenshot({ path: `${SHOTS}office-placeholder-dark-en.png`, fullPage: true });
+  const screens: [string, string][] = [
+    ["Home", "/home"],
+    ["Inbox", "/inbox"],
+    ["PRD", "/prd"],
+    ["Plan", "/plan"],
+    ["Team", "/team"],
+    ["PRs and gates", "/prs"],
+    ["Timeline", "/timeline"],
+    ["Cost", "/cost"],
+    ["Settings", "/settings"],
+    ["Office", ""],
+  ];
+  for (const [name, suffix] of screens) {
+    await nav.getByRole("link", { name, exact: false }).first().click();
+    await expect(page).toHaveURL(`${env("HQ_E2E_URL")}/p/${env("HQ_E2E_DEMO")}${suffix}`);
+    await expect(nav.getByRole("link", { name, exact: false }).first()).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+  }
+  // Back returns to the previous screen.
+  await page.goBack();
+  await expect(page).toHaveURL(`${env("HQ_E2E_URL")}/p/${env("HQ_E2E_DEMO")}/settings`);
+  // The Needs you counter leads to the Inbox; the Lobby link leads home.
+  await page.getByTestId("hud-needs-you").click();
+  await expect(page).toHaveURL(/\/inbox$/u);
+  await page.getByRole("link", { name: "Lobby" }).click();
+  await expect(page.getByTestId("lobby-row")).toHaveCount(2);
+  // Each page names itself in the tab, and focus moves to the new page's heading (the link is gone).
+  await expect(page).toHaveTitle("Lobby · KDSah HQ");
+  await page.getByRole("link", { name: "e2e-studio", exact: true }).click();
+  await expect(page).toHaveTitle("Office · e2e-studio · KDSah HQ");
+  await expect(page.getByRole("heading", { name: "Office", level: 2 })).toBeFocused();
+  // Each Lobby row's button names its project.
+  await page.goBack();
+  await expect(page.getByRole("button", { name: "Pause e2e-studio" })).toBeVisible();
+});
+
+test("pause and resume show at once in the HUD and in the Lobby", async ({ page }) => {
+  const project = env("HQ_E2E_PROJECT");
+  await open(page, `/p/${project}/home`);
+  const run = page.getByTestId("run-state");
+  await expect(run).toContainText("Running");
+  await page.getByRole("button", { name: "Pause all" }).click();
+  await expect(run).toContainText("Paused");
+  await expect(page.getByTestId("home-idle")).toContainText("Resume");
+  await page.getByRole("link", { name: "Lobby" }).click();
+  const row = page
+    .getByTestId("lobby-row")
+    .filter({ has: page.getByRole("link", { name: "e2e-shop", exact: true }) });
+  await expect(row.getByTestId("run-state")).toContainText("Paused");
+  await row.getByRole("button", { name: "Resume" }).click();
+  await expect(row.getByTestId("run-state")).toContainText("Running");
+});
+
+test("a narrow window has no horizontal scroll", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await open(page, `/p/${env("HQ_E2E_DEMO")}/home`);
+  await expect(page.getByTestId("hud-agents")).toBeVisible();
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(overflow).toBeLessThanOrEqual(0);
+  await page.screenshot({ path: `${SHOTS}home-narrow-dark-en.png`, fullPage: true });
+  await open(page, "/");
+  const lobbyOverflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(lobbyOverflow).toBeLessThanOrEqual(0);
+});
+
+test("an unknown project or address says so and leads back to the Lobby", async ({ page }) => {
+  await open(page, "/p/nope-000000/home");
+  await expect(page.getByText("No project with this id")).toBeVisible();
+  await page.goto(`${env("HQ_E2E_URL")}/p/nope-000000/whatever`);
+  await expect(page.getByText("does not lead anywhere")).toBeVisible();
+  await page.getByRole("link", { name: "Back to the Lobby" }).click();
+  await expect(page.getByTestId("lobby-row")).toHaveCount(2);
+});
