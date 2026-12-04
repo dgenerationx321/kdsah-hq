@@ -1107,7 +1107,7 @@ The daemon binds to 127.0.0.1 only; browser calls carry the per-start browser to
 | POST   | `/api/projects`                          | CLI               | Register a folder or repo URL                         |
 | POST   | `/api/projects/:id/pause` / `resume`     | UI, CLI, Telegram | Stop or start a project's agents                      |
 | POST   | `/api/projects/:id/prd`                  | UI                | Upload PDF/Markdown or pasted text (ADR 0039: up to 10 documents; refused while a spec waits or once it is approved) |
-| GET    | `/api/projects/:id/spec`                 | UI                | The inputs, the current spec in full and its questions (ADR 0039) |
+| GET    | `/api/projects/:id/spec`                 | UI                | The inputs, the current spec in full and its questions (ADR 0039); once approved, the answers file (ADR 0052) |
 | GET    | `/api/projects/:id/milestones/:milestoneId/review` | UI      | A milestone review in full (ADR 0040)                 |
 | GET    | `/api/projects/:id/snapshot`             | UI                | Full projections once, on connect; `sessions` says whether agents survive a daemon restart (ADR 0012) |
 | GET    | `/api/projects/:id/events`               | UI                | Older events, newest first, paged (`before`, `limit`), token hashes removed (ADR 0045) |

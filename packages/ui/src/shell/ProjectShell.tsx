@@ -6,6 +6,7 @@ import { Button } from "../components/Button.js";
 import { useHq, useHqState, useProjectStream } from "../data/react.js";
 import { Home } from "../screens/Home.js";
 import { Inbox } from "../screens/Inbox.js";
+import { Prd } from "../screens/Prd.js";
 import { Later } from "../screens/Later.js";
 import { NotFound } from "../screens/NotFound.js";
 import { Hud } from "./Hud.js";
@@ -17,6 +18,8 @@ const ScreenBody = ({ projectId, screen }: { projectId: string; screen: Screen }
     <Home projectId={projectId} />
   ) : screen === "inbox" ? (
     <Inbox projectId={projectId} />
+  ) : screen === "prd" ? (
+    <Prd projectId={projectId} />
   ) : (
     <Later projectId={projectId} screen={screen} />
   );

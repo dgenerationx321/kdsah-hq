@@ -41,6 +41,7 @@ const task = (taskId: string, title: string, role: string): HqEvent =>
   });
 
 export const INBOX_FILES: Record<string, string> = {
+  "input/01-prd.md": "# Shop\n\nBrowse products, keep a cart, pay with a test card.",
   "input/spec-1.md": [
     "# Shop — spec v1",
     "",
@@ -77,7 +78,8 @@ export const INBOX_EVENTS: HqEvent[] = [
   ev({ type: "task.assigned", taskId: "M2-T02", agentId: "kabir", branch: "kabir/M2-T02-cart" }),
   ev({ type: "task.status", taskId: "M2-T02", from: "assigned", to: "in_progress" }),
 
-  // Approval 1: the spec.
+  // The user's input, then approval 1: the spec.
+  ev({ type: "prd.ingested", source: "markdown", path: "input/01-prd.md", sha256: HASH }),
   ev({
     type: "spec.submitted",
     version: 1,

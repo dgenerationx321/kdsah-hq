@@ -1,7 +1,13 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { FastifyInstance } from "fastify";
-import { HqError, hqErrorFromZod, MilestoneIdSchema, PrdUploadBodySchema } from "@kdsah-hq/shared";
+import {
+  HqError,
+  hqErrorFromZod,
+  MilestoneIdSchema,
+  PRD_UPLOAD_LIMITS,
+  PrdUploadBodySchema,
+} from "@kdsah-hq/shared";
 import { readSpec } from "../../actions/spec.js";
 import type { AgentSupervisor } from "../../agents/supervisor.js";
 import { newOpaqueId } from "../../crypto.js";
@@ -10,7 +16,7 @@ import { ingestDocuments, refreshInput } from "../../projects/input.js";
 import type { ProjectRegistry } from "../../projects/registry.js";
 
 /** PDFs arrive as base64 inside JSON: room for about 10 MB of documents per call. */
-const UPLOAD_LIMIT = 16 * 1024 * 1024;
+const UPLOAD_LIMIT = PRD_UPLOAD_LIMITS.maxBodyBytes;
 
 /**
  * The project's input and spec (§2.3, P2-06, ADR 0039):

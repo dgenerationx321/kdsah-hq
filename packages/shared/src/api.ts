@@ -78,6 +78,16 @@ export const AnswerPayloadSchema = z.strictObject({
 });
 export type AnswerPayload = z.infer<typeof AnswerPayloadSchema>;
 
+/** The PRD upload's limits (§2.3, ADR 0039): the schema, the route's body limit and the UI share them. */
+export const PRD_UPLOAD_LIMITS = {
+  maxDocuments: 10,
+  maxName: 120,
+  /** One document's content (a PDF as base64). */
+  maxContent: 14_000_000,
+  /** The request body in bytes (PDFs arrive as base64 inside JSON: about 10 MB of documents). */
+  maxBodyBytes: 16 * 1024 * 1024,
+} as const;
+
 /** `POST /api/projects/:id/prd` (§2.3, P2-06): the documents the lead works from. */
 export const PrdUploadBodySchema = z.strictObject({
   documents: z
@@ -87,17 +97,17 @@ export const PrdUploadBodySchema = z.strictObject({
           .string()
           .trim()
           .min(1, { error: "must not be empty" })
-          .max(120, { error: "must be at most 120 characters" }),
+          .max(PRD_UPLOAD_LIMITS.maxName, { error: "must be at most 120 characters" }),
         /** `pdf`: the file as base64; `markdown` and `paste`: the text. */
         kind: z.enum(["markdown", "paste", "pdf"]),
         content: z
           .string()
           .min(1, { error: "must not be empty" })
-          .max(14_000_000, { error: "must be at most about 10 MB" }),
+          .max(PRD_UPLOAD_LIMITS.maxContent, { error: "must be at most about 10 MB" }),
       }),
     )
     .min(1, { error: "must have at least one document" })
-    .max(10, { error: "must have at most 10 documents" }),
+    .max(PRD_UPLOAD_LIMITS.maxDocuments, { error: "must have at most 10 documents" }),
 });
 export type PrdUploadBody = z.infer<typeof PrdUploadBodySchema>;
 
