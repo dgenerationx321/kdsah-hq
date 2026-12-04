@@ -69,6 +69,16 @@ type Prepared =
   | { kind: "escalation"; decision: EscalationPayload }
   | { kind: "notice" };
 
+/** Items that only inform (ADR 0051): the fix is elsewhere (Settings, Team); "Done" closes them. */
+const notice = (decision: ResolveDecision, payload: unknown): Prepared => {
+  if (decision !== "approve" || (payload !== undefined && payload !== null)) {
+    throw new HqError("VALIDATION_FAILED", "This item can only be marked done", {
+      fix: 'Send { "decision": "approve" } with no payload.',
+    });
+  }
+  return { kind: "notice" };
+};
+
 /** The decision checked against the item's kind, before any passkey confirmation is spent. */
 const prepare = (
   runtime: ProjectRuntime,
@@ -103,6 +113,8 @@ const prepare = (
       return { kind: "access", decision, approval: parseAccessApproval(payload) };
     }
     case "escalation":
+      // A watchdog escalation (a stuck agent, ADR 0031) has no PR or gate to decide: it only informs.
+      if (action.ref?.startsWith("watchdog:") === true) return notice(decision, payload);
       return {
         kind: "escalation",
         decision: parseEscalationDecision(runtime, action, decision, payload),
@@ -119,13 +131,7 @@ const prepare = (
       return { kind: "team", decision: parseTeamDecision(decision, payload) };
     case "budget":
     case "auth":
-      // Items that only inform (ADR 0051): the fix is elsewhere (Settings, Team); "Done" closes them.
-      if (decision !== "approve" || (payload !== undefined && payload !== null)) {
-        throw new HqError("VALIDATION_FAILED", "This item can only be marked done", {
-          fix: 'Send { "decision": "approve" } with no payload.',
-        });
-      }
-      return { kind: "notice" };
+      return notice(decision, payload);
   }
 };
 
@@ -142,7 +148,8 @@ const prepare = (
  *   is told and woken.
  * - team (approval 2, §1.9, ADR 0035): approve, edit `{ agents }` or send back (`deny`, `{ comment }`);
  *   the lead is told and woken.
- * - budget, auth (ADR 0051): they only inform; `approve` with no payload marks them done.
+ * - budget, auth and watchdog escalations (ADR 0051): they only inform; `approve` with no payload
+ *   marks them done.
  */
 export const registerActionRoutes = (
   app: FastifyInstance,

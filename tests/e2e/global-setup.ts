@@ -1,5 +1,5 @@
-import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /**
@@ -16,7 +16,8 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   const { addPasskey, createHarness } = await import("@kdsah-hq/daemon/testing");
   const h = createHarness();
   try {
-    const daemon = await h.daemon(h.home(), { uiDist });
+    const home = h.home();
+    const daemon = await h.daemon(home, { uiDist });
     process.env.HQ_E2E_URL = `http://localhost:${String(daemon.port)}`;
     process.env.HQ_E2E_TOKEN = daemon.browserToken;
     // The user's passkey (ADR 0011), registered before any agent exists. Its key goes to the tests,
@@ -37,6 +38,19 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     const { DEMO_EVENTS } = await import("./seed.js");
     daemon.registry.runtime(studio.id).store.appendMany(DEMO_EVENTS, { actor: "hq" });
     process.env.HQ_E2E_DEMO = studio.id;
+    // A third with an Inbox item of every kind (P3-05 part B); its spec and review live in HQ's home.
+    const inbox = await h.api(daemon, "/api/projects", {
+      body: { path: await h.repo("e2e-inbox") },
+    });
+    const { project: inboxProject } = (await inbox.json()) as { project: { id: string } };
+    const { INBOX_EVENTS, INBOX_FILES } = await import("./inbox-seed.js");
+    for (const [path, text] of Object.entries(INBOX_FILES)) {
+      const file = join(home.projectDir(inboxProject.id), path);
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, text);
+    }
+    daemon.registry.runtime(inboxProject.id).store.appendMany(INBOX_EVENTS, { actor: "hq" });
+    process.env.HQ_E2E_INBOX = inboxProject.id;
   } catch (error) {
     await h.cleanup();
     throw error;

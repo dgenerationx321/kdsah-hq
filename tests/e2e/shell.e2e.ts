@@ -41,11 +41,13 @@ for (const theme of ["dark", "light"] as const) {
     }) => {
       const violations = await watchCsp(page);
       await open(page, "/", { theme, lang });
-      await expect(page.getByTestId("lobby-row")).toHaveCount(2);
+      await expect(page.getByTestId("lobby-row")).toHaveCount(3);
       // The demo project's figures come from its live stream (the same rule as the daemon's list).
       await expect(demoRow(page).getByTestId("lobby-working")).toContainText("2");
       await expect(demoRow(page).getByTestId("lobby-working")).toContainText("4");
-      await expect(page.getByTestId("lobby-needs-you")).toHaveText("2");
+      // The demo project's own count (the total also holds the Inbox project, which other tests decide).
+      await expect(demoRow(page).getByTestId("run-state")).toContainText("2");
+      await expect(page.getByTestId("lobby-needs-you")).toBeVisible();
       await page.screenshot({ path: `${SHOTS}lobby-${theme}-${lang}.png`, fullPage: true });
 
       await page.goto(`${env("HQ_E2E_URL")}/p/${env("HQ_E2E_DEMO")}/home`);
@@ -99,7 +101,7 @@ test("every screen is one click away and marked as the current one", async ({ pa
   await page.getByTestId("hud-needs-you").click();
   await expect(page).toHaveURL(/\/inbox$/u);
   await page.getByRole("link", { name: "Lobby" }).click();
-  await expect(page.getByTestId("lobby-row")).toHaveCount(2);
+  await expect(page.getByTestId("lobby-row")).toHaveCount(3);
   // Each page names itself in the tab, and focus moves to the new page's heading (the link is gone).
   await expect(page).toHaveTitle("Lobby · KDSah HQ");
   await page.getByRole("link", { name: "e2e-studio", exact: true }).click();
@@ -149,5 +151,5 @@ test("an unknown project or address says so and leads back to the Lobby", async 
   await page.goto(`${env("HQ_E2E_URL")}/p/nope-000000/whatever`);
   await expect(page.getByText("does not lead anywhere")).toBeVisible();
   await page.getByRole("link", { name: "Back to the Lobby" }).click();
-  await expect(page.getByTestId("lobby-row")).toHaveCount(2);
+  await expect(page.getByTestId("lobby-row")).toHaveCount(3);
 });
