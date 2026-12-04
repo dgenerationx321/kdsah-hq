@@ -696,6 +696,8 @@ The living office is the main screen, with a game-style HUD on top and a clean d
 | `Shift`+`Esc` | Emergency stop (confirm)  |
 | `/`           | Command palette           |
 
+Hotkeys follow WCAG 2.1.4 (ADR 0050): `Space` and `Tab` act only when focus is on the page body or the office canvas (on a control they keep their browser meaning); character keys never fire in inputs or dialogs and can be turned off with a "Keyboard shortcuts" switch (the emergency stop stays); every hotkey has a visible button.
+
 **Juice, with restraint.** Micro-animations 150–250 ms; optional soft sounds for Needs you and merges; achievements (first PR merged, zero-failure milestone, 100 tasks); day/night lighting from local time. Data screens stay plain and readable.
 
 ## 1.16 Performance and scalability

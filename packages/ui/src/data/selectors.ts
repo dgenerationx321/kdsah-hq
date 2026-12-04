@@ -48,20 +48,44 @@ export interface WorkingAgent {
   task?: TaskRow;
 }
 
-/** Agents running a session right now, each with the task it holds. */
-export const workingNow = (state: ProjectState): WorkingAgent[] => {
+export interface TeamMember extends WorkingAgent {
+  /** Runs a session right now (the HUD's "working" rule). */
+  working: boolean;
+}
+
+/** The whole team in `1`–`9` order, each with the task it holds and whether it runs now. */
+export const teamNow = (state: ProjectState): TeamMember[] => {
   const running = runningAgents(state.agents, state.tasks);
+  const held = heldTasks(state);
+  return teamOrder(state).map((agent, i) => {
+    const task = held.get(agent.id);
+    return {
+      agent,
+      position: i + 1,
+      working: running.has(agent.id),
+      ...(task === undefined ? {} : { task }),
+    };
+  });
+};
+
+const heldTasks = (state: ProjectState): Map<string, TaskRow> => {
   const held = new Map<string, TaskRow>();
   for (const task of Object.values(state.tasks)) {
     // The same rule as the "working" count: a task in progress, in checks or in gates.
     if (task.assignee !== undefined && WORKING.has(task.status)) held.set(task.assignee, task);
   }
-  return teamOrder(state).flatMap((agent, i) => {
-    if (!running.has(agent.id)) return [];
-    const task = held.get(agent.id);
-    return [{ agent, position: i + 1, ...(task === undefined ? {} : { task }) }];
-  });
+  return held;
 };
+
+/** Agents running a session right now, each with the task it holds. */
+export const workingNow = (state: ProjectState): WorkingAgent[] =>
+  teamNow(state)
+    .filter((m) => m.working)
+    .map(({ agent, position, task }) => ({
+      agent,
+      position,
+      ...(task === undefined ? {} : { task }),
+    }));
 
 /** Why no agent works, when none does: paused (with the reason), waiting on a rate limit, or idle. */
 export type IdleReason =

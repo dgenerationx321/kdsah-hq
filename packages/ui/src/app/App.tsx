@@ -2,7 +2,10 @@ import { lazy, Suspense, type ReactNode } from "react";
 import { useHqState } from "../data/react.js";
 import { Lobby } from "../screens/Lobby.js";
 import { NotFound } from "../screens/NotFound.js";
+import { CommandPalette } from "../shell/CommandPalette.js";
+import { EmergencyDialog } from "../shell/EmergencyDialog.js";
 import { ProjectShell } from "../shell/ProjectShell.js";
+import { HotkeyLayer } from "./HotkeyLayer.js";
 import { useT } from "./prefs.js";
 import { PrefsBar } from "./PrefsBar.js";
 import { useRoute } from "./router.js";
@@ -16,7 +19,7 @@ const Gallery = lazy(() =>
 const AuthGate = ({ children }: { children: ReactNode }) => {
   const t = useT();
   const auth = useHqState((s) => s.auth);
-  if (auth === "ready") return children;
+  if (auth === "ready") return <>{children}</>;
   return (
     <main className="mx-auto flex min-h-screen max-w-3xl flex-col justify-center gap-8 px-4 py-12">
       <div className="flex flex-col gap-3">
@@ -47,6 +50,9 @@ export const App = () => {
   }
   return (
     <AuthGate>
+      <HotkeyLayer route={route} />
+      <CommandPalette route={route} />
+      <EmergencyDialog {...(route.kind === "project" ? { projectId: route.projectId } : {})} />
       {route.kind === "lobby" ? (
         <Lobby />
       ) : route.kind === "project" ? (

@@ -1,5 +1,6 @@
 import { useFormat, useNow } from "../app/format.js";
-import { useT } from "../app/prefs.js";
+import { selectAgent, useUi } from "../app/controls.js";
+import { usePrefs, useT } from "../app/prefs.js";
 import { Link, projectPath } from "../app/router.js";
 import { Kbd } from "../components/Kbd.js";
 import { DataPanel } from "../components/Panel.js";
@@ -8,8 +9,8 @@ import { useHqState } from "../data/react.js";
 import {
   idleReason,
   recentMerges,
+  teamNow,
   waitingForYou,
-  workingNow,
   type IdleReason,
   type ProjectState,
 } from "../data/selectors.js";
@@ -23,6 +24,8 @@ const AGENT_STATUS: Partial<Record<AgentStatus, Status>> = {
   provisioning: "waiting",
   signing_in: "waiting",
   idle: "waiting",
+  paused: "paused",
+  offline: "stopped",
 };
 
 const IDLE: Record<IdleReason["kind"] | `paused.${"user" | "emergency" | "budget"}`, MessageKey> = {
@@ -35,52 +38,96 @@ const IDLE: Record<IdleReason["kind"] | `paused.${"user" | "emergency" | "budget
   idle: "home.idle.idle",
 };
 
-/** What the team does right now; when nobody works, why. */
-const Now = ({ state }: { state: ProjectState }) => {
+const STATUS_LABEL: Record<AgentStatus, MessageKey> = {
+  provisioning: "agent.provisioning",
+  signing_in: "agent.signing_in",
+  idle: "agent.idle",
+  working: "agent.working",
+  needs_input: "agent.needs_input",
+  paused: "agent.paused",
+  stuck: "agent.stuck",
+  offline: "agent.offline",
+  stopped: "agent.stopped",
+};
+
+/** Why nobody works, when nobody does. */
+const IdleLine = ({ state }: { state: ProjectState }) => {
   const t = useT();
   const f = useFormat();
-  const working = workingNow(state);
-  if (working.length === 0) {
-    const why = idleReason(state);
-    const text =
-      why.kind === "paused"
-        ? t(IDLE[`paused.${why.reason}`])
-        : why.kind === "rateLimit" && why.resetAt !== undefined
-          ? t("home.idle.rateLimit", { time: f.time(why.resetAt) })
-          : t(IDLE[why.kind]);
-    return (
-      <p className="text-sm text-text-muted" data-testid="home-idle">
-        {text}
-      </p>
-    );
-  }
+  const why = idleReason(state);
+  const text =
+    why.kind === "paused"
+      ? t(IDLE[`paused.${why.reason}`])
+      : why.kind === "rateLimit" && why.resetAt !== undefined
+        ? t("home.idle.rateLimit", { time: f.time(why.resetAt) })
+        : t(IDLE[why.kind]);
   return (
-    <ul className="flex flex-col">
-      {working.map(({ agent, position, task }) => (
-        <li
-          key={agent.id}
-          className="flex items-start gap-3 border-b border-border py-2.5 last:border-b-0"
-        >
-          {position <= 9 ? <Kbd keys={String(position)} /> : <span className="w-6" />}
-          <div className="flex min-w-0 flex-1 flex-col">
-            <span className="flex items-center gap-2">
-              <StatusGlyph status={AGENT_STATUS[agent.status] ?? "working"} />
-              <span className="font-medium">{agent.name}</span>
-              <span className="text-xs text-text-muted">{agent.role}</span>
-            </span>
-            <span className="truncate text-xs text-text-muted">
-              {task === undefined ? (
-                t("home.noTask")
-              ) : (
-                <>
-                  <span className="num">{task.id}</span> {task.title}
-                </>
-              )}
-            </span>
-          </div>
-        </li>
-      ))}
-    </ul>
+    <p className="text-sm text-text-muted" data-testid="home-idle">
+      {text}
+    </p>
+  );
+};
+
+/**
+ * The team right now, in `1`–`9` order: what each agent does, and why nobody works when nobody does.
+ * A row (or its number key) selects the agent; P3-07's drawer opens the selected one.
+ */
+const Now = ({ projectId, state }: { projectId: string; state: ProjectState }) => {
+  const t = useT();
+  const { shortcuts } = usePrefs();
+  const selected = useUi((s) => s.selected[projectId]);
+  const team = teamNow(state);
+  return (
+    <div className="flex flex-col gap-3">
+      {team.some((m) => m.working) ? null : <IdleLine state={state} />}
+      {team.length === 0 ? null : (
+        <ul className="flex flex-col" data-testid="team-now">
+          {team.map(({ agent, position, task, working }) => {
+            const isSelected = selected === agent.id;
+            return (
+              <li key={agent.id} className="border-b border-border last:border-b-0">
+                <button
+                  type="button"
+                  aria-pressed={isSelected}
+                  aria-keyshortcuts={position <= 9 && shortcuts ? String(position) : undefined}
+                  onClick={() => {
+                    selectAgent(projectId, agent.id);
+                  }}
+                  className={[
+                    "flex w-full items-start gap-3 border-l-[3px] py-2.5 pr-2 pl-2 text-left",
+                    isSelected ? "border-accent bg-raised" : "border-transparent hover:bg-raised",
+                  ].join(" ")}
+                >
+                  {position <= 9 && shortcuts ? (
+                    <Kbd keys={String(position)} hidden />
+                  ) : (
+                    <span className="w-5 shrink-0" />
+                  )}
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className="flex items-center gap-2">
+                      <StatusGlyph status={AGENT_STATUS[agent.status] ?? "waiting"} />
+                      <span className="font-medium">{agent.name}</span>
+                      <span className="text-xs text-text-muted">{agent.role}</span>
+                    </span>
+                    <span className="truncate text-xs text-text-muted">
+                      {task !== undefined ? (
+                        <>
+                          <span className="num">{task.id}</span> {task.title}
+                        </>
+                      ) : working ? (
+                        t("home.noTask")
+                      ) : (
+                        t(STATUS_LABEL[agent.status])
+                      )}
+                    </span>
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
   );
 };
 
@@ -164,7 +211,7 @@ export const Home = ({ projectId }: { projectId: string }) => {
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
       <DataPanel title={t("home.now")}>
-        <Now state={state} />
+        <Now projectId={projectId} state={state} />
       </DataPanel>
       <DataPanel title={t("home.waiting")}>
         <Waiting projectId={projectId} state={state} />

@@ -6,7 +6,7 @@ button and hotkey, a project or all projects), §1.15 (HUD, screens, hotkeys, ju
 §2.6 (strings, keyboard, focus: hotkeys per WCAG 2.1.4), P3-04.
 Branch: `feat/p3-shell` (part A), `feat/p3-hotkeys` (part B)
 Status: In progress
-Stopped at / next step: part A built (ADR 0049), in review; then part B (hotkeys, palette, emergency stop).
+Stopped at / next step: part A merged (PR #69); part B built (ADR 0050), in review.
 
 Two PRs, so each review stays readable:
 

@@ -1,4 +1,5 @@
-import { useT } from "../app/prefs.js";
+import { usePrefs } from "../app/prefs.js";
+import { Kbd } from "../components/Kbd.js";
 import { Link, projectPath, SCREENS, type Screen } from "../app/router.js";
 import { useHqState } from "../data/react.js";
 import type { MessageKey } from "../i18n/en.js";
@@ -23,7 +24,7 @@ export const screenLabel = (screen: Screen): MessageKey => LABEL[screen];
  * is marked like a selected unit (an accent bar) and announced with `aria-current`.
  */
 export const Nav = ({ projectId, current }: { projectId: string; current: Screen }) => {
-  const t = useT();
+  const { t, shortcuts } = usePrefs();
   const open = useHqState((s) => {
     const actions = s.connections[projectId]?.state?.actions;
     return actions === undefined
@@ -35,11 +36,15 @@ export const Nav = ({ projectId, current }: { projectId: string; current: Screen
       <ul className="-mx-4 flex gap-1 overflow-x-auto px-4 pb-1 md:mx-0 md:flex-col md:overflow-visible md:px-0">
         {SCREENS.map((screen) => {
           const active = screen === current;
+          // `Tab` switches office and dashboard, `N` jumps to the Inbox (§1.15): shown as key caps.
+          const keys =
+            screen === "inbox" ? "N" : screen === "office" || screen === "home" ? "Tab" : undefined;
           return (
             <li key={screen} className="shrink-0">
               <Link
                 href={projectPath(projectId, screen)}
                 aria-current={active ? "page" : undefined}
+                aria-keyshortcuts={keys}
                 className={[
                   "flex items-center justify-between gap-3 rounded-sm border-l-[3px] px-3 py-2 text-sm",
                   active
@@ -48,11 +53,18 @@ export const Nav = ({ projectId, current }: { projectId: string; current: Screen
                 ].join(" ")}
               >
                 <span>{t(LABEL[screen])}</span>
-                {screen === "inbox" && open > 0 ? (
-                  <span className="num rounded-sm bg-accent px-1.5 text-xs text-on-accent">
-                    {open}
-                  </span>
-                ) : null}
+                <span className="flex items-center gap-1.5">
+                  {screen === "inbox" && open > 0 ? (
+                    <span className="num rounded-sm bg-accent px-1.5 text-xs text-on-accent">
+                      {open}
+                    </span>
+                  ) : null}
+                  {keys === undefined || !shortcuts ? null : (
+                    <span className="hidden md:inline-flex">
+                      <Kbd keys={keys === "Tab" ? t("key.tab") : keys} hidden />
+                    </span>
+                  )}
+                </span>
               </Link>
             </li>
           );
