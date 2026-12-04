@@ -1,4 +1,5 @@
-import { useT } from "../app/prefs.js";
+import { usePrefs } from "../app/prefs.js";
+import { Kbd } from "../components/Kbd.js";
 import { Link, projectPath, type Screen } from "../app/router.js";
 import { DataPanel } from "../components/Panel.js";
 import { screenLabel } from "../shell/Nav.js";
@@ -8,7 +9,7 @@ import { screenLabel } from "../shell/Nav.js";
  * where to look meanwhile. Each task replaces its own panel; the office (the main screen) says more.
  */
 export const Later = ({ projectId, screen }: { projectId: string; screen: Screen }) => {
-  const t = useT();
+  const { t, shortcuts } = usePrefs();
   return (
     <DataPanel title={t("later.title", { screen: t(screenLabel(screen)) })}>
       <div className="flex max-w-prose flex-col items-start gap-4" data-testid="later">
@@ -17,9 +18,10 @@ export const Later = ({ projectId, screen }: { projectId: string; screen: Screen
         </p>
         <Link
           href={projectPath(projectId, "home")}
-          className="inline-flex h-10 items-center rounded-sm bg-accent px-4 text-sm font-medium text-on-accent shadow-[2px_2px_0_var(--shadow)]"
+          className="inline-flex h-10 items-center gap-2 rounded-sm bg-accent px-4 text-sm font-medium text-on-accent shadow-[2px_2px_0_var(--shadow)]"
         >
           {t("later.toHome")}
+          {screen === "office" && shortcuts ? <Kbd keys={t("key.tab")} hidden /> : null}
         </Link>
       </div>
     </DataPanel>

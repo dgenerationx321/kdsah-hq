@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes } from "react";
+import type { ButtonHTMLAttributes, Ref } from "react";
 import { Kbd } from "./Kbd.js";
 
 export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
@@ -16,6 +16,8 @@ const VARIANT: Record<ButtonVariant, string> = {
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant;
   size?: "sm" | "md";
+  /** React 19 passes `ref` as a prop: a dialog focuses its Cancel button with it. */
+  ref?: Ref<HTMLButtonElement>;
   /** The button's hotkey (e.g. "A", "Shift+Escape"): shown as a key cap and announced as a shortcut. */
   shortcut?: string;
   /** How the key cap reads ("A", "Shift Esc"); the shortcut itself by default. */

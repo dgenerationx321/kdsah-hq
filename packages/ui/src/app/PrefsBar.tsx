@@ -2,9 +2,19 @@ import { Segmented } from "../components/Segmented.js";
 import { Switch } from "../components/Switch.js";
 import { usePrefs, type Lang, type ThemePref } from "./prefs.js";
 
-/** Theme, language and motion: the three preferences every screen offers. */
+/** Theme, language, motion and keyboard shortcuts: the preferences every screen offers. */
 export const PrefsBar = () => {
-  const { t, theme, setTheme, lang, setLang, reducedMotion, setReducedMotion } = usePrefs();
+  const {
+    t,
+    theme,
+    setTheme,
+    lang,
+    setLang,
+    reducedMotion,
+    setReducedMotion,
+    shortcuts,
+    setShortcuts,
+  } = usePrefs();
   return (
     <div className="flex flex-wrap items-center gap-4">
       <Segmented<ThemePref>
@@ -28,6 +38,7 @@ export const PrefsBar = () => {
         ]}
       />
       <Switch label={t("prefs.motion")} checked={reducedMotion} onChange={setReducedMotion} />
+      <Switch label={t("prefs.shortcuts")} checked={shortcuts} onChange={setShortcuts} />
     </div>
   );
 };

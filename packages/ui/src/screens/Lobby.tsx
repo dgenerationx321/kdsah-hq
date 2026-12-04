@@ -4,7 +4,8 @@ import { useFormat, useNow } from "../app/format.js";
 import { useT } from "../app/prefs.js";
 import { PrefsBar } from "../app/PrefsBar.js";
 import { Link, projectPath } from "../app/router.js";
-import { RunBadge, RunToggle } from "../app/run.js";
+import { RunAllToggle, RunBadge, RunToggle } from "../app/run.js";
+import { CommandButtons } from "../shell/CommandButtons.js";
 import { usePageTitle } from "../app/title.js";
 import { Meter } from "../components/Meter.js";
 import { HudPanel } from "../components/Panel.js";
@@ -159,6 +160,10 @@ export const Lobby = () => {
           </div>
         </div>
       </HudPanel>
+      <div className="flex flex-wrap items-start justify-end gap-2">
+        {projects.length === 0 ? null : <RunAllToggle />}
+        <CommandButtons />
+      </div>
       <section
         aria-labelledby="lobby-projects"
         className="rounded-md border border-panel-edge bg-panel-bg px-4"

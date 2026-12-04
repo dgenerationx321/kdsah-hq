@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { useFormat, useNow } from "../app/format.js";
-import { useT } from "../app/prefs.js";
+import { usePrefs, useT } from "../app/prefs.js";
 import { Link, projectPath } from "../app/router.js";
 import { RunBadge, RunToggle } from "../app/run.js";
 import { Meter } from "../components/Meter.js";
@@ -9,6 +9,7 @@ import { PixelIcon, type PixelIconName } from "../components/PixelIcon.js";
 import { StatusGlyph } from "../components/StatusGlyph.js";
 import { useHqState } from "../data/react.js";
 import { dailyBudget, figures, type ProjectState } from "../data/selectors.js";
+import { CommandButtons } from "./CommandButtons.js";
 import { ConnectionBadge } from "./Connection.js";
 
 /** One HUD readout: a pixel icon, a small label and the figure in mono (an RTS resource counter). */
@@ -37,7 +38,7 @@ const Stat = ({
 );
 
 const Figures = ({ projectId, state }: { projectId: string; state: ProjectState }) => {
-  const t = useT();
+  const { t, shortcuts } = usePrefs();
   const f = useFormat();
   const now = useNow();
   const line = figures(state, now);
@@ -86,6 +87,7 @@ const Figures = ({ projectId, state }: { projectId: string; state: ProjectState 
       <Link
         href={projectPath(projectId, "inbox")}
         data-testid="hud-needs-you"
+        aria-keyshortcuts={shortcuts ? "N" : undefined}
         className={[
           "inline-flex items-center gap-2 rounded-sm px-3 py-1.5 text-sm font-medium",
           line.needsYou > 0
@@ -126,6 +128,7 @@ export const Hud = ({ projectId, name }: { projectId: string; name: string }) =>
             </div>
             <div className="flex flex-wrap items-start gap-2">
               <RunToggle projectId={projectId} all />
+              <CommandButtons />
             </div>
           </div>
           {state === undefined ? null : <Figures projectId={projectId} state={state} />}

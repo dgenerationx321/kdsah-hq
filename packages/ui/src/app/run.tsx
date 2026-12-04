@@ -1,26 +1,24 @@
-import { useState } from "react";
-import type { ProjectStatusRow } from "@kdsah-hq/shared";
+import { useShallow } from "zustand/react/shallow";
 import { Button } from "../components/Button.js";
 import { StatusBadge, type Status } from "../components/StatusGlyph.js";
-import { ApiError } from "../data/api.js";
 import { useHq, useHqState } from "../data/react.js";
 import type { MessageKey } from "../i18n/en.js";
-import { useT } from "./prefs.js";
+import {
+  anyRunning,
+  runStatusOf,
+  toggleAll,
+  toggleRunning,
+  useUi,
+  visibleRunError,
+  type RunStatus,
+} from "./controls.js";
+import { usePrefs, useT } from "./prefs.js";
+
+export type { RunStatus } from "./controls.js";
 
 /** Whether a project runs (ADR 0049): live from its stream once open, else from the project list. */
-export type RunStatus = Pick<ProjectStatusRow, "status" | "reason">;
-
-export const useRunStatus = (projectId: string): RunStatus => {
-  const live = useHqState((s) => s.connections[projectId]?.state?.projectStatus.current);
-  const listed = useHqState((s) => s.projects.find((p) => p.id === projectId)?.status);
-  const hasState = useHqState((s) => s.connections[projectId]?.state !== undefined);
-  if (hasState) {
-    return live === undefined
-      ? { status: "active" }
-      : { status: live.status, ...(live.reason === undefined ? {} : { reason: live.reason }) };
-  }
-  return { status: listed === "paused" ? "paused" : "active" };
-};
+export const useRunStatus = (projectId: string): RunStatus =>
+  useHqState(useShallow((s) => runStatusOf(s, projectId)));
 
 const RUN: Record<
   "active" | "user" | "emergency" | "budget",
@@ -40,9 +38,23 @@ export const RunBadge = ({ projectId }: { projectId: string }) => {
   return <StatusBadge status={shown.status} label={t(shown.label)} />;
 };
 
+/** Why the last pause / resume was refused, beside its button. */
+const RunError = ({ projectId }: { projectId: string }) => {
+  const status = useRunStatus(projectId).status;
+  // A refusal goes stale once the status changes (resumed from another tab, Telegram or the CLI).
+  const error = useUi((s) => visibleRunError(s.run[projectId], status));
+  if (error === undefined) return null;
+  return (
+    <span role="alert" className="max-w-xs text-right text-xs text-danger">
+      {error.message}
+      {error.fix === undefined ? null : <span className="block text-text-muted">{error.fix}</span>}
+    </span>
+  );
+};
+
 /**
- * Pause or resume a project (§2.3). The page changes when the daemon's event arrives over the stream; a
- * refused resume (a spent budget, ADR 0032) shows the daemon's reason and fix beside the button.
+ * Pause or resume a project (§2.3). The HUD's button is the visible twin of `Space` (§1.15, ADR 0050)
+ * and says "Pause all" / "Resume all"; a Lobby row's says "Pause" / "Resume" and names the project.
  */
 export const RunToggle = ({
   projectId,
@@ -51,39 +63,16 @@ export const RunToggle = ({
   name,
 }: {
   projectId: string;
+  size?: "sm" | "md";
+  all?: boolean;
   /** The project's name, so each row's button says which project it acts on (Lobby). */
   name?: string;
-  size?: "sm" | "md";
-  /** The HUD's wording: "Pause all" / "Resume all" (§1.15) rather than the Lobby's "Pause" / "Resume". */
-  all?: boolean;
 }) => {
-  const t = useT();
+  const { t, shortcuts } = usePrefs();
   const hq = useHq();
   const run = useRunStatus(projectId);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<{ message: string; fix?: string }>();
+  const busy = useUi((s) => s.run[projectId]?.busy === true);
   const paused = run.status === "paused";
-  const toggle = async (): Promise<void> => {
-    const api = hq.api();
-    if (api === undefined) return;
-    setBusy(true);
-    setError(undefined);
-    try {
-      await api.send(
-        "POST",
-        `/api/projects/${encodeURIComponent(projectId)}/${paused ? "resume" : "pause"}`,
-      );
-      void hq.refreshProjects();
-    } catch (e) {
-      setError(
-        e instanceof ApiError
-          ? { message: e.message, ...(e.fix === undefined ? {} : { fix: e.fix }) }
-          : { message: e instanceof Error ? e.message : String(e) },
-      );
-    } finally {
-      setBusy(false);
-    }
-  };
   const label = paused
     ? t(all ? "action.resume" : "action.resumeProject")
     : t(all ? "action.pause" : "action.pauseProject");
@@ -94,23 +83,36 @@ export const RunToggle = ({
         variant="secondary"
         disabled={busy}
         aria-busy={busy}
+        {...(all && shortcuts ? { shortcut: "Space", shortcutLabel: t("key.space") } : {})}
         aria-label={
           name === undefined
             ? undefined
             : t(paused ? "lobby.resumeNamed" : "lobby.pauseNamed", { name })
         }
-        onClick={() => void toggle()}
+        onClick={() => void toggleRunning(hq, projectId)}
       >
         {label}
       </Button>
-      {error === undefined ? null : (
-        <span role="alert" className="max-w-xs text-right text-xs text-danger">
-          {error.message}
-          {error.fix === undefined ? null : (
-            <span className="block text-text-muted">{error.fix}</span>
-          )}
-        </span>
-      )}
+      <RunError projectId={projectId} />
     </span>
+  );
+};
+
+/** The Lobby's pause / resume all (`Space` there): every running project, or every paused one. */
+export const RunAllToggle = () => {
+  const { t, shortcuts } = usePrefs();
+  const hq = useHq();
+  const running = useHqState(anyRunning);
+  const busy = useUi((s) => Object.values(s.run).some((r) => r.busy));
+  return (
+    <Button
+      variant="secondary"
+      disabled={busy}
+      aria-busy={busy}
+      {...(shortcuts ? { shortcut: "Space", shortcutLabel: t("key.space") } : {})}
+      onClick={() => void toggleAll(hq)}
+    >
+      {t(running ? "action.pause" : "action.resume")}
+    </Button>
   );
 };
