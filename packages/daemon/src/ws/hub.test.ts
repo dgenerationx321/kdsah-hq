@@ -137,6 +137,26 @@ describe("WebSocket event stream", () => {
     client.socket.close();
   });
 
+  it("a quiet stream's event is sent at once; one right after it waits for the batch window", async () => {
+    const { daemon, projectId, append } = await setup({ ws: { batchMs: 1_000 } });
+    const client = await connect(daemon, projectId);
+    client.send({ t: "resume-from", eventId: 0 });
+    await client.waitFor(1);
+    // Quiet for longer than the window: the next event goes out on the next tick.
+    await new Promise((resolve) => setTimeout(resolve, 1_100));
+    const before = client.received.length;
+    let started = Date.now();
+    append(1);
+    await client.waitFor(before + 1);
+    expect(Date.now() - started).toBeLessThan(500);
+    // Right after: it waits for the window that the last message opened (~1 s).
+    started = Date.now();
+    append(1);
+    await client.waitFor(before + 2);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(700);
+    client.socket.close();
+  });
+
   it("after a reconnect, delivers exactly the events that were missed", async () => {
     const { daemon, projectId, append } = await setup();
     const first = await connect(daemon, projectId);
