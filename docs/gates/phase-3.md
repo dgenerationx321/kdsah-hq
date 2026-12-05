@@ -53,6 +53,18 @@ prerequisite checks, and fakes only accounts (in-memory), the repository (local)
 in the `macos` workflow (run by hand at this gate, ADR 0013; it now includes the Playwright suite). The
 test run's full loop is `tests/scenario/setup-test-run.test.ts`.
 
+## macOS run (ADR 0013)
+
+`macos` workflow on master, run 47511916862 (2026-12-05, hosted `macos-latest`: 3 cores, 7 GB, no real
+GPU): lint, typecheck, unit, scenario and build passed; 126 of 128 Playwright tests passed.
+
+- First load: Lobby 242 ms, a project's Home 250 ms (budget 1.5 s). Daemon idle CPU 1.53 % (< 3 %).
+- **Event → UI p95 149 ms (p50 73 ms) — over the 100 ms budget on this runner** (p95 ~47–67 ms on the
+  Ubuntu and Windows runners and on the Windows dev machine). Not loosened; for the user to decide with a
+  run on a real Mac (`pnpm test:e2e`).
+- The Inbox team-card test failed for the runner's size (a suggested agent limit of 1): a test bug, fixed in
+  #94 (the shared e2e daemon pins its agent limit).
+
 ## Usability tests — runbook (first-time users, one session per OS)
 
 Who: someone who has not used KDSah-HQ, with a GitHub or GitLab account and a Claude (or ChatGPT/OpenAI)
