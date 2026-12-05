@@ -872,6 +872,9 @@ export const en = {
   "setup.repo.create": "Create the repository",
   "setup.repo.working": "Working on it; a large repository can take a few minutes.",
   "setup.repo.addToken": "Connect a GitHub or GitLab token",
+  "setup.repo.conflict":
+    "This repository is already the project {id} on this computer. Open that project, or make a separate one?",
+  "setup.repo.authorBoth": "Give both your name and your email, or leave both empty.",
   "setup.repo.openExisting": "Open that project",
   "setup.repo.createNew": "Make a separate project",
   "setup.repo.connected": "Connected: {name}.",

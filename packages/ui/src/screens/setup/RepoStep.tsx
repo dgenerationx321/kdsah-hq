@@ -209,6 +209,7 @@ export const RepoStep = ({
   const [visibility, setVisibility] = useState<"private" | "public">("private");
   const [accounts, setAccounts] = useState<AccountSummary[]>([]);
   const [conflict, setConflict] = useState<string>();
+  const [authorError, setAuthorError] = useState(false);
   const [error, setError] = useState<ErrorText>();
   const [busy, setBusy] = useState(false);
 
@@ -261,7 +262,7 @@ export const RepoStep = ({
       onProject(result.project.id);
     } catch (e) {
       if (e instanceof ApiError && e.code === "PROJECT_REMOTE_EXISTS") {
-        setConflict(e.message);
+        setConflict(e.existingId ?? "");
       } else {
         setError(errorText(t, e));
       }
@@ -272,6 +273,11 @@ export const RepoStep = ({
 
   const onSubmit = (event: SyntheticEvent): void => {
     event.preventDefault();
+    // Name and email go together (git needs both for the first commit), or neither is sent.
+    const halfAuthor =
+      way === "new" && (author.name.trim() === "") !== (author.email.trim() === "");
+    setAuthorError(halfAuthor);
+    if (halfAuthor) return;
     void submit();
   };
 
@@ -315,6 +321,7 @@ export const RepoStep = ({
                 spellCheck={false}
                 onChange={(e) => {
                   setPath(e.target.value);
+                  setConflict(undefined);
                 }}
               />
             ) : way === "url" ? (
@@ -327,6 +334,7 @@ export const RepoStep = ({
                   inputMode="url"
                   onChange={(e) => {
                     setUrl(e.target.value);
+                    setConflict(undefined);
                   }}
                 />
                 <TokenSelect
@@ -346,6 +354,7 @@ export const RepoStep = ({
                   spellCheck={false}
                   onChange={(e) => {
                     setParentDir(e.target.value);
+                    setConflict(undefined);
                   }}
                 />
                 <Field
@@ -354,6 +363,7 @@ export const RepoStep = ({
                   spellCheck={false}
                   onChange={(e) => {
                     setName(e.target.value);
+                    setConflict(undefined);
                   }}
                   className="max-w-sm"
                 />
@@ -362,6 +372,11 @@ export const RepoStep = ({
                   <p className="max-w-prose text-xs text-text-muted">
                     {t("setup.repo.authorHint")}
                   </p>
+                  {authorError ? (
+                    <p className="text-xs text-danger" role="alert">
+                      {t("setup.repo.authorBoth")}
+                    </p>
+                  ) : null}
                   <div className="flex flex-wrap gap-3">
                     <Field
                       label={t("setup.repo.authorName")}
@@ -424,7 +439,7 @@ export const RepoStep = ({
             )}
             {conflict === undefined ? null : (
               <div className="flex flex-col gap-2 border-2 border-accent p-3 text-sm" role="alert">
-                <p lang="en">{conflict}</p>
+                <p>{t("setup.repo.conflict", { id: conflict })}</p>
                 <div className="flex flex-wrap gap-2">
                   <Button disabled={busy} onClick={() => void submit("open-existing")}>
                     {t("setup.repo.openExisting")}

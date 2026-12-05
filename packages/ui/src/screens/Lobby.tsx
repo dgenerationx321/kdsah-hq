@@ -14,6 +14,15 @@ import { StatusGlyph } from "../components/StatusGlyph.js";
 import { useHq, useHqState, useProjectStream } from "../data/react.js";
 import { figures } from "../data/selectors.js";
 
+/** The user chose to go back to the Lobby from the wizard in this tab: no redirect again. */
+const leftSetup = (): boolean => {
+  try {
+    return sessionStorage.getItem("hq.setupLeft") === "1";
+  } catch {
+    return false;
+  }
+};
+
 /** A project's figures: live from its stream once loaded, the list's line until then. */
 const useFigures = (project: ProjectListItem): LobbySummary | undefined => {
   const now = useNow();
@@ -122,7 +131,7 @@ export const Lobby = () => {
     api
       .get<SetupStateView>("/api/setup/state")
       .then((state) => {
-        if (!gone && state.firstRun) navigate("/setup");
+        if (!gone && state.firstRun && !leftSetup()) navigate("/setup", { replace: true });
       })
       .catch(() => undefined);
     return () => {
@@ -178,7 +187,7 @@ export const Lobby = () => {
       </HudPanel>
       <div className="flex flex-wrap items-start justify-end gap-2">
         <Link
-          href="/setup"
+          href="/setup?new=1"
           className="inline-flex h-10 items-center gap-2 rounded-sm px-3 text-sm text-text underline-offset-4 hover:underline"
         >
           <PixelIcon name="flag" />

@@ -21,7 +21,12 @@ const PAIRING_POLL_MS = 1_500;
  * through `POST /api/accounts` and is never shown again), pair with a one-time code sent from the
  * user's private chat, and unpair. Telegram notifies and offers pause, resume and emergency stop only.
  */
-export const TelegramSection = () => {
+export const TelegramSection = ({
+  onStatus,
+}: {
+  /** Told when the bot or pairing changes (the setup wizard updates its tick). */
+  onStatus?: () => void;
+} = {}) => {
   const t = useT();
   const hq = useHq();
   const token = useRef<HTMLInputElement>(null);
@@ -71,6 +76,16 @@ export const TelegramSection = () => {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  // Whoever shows this panel hears when the bot or the pairing changes.
+  const statusKey =
+    status === undefined ? "" : `${String(status.connected)}/${String(status.paired)}`;
+  const told = useRef(statusKey);
+  useEffect(() => {
+    if (statusKey === told.current) return;
+    told.current = statusKey;
+    if (statusKey !== "") onStatus?.();
+  }, [statusKey, onStatus]);
 
   useEffect(() => {
     if (focus === undefined) return;

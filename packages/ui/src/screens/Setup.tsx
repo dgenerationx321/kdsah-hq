@@ -8,6 +8,7 @@ import { Link, navigate, projectPath } from "../app/router.js";
 import { usePageTitle } from "../app/title.js";
 import { HudPanel } from "../components/Panel.js";
 import { StatusGlyph } from "../components/StatusGlyph.js";
+import { ApiError } from "../data/api.js";
 import { useHq, useHqState } from "../data/react.js";
 import type { MessageKey } from "../i18n/en.js";
 import { MachineStep, PrerequisitesStep } from "./setup/MachineSteps.js";
@@ -44,9 +45,14 @@ const STEP_TITLE: Record<Step, MessageKey> = {
   prd: "setup.step.prd",
 };
 
-/** The project the wizard is setting up, kept in the address (`/setup?project=<id>`). */
-const projectFromUrl = (): string | undefined => {
-  const id = new URLSearchParams(window.location.search).get("project");
+/**
+ * The project the wizard is setting up, kept in the address (`/setup?project=<id>`); `/setup?new=1`
+ * starts with a new repository. null: none chosen yet.
+ */
+const projectFromUrl = (): string | null | undefined => {
+  const params = new URLSearchParams(window.location.search);
+  if (params.get("new") === "1") return null;
+  const id = params.get("project");
   return id === null || id === "" ? undefined : id;
 };
 
@@ -64,23 +70,26 @@ export const Setup = () => {
   const t = useT();
   const hq = useHq();
   usePageTitle([t("setup.title"), t("app.name")]);
-  // undefined: not chosen yet (the only project is taken); null: the user asked for another repository.
-  const [projectId, setProjectId] = useState<string | null | undefined>(projectFromUrl);
+  // Opened with no project in the address: the machine's only project, if it has just one (the list is
+  // loaded before any screen shows). null: a new repository (the user asked for one).
+  const projects = useHqState((st) => st.projects);
+  const [projectId, setProjectId] = useState<string | null>(() => {
+    const fromUrl = projectFromUrl();
+    if (fromUrl !== undefined) return fromUrl;
+    return projects.length === 1 ? (projects[0]?.id ?? null) : null;
+  });
   const [facts, setFacts] = useState<WizardFacts>({});
   const [step, setStep] = useState<Step>();
   const [checking, setChecking] = useState(false);
   const [finishing, setFinishing] = useState(false);
   const [error, setError] = useState<ErrorText>();
   const heading = useRef<HTMLHeadingElement>(null);
-  // Opened without a project in the address: the machine's only project, if it has just one.
-  const projects = useHqState((st) => st.projects);
-  const only = projects.length === 1 ? projects[0]?.id : undefined;
+  // The project taken by default goes into the address too, so a reload keeps it.
   useEffect(() => {
-    if (projectId === undefined && only !== undefined) {
-      setProjectId(only);
-      setProjectInUrl(only);
-    }
-  }, [projectId, only]);
+    if (projectFromUrl() === undefined && projectId !== null) setProjectInUrl(projectId);
+  }, [projectId]);
+  /** Only the newest state request is applied (a slower, older answer never overwrites it). */
+  const latest = useRef(0);
 
   const loadChecks = useCallback(async () => {
     const api = hq.api();
@@ -99,19 +108,25 @@ export const Setup = () => {
   const loadState = useCallback(async () => {
     const api = hq.api();
     if (api === undefined) return;
+    const mine = ++latest.current;
     try {
-      const query =
-        typeof projectId === "string" ? `?project=${encodeURIComponent(projectId)}` : "";
+      const query = projectId === null ? "" : `?project=${encodeURIComponent(projectId)}`;
       const state = await api.get<SetupStateView>(`/api/setup/state${query}`);
       const stack =
         state.project === undefined
           ? undefined
-          : await api
-              .get<StackView>(`/api/projects/${encodeURIComponent(state.project.id)}/stack`)
-              .catch(() => undefined);
+          : await api.get<StackView>(`/api/projects/${encodeURIComponent(state.project.id)}/stack`);
+      if (mine !== latest.current) return;
       setFacts((f) => ({ ...f, state, stack }));
       setError(undefined);
     } catch (e) {
+      if (mine !== latest.current) return;
+      // A project in the address that no longer exists: start without one.
+      if (e instanceof ApiError && e.code === "NOT_FOUND" && projectId !== null) {
+        setProjectId(null);
+        setProjectInUrl(undefined);
+        return;
+      }
       setError(errorText(t, e));
     }
   }, [hq, projectId, t]);
@@ -134,13 +149,15 @@ export const Setup = () => {
     setStep(next);
     // The new step's panel is read from its heading.
     requestAnimationFrame(() => {
-      document.querySelector<HTMLElement>("[data-setup-panel]")?.focus();
+      document.querySelector<HTMLElement>("[data-setup-panel] [data-step-heading]")?.focus();
     });
   };
 
   const chooseProject = (id: string | undefined): void => {
     setProjectId(id ?? null);
     setProjectInUrl(id);
+    // The Lobby and the palette list it at once.
+    if (id !== undefined) void hq.refreshProjects();
   };
 
   const finish = async (): Promise<void> => {
@@ -169,7 +186,18 @@ export const Setup = () => {
     <main className="mx-auto flex min-h-screen w-full max-w-5xl flex-col gap-6 px-4 py-8">
       <HudPanel>
         <div className="flex flex-col gap-3">
-          <Link href="/" className="w-fit text-sm text-text-muted underline underline-offset-4">
+          <Link
+            href="/"
+            onClick={() => {
+              // Back to the Lobby on purpose: it does not send this tab to the wizard again.
+              try {
+                sessionStorage.setItem("hq.setupLeft", "1");
+              } catch {
+                // Without storage the Lobby may offer the wizard again; nothing is lost.
+              }
+            }}
+            className="w-fit text-sm text-text-muted underline underline-offset-4"
+          >
             {t("passkeys.toLobby")}
           </Link>
           <h1 ref={heading} data-page-heading tabIndex={-1}>
@@ -211,7 +239,7 @@ export const Setup = () => {
             })}
           </ol>
         </nav>
-        <div data-setup-panel tabIndex={-1} className="flex min-w-0 flex-col gap-4 outline-none">
+        <div data-setup-panel className="flex min-w-0 flex-col gap-4">
           {!loaded ? (
             <p className="text-sm text-text-muted">{t("setup.checking")}</p>
           ) : blocked !== undefined ? (
@@ -248,7 +276,7 @@ export const Setup = () => {
               onNext={onNext}
             />
           ) : current === "telegram" ? (
-            <TelegramStep state={facts.state} onNext={onNext} />
+            <TelegramStep state={facts.state} onChanged={() => void loadState()} onNext={onNext} />
           ) : (
             <PrdStep
               state={facts.state}

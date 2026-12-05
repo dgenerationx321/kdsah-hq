@@ -856,6 +856,9 @@ export const hi: Messages = {
   "setup.repo.create": "रिपॉज़िटरी बनाएँ",
   "setup.repo.working": "काम चल रहा है; बड़ी रिपॉज़िटरी में कुछ मिनट लग सकते हैं।",
   "setup.repo.addToken": "GitHub या GitLab टोकन जोड़ें",
+  "setup.repo.conflict":
+    "यह रिपॉज़िटरी इस कंप्यूटर पर पहले से प्रोजेक्ट {id} है। वह प्रोजेक्ट खोलें, या अलग प्रोजेक्ट बनाएँ?",
+  "setup.repo.authorBoth": "अपना नाम और ईमेल दोनों दें, या दोनों खाली छोड़ें।",
   "setup.repo.openExisting": "वह प्रोजेक्ट खोलें",
   "setup.repo.createNew": "अलग प्रोजेक्ट बनाएँ",
   "setup.repo.connected": "जुड़ गया: {name}।",

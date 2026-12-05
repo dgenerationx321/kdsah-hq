@@ -68,9 +68,10 @@ const subscribe = (listener: () => void): (() => void) => {
 let navigation = 0;
 
 /** Goes to `path` in this tab, keeping the history (Back returns). */
-export const navigate = (path: string): void => {
+export const navigate = (path: string, options: { replace?: boolean } = {}): void => {
   if (path === window.location.pathname) return;
-  window.history.pushState(null, "", path);
+  if (options.replace === true) window.history.replaceState(null, "", path);
+  else window.history.pushState(null, "", path);
   notify();
   // A new page in place: start at its top, and move focus to its heading so a screen reader announces
   // it (the clicked link may be gone). Back and Forward keep the browser's own scroll restoration.

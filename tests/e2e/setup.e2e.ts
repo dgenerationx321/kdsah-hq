@@ -17,6 +17,8 @@ interface Fresh {
   url: string;
   token: string;
   repo: string;
+  /** Whether this runner has every required tool (the real checks decide what the wizard shows). */
+  toolsOk: boolean;
   stop: () => Promise<void>;
 }
 
@@ -30,10 +32,12 @@ test.beforeAll(async () => {
   const repo = await h.repo("e2e-wizard");
   // A Next.js project: its stack domain is asked about after the passkey.
   writeFileSync(join(repo, "package.json"), JSON.stringify({ dependencies: { next: "15.0.0" } }));
+  const checks = (await (await h.api(daemon, "/api/setup/checks")).json()) as { ok: boolean };
   fresh = {
     url: `http://localhost:${String(daemon.port)}`,
     token: daemon.browserToken,
     repo,
+    toolsOk: checks.ok,
     stop: () => h.cleanup(),
   };
 });
@@ -59,6 +63,10 @@ const open = async (
 };
 
 const steps = (page: Page) => page.getByTestId("setup-steps");
+const current = (page: Page) => steps(page).locator('[aria-current="step"]');
+/** The Lobby's own question to HQ, answered (it decides whether to go to the wizard). */
+const lobbyAsked = (page: Page) =>
+  page.waitForResponse((r) => r.url().includes("/api/setup/state"));
 const step = (page: Page, name: string | RegExp) => steps(page).getByRole("button", { name });
 
 test("a first run goes from the Lobby to the wizard, with this machine's real checks", async ({
@@ -67,10 +75,11 @@ test("a first run goes from the Lobby to the wizard, with this machine's real ch
   const violations = await watchCsp(page);
   await open(page, "/");
   await expect(page).toHaveURL(`${fresh.url}/setup`);
+  // It opens at the first step not done: the tools if this runner lacks one, else the sandbox.
+  await expect(current(page)).toContainText(fresh.toolsOk ? "Where agents run" : "Tools");
   await expect(page.getByRole("heading", { name: "Set up KDSah-HQ", level: 1 })).toBeVisible();
-  // It opens at the first step not done; the machine step is one click away.
-  await expect(page.getByRole("heading", { level: 3 })).toBeVisible();
   await step(page, /This computer/).click();
+  await expect(current(page)).toContainText("This computer");
   await expect(page.getByTestId("setup-machine")).toBeVisible();
   await page.screenshot({ path: `${SHOTS}setup-machine-dark-en.png`, fullPage: true });
   await step(page, /Tools/).click();
@@ -81,12 +90,27 @@ test("a first run goes from the Lobby to the wizard, with this machine's real ch
   expect(await violations()).toEqual([]);
 });
 
+test("going back to the Lobby on purpose stays there; Back never loops", async ({ page }) => {
+  await open(page, "/");
+  await expect(page).toHaveURL(`${fresh.url}/setup`);
+  const asked = lobbyAsked(page);
+  await page.getByRole("link", { name: "Back to the Lobby" }).click();
+  await asked;
+  await expect(page).toHaveURL(`${fresh.url}/`);
+  await expect(page.getByRole("heading", { name: "Projects", level: 2 })).toBeVisible();
+});
+
 test("sandbox, repository, AI account and passkey, each ticked as it is done", async ({ page }) => {
   await open(page, "/setup", { theme: "light", lang: "en" });
   await step(page, /Where agents run/).click();
   await page.getByText("Lite", { exact: true }).click();
   await page.getByRole("button", { name: "Run new agents in Lite" }).click();
   await expect(page.getByText("Checked: this step is done.")).toBeVisible();
+  // Focus moved to what says so, and the rail ticks the step.
+  await expect(
+    page.getByRole("status").filter({ hasText: "Checked: this step is done." }),
+  ).toBeFocused();
+  await expect(step(page, /Where agents run/)).toContainText("done");
 
   await step(page, /Repository/).click();
   await page.getByLabel("Folder", { exact: true }).fill(fresh.repo);
@@ -94,6 +118,7 @@ test("sandbox, repository, AI account and passkey, each ticked as it is done", a
   await expect(page.getByTestId("setup-connected")).toContainText("Connected: e2e-wizard.");
   await expect(page.getByTestId("setup-connected")).toContainText("Detected: Next.js.");
   await expect(page).toHaveURL(/\/setup\?project=e2e-wizard-[0-9a-f]{6}$/u);
+  await expect(step(page, /Repository/)).toContainText("done");
 
   await step(page, /AI accounts/).click();
   await page.getByLabel("Name", { exact: false }).first().fill("Claude");
@@ -127,13 +152,30 @@ test("sandbox, repository, AI account and passkey, each ticked as it is done", a
 test("in Hindi the steps read in Hindi; finishing opens the PRD screen", async ({ page }) => {
   await open(page, "/setup", { theme: "dark", lang: "hi" });
   await expect(page.getByRole("heading", { name: "KDSah-HQ सेट अप करें", level: 1 })).toBeVisible();
-  await expect(page.getByRole("heading", { level: 3 })).toBeVisible();
+  // Opened without ?project=: the machine's only project, so the wizard opens at the PRD.
+  await expect(page).toHaveURL(/\/setup\?project=e2e-wizard-[0-9a-f]{6}$/u);
+  await expect(current(page)).toContainText(fresh.toolsOk ? "आपका PRD" : "टूल");
   await page.screenshot({ path: `${SHOTS}setup-dark-hi.png`, fullPage: true });
   await step(page, /आपका PRD/).click();
-  await page.getByRole("button", { name: "पूरा करें और PRD जोड़ें" }).click();
+  const finish = page.getByRole("button", { name: "पूरा करें और PRD जोड़ें" });
+  if (!fresh.toolsOk) {
+    // A required tool is missing on this runner: finishing waits for it, and says so.
+    await expect(finish).toBeDisabled();
+    await expect(page.getByText("ऊपर के कुछ चरण अभी बाकी हैं।")).toBeVisible();
+    return;
+  }
+  await finish.click();
   await expect(page).toHaveURL(/\/p\/e2e-wizard-[0-9a-f]{6}\/prd$/u);
-  // The machine is set up now: the Lobby no longer sends it to the wizard.
+  // The machine is set up now: the Lobby asks, and stays.
+  const asked = lobbyAsked(page);
   await page.goto(`${fresh.url}/`);
-  await page.locator("h1").first().waitFor();
+  await asked;
+  await expect(page.getByRole("heading", { name: "प्रोजेक्ट", level: 2 })).toBeVisible();
   await expect(page).toHaveURL(`${fresh.url}/`);
+});
+
+test("“Set up a project” starts a new repository, not the existing one", async ({ page }) => {
+  await open(page, "/setup?new=1");
+  await step(page, /Repository/).click();
+  await expect(page.getByRole("button", { name: "Connect this folder" })).toBeVisible();
 });

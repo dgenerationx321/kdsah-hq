@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { useT } from "../../app/prefs.js";
 import { Button } from "../../components/Button.js";
 import { DataPanel } from "../../components/Panel.js";
@@ -22,12 +22,30 @@ export const StepFrame = ({
   nextLabel?: MessageKey;
 }) => {
   const t = useT();
+  const checked = useRef<HTMLParagraphElement>(null);
+  const wasDone = useRef(done);
+  // Done just now (the button pressed is gone): focus lands on what says so, not on the page.
+  useEffect(() => {
+    if (done && !wasDone.current) checked.current?.focus();
+    wasDone.current = done;
+  }, [done]);
   return (
-    <DataPanel title={t(titleKey)}>
+    <DataPanel
+      title={
+        <span tabIndex={-1} className="outline-none" data-step-heading>
+          {t(titleKey)}
+        </span>
+      }
+    >
       <div className="flex flex-col gap-5" data-testid="setup-step">
         <p className="max-w-prose text-sm text-text-muted">{t(leadKey)}</p>
         {done ? (
-          <p className="inline-flex items-center gap-2 text-sm font-medium" role="status">
+          <p
+            ref={checked}
+            tabIndex={-1}
+            className="inline-flex items-center gap-2 text-sm font-medium outline-none"
+            role="status"
+          >
             <StatusGlyph status="passed" />
             <span>{t("setup.verified")}</span>
           </p>

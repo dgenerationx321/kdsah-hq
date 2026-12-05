@@ -201,9 +201,11 @@ export const PasskeyStep = ({
 /** Optional: Telegram (§1.18), the same panel as Settings. */
 export const TelegramStep = ({
   state,
+  onChanged,
   onNext,
 }: {
   state: SetupStateView | undefined;
+  onChanged: () => void;
   onNext: () => void;
 }) => (
   <StepFrame
@@ -212,7 +214,7 @@ export const TelegramStep = ({
     done={state?.telegram.paired === true}
     onNext={onNext}
   >
-    <TelegramSection />
+    <TelegramSection onStatus={onChanged} />
   </StepFrame>
 );
 
