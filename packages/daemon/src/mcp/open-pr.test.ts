@@ -15,22 +15,22 @@ afterEach(async () => {
 
 const BRANCH = "meera/M1-T01-add-greeting";
 
-/** A provider that records what HQ asked it to open. */
-const recording = () => {
-  const prs: PR[] = [];
+/** A provider that records what HQ asked it to open (seeded with earlier PRs if given). */
+const recording = (earlier: PR[] = []) => {
+  const prs: PR[] = [...earlier];
   const provider = {
     kind: "github",
     listPullRequests: () => Promise.resolve([...prs]),
     createPullRequest: (input: { branch: string; title: string; body: string }) => {
       const pr: PR = {
-        number: prs.length + 1,
+        number: 100 + prs.length,
         branch: input.branch,
         title: input.title,
         body: input.body,
         state: "open",
         headSha: "a".repeat(40),
         updatedAt: "2026-12-05T10:00:00.000Z",
-        url: `https://github.com/acme/app/pull/${String(prs.length + 1)}`,
+        url: `https://github.com/acme/app/pull/${String(100 + prs.length)}`,
       };
       prs.push(pr);
       return Promise.resolve(pr);
@@ -58,9 +58,14 @@ describe("open_pr", () => {
     await meera.callTool({ name: "get_my_task", arguments: {} });
     const opened = await meera.callTool({ name: "open_pr", arguments: args });
     expect(resultJson<{ number: number; existed: boolean }>(opened)).toMatchObject({
-      number: 1,
+      number: 100,
       existed: false,
     });
+    // Recorded for the audit.
+    const used = [...w.runtime.store.since(0)].filter(
+      (e) => e.type === "tool.used" && e.tool === "open_pr",
+    );
+    expect(used).toHaveLength(1);
     expect(prs[0]).toMatchObject({
       branch: BRANCH,
       title: "[M1-T01] Add greeting file",
@@ -97,5 +102,52 @@ describe("open_pr", () => {
     expect(prTitle("M1-T01", "[M1-T01] Add greeting file")).toBe("[M1-T01] Add greeting file");
     // Another task's id is replaced: HQ links the PR by its title (§1.11).
     expect(prTitle("M1-T01", "[M2-T09] Add greeting file")).toBe("[M1-T01] Add greeting file");
+  });
+
+  it("an earlier attempt's merged PR on the same branch is not this attempt's: a new one opens", async () => {
+    const merged: PR = {
+      number: 7,
+      branch: BRANCH,
+      title: "[M1-T01] Add greeting file",
+      state: "merged",
+      headSha: "b".repeat(40),
+      updatedAt: "2026-12-01T10:00:00.000Z",
+    };
+    const { prs, providers } = recording([merged]);
+    const w = await createAgentWorld(h, { providers });
+    const meera = await w.mcp(w.tokens.meera);
+    await meera.callTool({ name: "get_my_task", arguments: {} });
+    const opened = await meera.callTool({
+      name: "open_pr",
+      arguments: { taskId: "M1-T01", title: "Add greeting file" },
+    });
+    expect(resultJson<{ existed: boolean }>(opened).existed).toBe(false);
+    expect(prs.filter((pr) => pr.state === "open")).toHaveLength(1);
+  });
+
+  it("two calls at once open one PR", async () => {
+    const { prs, providers } = recording();
+    const w = await createAgentWorld(h, { providers });
+    const meera = await w.mcp(w.tokens.meera);
+    await meera.callTool({ name: "get_my_task", arguments: {} });
+    const args = { taskId: "M1-T01", title: "Add greeting file" };
+    const second = await w.mcp(w.tokens.meera);
+    await Promise.all([
+      meera.callTool({ name: "open_pr", arguments: args }),
+      second.callTool({ name: "open_pr", arguments: args }),
+    ]);
+    expect(prs).toHaveLength(1);
+  });
+
+  it("without a provider for the project it says so", async () => {
+    const w = await createAgentWorld(h);
+    const meera = await w.mcp(w.tokens.meera);
+    await meera.callTool({ name: "get_my_task", arguments: {} });
+    const res = await meera.callTool({
+      name: "open_pr",
+      arguments: { taskId: "M1-T01", title: "Add greeting file" },
+    });
+    expect(res.isError).toBe(true);
+    expect(resultText(res)).toContain("cannot open pull requests");
   });
 });

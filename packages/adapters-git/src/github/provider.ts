@@ -242,6 +242,15 @@ export const createGithubProvider = (input: {
       return pulls.map((p) => toPr(parse(PullSchema, p, "a PR in the list")));
     },
 
+    async pullRequestsForBranch(branch) {
+      // `head=owner:branch`: this repository's branch only, never a fork's of the same name.
+      const head = encodeURIComponent(`${input.owner}:${branch}`);
+      const pulls = await client.pages(`${repoPath}/pulls?state=all&head=${head}&per_page=100`, {
+        maxPages: 1,
+      });
+      return pulls.map((p) => toPr(parse(PullSchema, p, "a PR of the branch")));
+    },
+
     async getReviews(n) {
       const reviews = await client.pages(`${repoPath}/pulls/${String(n)}/reviews?per_page=100`);
       return reviews.flatMap((raw) => {

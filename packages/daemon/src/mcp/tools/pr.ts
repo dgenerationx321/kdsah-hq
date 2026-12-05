@@ -1,5 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { HqError, openPr, type OpenPrInput } from "@kdsah-hq/shared";
+import { HqError, openPr, type GitProvider, type OpenPrInput, type PR } from "@kdsah-hq/shared";
 import { currentTask } from "../../agents/identify.js";
 import { guardAsync, ok, parseInput, type ToolContext } from "./common.js";
 
@@ -7,6 +7,42 @@ import { guardAsync, ok, parseInput, type ToolContext } from "./common.js";
 export const prTitle = (taskId: string, title: string): string => {
   const rest = title.replace(/^\[M\d+-T\d+\]\s*/u, "").trim();
   return `[${taskId}] ${rest === "" ? taskId : rest}`;
+};
+
+/**
+ * This attempt's PR on the branch: the one HQ linked to the task, else an open one. A merged or closed PR
+ * of an earlier attempt (a reverted task works on a branch of the same name) is not this attempt's.
+ */
+const current = async (
+  provider: GitProvider,
+  branch: string,
+  linked: number | undefined,
+): Promise<PR | undefined> => {
+  const prs =
+    provider.pullRequestsForBranch === undefined
+      ? (await provider.listPullRequests()).filter((pr) => pr.branch === branch)
+      : await provider.pullRequestsForBranch(branch);
+  return prs.find((pr) => pr.number === linked) ?? prs.find((pr) => pr.state === "open");
+};
+
+/** One open_pr at a time per branch: a retried call waits for the first instead of racing it. */
+const inFlight = new Map<string, Promise<{ pr: PR; existed: boolean }>>();
+const openOnce = async (
+  key: string,
+  work: () => Promise<{ pr: PR; existed: boolean }>,
+): Promise<{ pr: PR; existed: boolean }> => {
+  const running = inFlight.get(key);
+  if (running !== undefined) {
+    const { pr } = await running;
+    return { pr, existed: true };
+  }
+  const promise = work();
+  inFlight.set(key, promise);
+  try {
+    return await promise;
+  } finally {
+    inFlight.delete(key);
+  }
 };
 
 /**
@@ -46,33 +82,38 @@ export const registerPrTools = (server: McpServer, ctx: ToolContext): void => {
           fix: "Tell the lead with send_message; the user may need to connect a repository token.",
         });
       }
-      // Any PR for this branch (open, merged or closed) is the answer: work is never proposed twice.
-      const existing = (await provider.listPullRequests()).find((pr) => pr.branch === branch);
-      if (existing !== undefined) {
-        return ok({
-          number: existing.number,
-          url: existing.url,
-          state: existing.state,
-          existed: true,
-        });
-      }
-      const pr = await provider.createPullRequest({
-        branch,
-        title: prTitle(task.id, args.title),
-        body: `${args.body.trim()}\n\nHQ-Task: ${task.id}`.trim(),
+      const pr = await openOnce(`${caller.projectId}/${branch}`, async () => {
+        const existing = await current(provider, branch, task.prNumber);
+        if (existing !== undefined) return { pr: existing, existed: true };
+        try {
+          const created = await provider.createPullRequest({
+            branch,
+            title: prTitle(task.id, args.title),
+            body: `${args.body.trim()}\n\nHQ-Task: ${task.id}`.trim(),
+          });
+          return { pr: created, existed: false };
+        } catch (error) {
+          // Opened meanwhile (another call, a lost answer): the provider refuses a second; that one is it.
+          const now = await current(provider, branch, task.prNumber);
+          if (now !== undefined) return { pr: now, existed: true };
+          throw error;
+        }
       });
+      if (pr.existed) {
+        return ok({ number: pr.pr.number, url: pr.pr.url, state: pr.pr.state, existed: true });
+      }
       runtime.store.append(
         {
           type: "tool.used",
           agentId: agent.id,
           taskId: task.id,
           tool: "open_pr",
-          target: `#${String(pr.number)}`,
+          target: `#${String(pr.pr.number)}`,
         },
         { actor: agent.id },
       );
       ctx.reconcile?.();
-      return ok({ number: pr.number, url: pr.url, state: pr.state, existed: false });
+      return ok({ number: pr.pr.number, url: pr.pr.url, state: pr.pr.state, existed: false });
     }),
   );
 };

@@ -218,7 +218,7 @@ export type WriteHandoffInput = z.infer<typeof writeHandoff>;
  */
 export const openPr = z.object({
   taskId: TaskIdSchema,
-  title: z.string().trim().min(5, { error: "must be at least 5 characters" }).max(200),
+  title: z.string().trim().min(1).max(200),
   body: z.string().max(20_000).default(""),
 });
 export type OpenPrInput = z.infer<typeof openPr>;

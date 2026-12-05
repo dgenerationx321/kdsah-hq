@@ -251,9 +251,13 @@ describe("fake agent as a real detached process", () => {
 
 describe("review of PR #12", () => {
   it("a resumed agent whose PR was already merged opens no second PR and pushes nothing", async () => {
-    const { run, bare } = await setup();
+    const { run, bare, runtime } = await setup();
     expect(await run()).toBe(0);
     const provider = createLocalBareGitProvider({ bare });
+    // HQ links the PR to the task as its poller would (this test runs no poller)…
+    const pr = (await provider.listPullRequests())[0];
+    runtime.store.append(ev("pr.opened", { headSha: pr?.headSha }), { actor: "hq" });
+    // …then the user merges it.
     await provider.merge(1);
     const mainBefore = (await runGit(["rev-parse", "main"], { cwd: bare })).stdout;
     expect(await run()).toBe(0);

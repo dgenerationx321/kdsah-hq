@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { createGitlabClient } from "../gitlab/client.js";
 import { createGitlabRepository } from "../gitlab/admin.js";
+import { createGitlabProvider } from "../gitlab/provider.js";
+import { createGithubProvider } from "./provider.js";
 import { createGithubClient, createRateBudget, type FetchLike } from "./client.js";
 import { createGithubRepository } from "./admin.js";
 
@@ -96,5 +98,58 @@ describe("createGitlabRepository", () => {
     await expect(
       createGitlabRepository(client(fetchFn), { owner: "nope", name: "x", visibility: "private" }),
     ).rejects.toThrow();
+  });
+});
+
+describe("pull requests of one branch (open_pr, ADR 0066)", () => {
+  it("GitHub asks for this repository's branch only (owner:branch)", async () => {
+    const { fetchFn, seen } = replay("https://api.github.com", {
+      "GET /repos/acme/shop/pulls?state=all&head=acme%3Ameera%2FM1-T01-x&per_page=100": {
+        status: 200,
+        body: [],
+      },
+    });
+    const provider = createGithubProvider({
+      owner: "acme",
+      repo: "shop",
+      client: createGithubClient({
+        token: () => Promise.resolve("t"),
+        budget: createRateBudget(),
+        fetch: fetchFn,
+      }),
+    });
+    expect(await provider.pullRequestsForBranch?.("meera/M1-T01-x")).toEqual([]);
+    expect(seen).toHaveLength(1);
+  });
+
+  it("GitLab leaves out a fork's MR from a branch of the same name", async () => {
+    const mr = (iid: number, sourceProject: number) => ({
+      iid,
+      title: "[M1-T01] x",
+      description: null,
+      state: "opened",
+      sha: "a".repeat(40),
+      web_url: `https://gitlab.com/acme/shop/-/merge_requests/${String(iid)}`,
+      updated_at: "2026-12-05T10:00:00Z",
+      source_branch: "meera/M1-T01-x",
+      target_branch: "main",
+      source_project_id: sourceProject,
+      project_id: 5,
+    });
+    const { fetchFn } = replay("https://gitlab.com/api/v4", {
+      "GET /projects/acme%2Fshop/merge_requests?state=all&source_branch=meera%2FM1-T01-x&per_page=100":
+        { status: 200, body: [mr(1, 99), mr(2, 5)] },
+    });
+    const provider = createGitlabProvider({
+      project: "acme/shop",
+      client: createGitlabClient({
+        token: () => Promise.resolve("t"),
+        budget: createRateBudget(100, "GitLab"),
+        baseUrl: "https://gitlab.com",
+        fetch: fetchFn,
+      }),
+    });
+    const prs = (await provider.pullRequestsForBranch?.("meera/M1-T01-x")) ?? [];
+    expect(prs.map((pr) => pr.number)).toEqual([2]);
   });
 });

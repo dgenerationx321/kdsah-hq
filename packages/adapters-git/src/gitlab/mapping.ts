@@ -27,6 +27,8 @@ export const MrSchema = z.looseObject({
   updated_at: z.string(),
   source_branch: z.string(),
   target_branch: z.string(),
+  source_project_id: z.number().int().optional(),
+  project_id: z.number().int().optional(),
   head_pipeline: z
     .looseObject({ status: z.string(), sha: z.string().nullish(), ref: z.string().nullish() })
     .nullish(),
