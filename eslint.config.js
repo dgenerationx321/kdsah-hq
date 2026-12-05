@@ -54,6 +54,23 @@ const officeImports = {
     ],
   },
 };
+/** The Telegram notifier (ADR 0062) is an adapter: it imports only `shared`, never HQ's other packages. */
+const telegramImports = {
+  files: ["packages/notify-telegram/src/**/*.ts"],
+  rules: {
+    "no-restricted-imports": [
+      "error",
+      {
+        patterns: [
+          {
+            group: ["@kdsah-hq/*", "!@kdsah-hq/shared", "!@kdsah-hq/shared/*"],
+            message: "notify-telegram imports only @kdsah-hq/shared (ADR 0062).",
+          },
+        ],
+      },
+    ],
+  },
+};
 const officeEnginePurity = {
   files: ["packages/office/src/{layout,path,sprites,life}/**/*.ts"],
   ignores: ["**/*.test.ts"],
@@ -210,6 +227,7 @@ export default tseslint.config(
   corePurity,
   officeImports,
   officeEnginePurity,
+  telegramImports,
   uiRules,
   playwrightSetup,
   {

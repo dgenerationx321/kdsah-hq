@@ -179,7 +179,9 @@ export interface Notification {
 export type NotificationAction =
   | { kind: "pause"; projectId: string }
   | { kind: "resume"; projectId: string }
-  | { kind: "emergency-stop"; projectId: string };
+  | { kind: "emergency-stop"; projectId: string }
+  /** Every agent in every project (§2.3 `POST /api/emergency-stop`, ADR 0031). */
+  | { kind: "emergency-stop-all" };
 
 // ---------------------------------------------------------------- core ports
 

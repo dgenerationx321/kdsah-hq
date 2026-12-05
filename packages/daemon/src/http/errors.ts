@@ -19,6 +19,8 @@ const STATUS: Partial<Record<HqErrorCode, number>> = {
   DAEMON_STARTING: 409,
   DAEMON_OUTDATED: 409,
   PR_NOT_OPEN: 409,
+  // Telegram (or another notifier) failed or refused the bot token: never a 401, which signs the browser out.
+  NOTIFY_FAILED: 502,
   DAEMON_UNRESPONSIVE: 409,
   REQUEST_TOO_LARGE: 413,
   UNSUPPORTED_MEDIA_TYPE: 415,

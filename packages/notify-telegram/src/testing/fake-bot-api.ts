@@ -16,8 +16,10 @@ export interface FakeBotApi {
   answered: { callback_query_id: string; text: string }[];
   /** Every request path it saw (to check the token never shows up anywhere else). */
   paths: string[];
-  /** A user writes in a chat. */
-  userWrites(chatId: number, text: string): void;
+  /** A user writes in a chat (a private one unless said). */
+  userWrites(chatId: number, text: string, chatType?: "private" | "group" | "supergroup"): void;
+  /** Any update at all (to send odd ones). */
+  raw(update: Record<string, unknown>): void;
   /** A user taps a button on one of HQ's messages. */
   userTaps(chatId: number, data: string): void;
   /** The next getUpdates calls fail (to test retries and redaction). */
@@ -40,6 +42,7 @@ export const startFakeBotApi = async (
   let nextId = 1;
   let messageId = 1;
   let failures = 0;
+  let polling = 0;
   let failStatus = 500;
   const wake = (): void => {
     for (const w of waiters.splice(0)) w();
@@ -97,23 +100,45 @@ export const startFakeBotApi = async (
             });
             return;
           }
+          // Telegram allows one long poll per bot at a time.
+          if (polling > 0) {
+            reply(res, 409, {
+              ok: false,
+              error_code: 409,
+              description: "Conflict: terminated by other getUpdates request",
+            });
+            return;
+          }
           const offset = typeof args.offset === "number" ? args.offset : 0;
           const timeout = typeof args.timeout === "number" ? args.timeout : 0;
+          if (offset < 0) {
+            // Only the last updates; the ones before are forgotten (as Telegram does).
+            const keep = updates.slice(offset);
+            updates.splice(0, updates.length, ...keep);
+            reply(res, 200, { ok: true, result: keep });
+            return;
+          }
+          // Asking from an offset confirms (and forgets) every update before it.
+          const confirmed = updates.filter((u) => u.update_id < offset).length;
+          updates.splice(0, confirmed);
           const ready = (): typeof updates => updates.filter((u) => u.update_id >= offset);
           if (ready().length === 0 && timeout > 0) {
+            polling += 1;
             await new Promise<void>((resolve) => {
               const timer = setTimeout(resolve, timeout * 1000);
               waiters.push(() => {
                 clearTimeout(timer);
                 resolve();
               });
-              req.on("close", () => {
+              // The client went away (an aborted long poll).
+              res.on("close", () => {
                 clearTimeout(timer);
                 resolve();
               });
             });
+            polling -= 1;
           }
-          reply(res, 200, { ok: true, result: ready() });
+          if (!res.writableEnded && !res.destroyed) reply(res, 200, { ok: true, result: ready() });
           return;
         }
         case "sendMessage":
@@ -146,8 +171,11 @@ export const startFakeBotApi = async (
     sent,
     answered,
     paths,
-    userWrites(chatId, text) {
-      push({ message: { message_id: messageId++, chat: { id: chatId, type: "private" }, text } });
+    userWrites(chatId, text, chatType = "private") {
+      push({ message: { message_id: messageId++, chat: { id: chatId, type: chatType }, text } });
+    },
+    raw(update) {
+      push(update);
     },
     userTaps(chatId, data) {
       push({
