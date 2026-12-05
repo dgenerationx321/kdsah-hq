@@ -1131,9 +1131,7 @@ describe("an assigned agent left idle (ADR 0047)", () => {
       "the agent to take up its task",
       30_000,
     );
-    // Real agent processes start here: under a full parallel run that takes longer than the unit
-    // default (30 s), so the test gets the time its own waits allow.
-  }, 120_000);
+  });
 
   it("is left alone while the project is paused", async () => {
     const s = await setup({ paused: true, wiring: { assignedRetryMs: 100, scheduleMs: 50 } });

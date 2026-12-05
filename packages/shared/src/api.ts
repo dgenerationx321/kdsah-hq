@@ -3,7 +3,7 @@ import { HQ_ERROR_CODES } from "./errors.js";
 import { AgentIdSchema, OpaqueIdSchema, ProjectIdSchema, Sha256Schema } from "./ids.js";
 import { ProjectSettingsSchema, type ProjectSettings } from "./config/project-settings.js";
 import { NotificationSettingsSchema, type NotificationSettings } from "./config/settings-json.js";
-import { SandboxModeSchema, type SandboxMode } from "./states.js";
+import { SandboxModeSchema, type SandboxMode, type TaskStatus } from "./states.js";
 import { JsonValueSchema, StackDomainDecisionSchema, type StoredEvent } from "./events/index.js";
 import type {
   AccessRequestRow,
@@ -542,14 +542,15 @@ export const SetupTestRunBodySchema = z.strictObject({
     .trim()
     .min(1)
     .max(200)
-    .refine((l) => !/[\r\n]/u.test(l), { error: "must be a single line" }),
+    // No line or paragraph separator or control character: one line in every viewer.
+    .refine((l) => !/[\p{Cc}\u2028\u2029]/u.test(l), { error: "must be a single line of text" }),
 });
 export type SetupTestRunBody = z.infer<typeof SetupTestRunBodySchema>;
 
 /** The setup test run as the wizard shows it. */
 export interface SetupTestRunView {
   taskId: string;
-  status: string;
+  status: TaskStatus;
   prNumber?: number;
 }
 

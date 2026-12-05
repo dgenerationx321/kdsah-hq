@@ -906,9 +906,12 @@ export const hi: Messages = {
   "setup.testrun.status.waiting": "लीड के शुरू करने का इंतज़ार है…",
   "setup.testrun.status.working": "लीड पंक्ति जोड़ रहा है…",
   "setup.testrun.status.blocked": "लीड अटक गया है; वह आपसे इनबॉक्स में पूछेगा।",
+  "setup.testrun.status.checks": "पुल रिक्वेस्ट #{pr} पर HQ की जाँच चल रही है…",
   "setup.testrun.status.review": "पुल रिक्वेस्ट #{pr} तैयार है: इसे इनबॉक्स से अपनी पासकी से मर्ज करें।",
   "setup.testrun.status.done": "पूरा: पुल रिक्वेस्ट #{pr} मर्ज हो गई। पूरा चक्र काम करता है।",
-  "setup.testrun.status.cancelled": "टेस्ट रन रद्द हुआ।",
+  "setup.testrun.status.cancelled":
+    "टेस्ट रन रद्द हुआ। उसकी पुल रिक्वेस्ट, अगर खुली थी, GitHub या GitLab पर रहती है; उसे आप बंद कर सकते हैं।",
+  "setup.testrun.cancel": "टेस्ट रन रद्द करें",
   "setup.testrun.openInbox": "इनबॉक्स खोलें",
   "setup.telegram.lead": "वैकल्पिक: फ़ोन से HQ पर नज़र रखें। बाद में सेटिंग में भी जोड़ सकते हैं।",
   "setup.prd.lead":

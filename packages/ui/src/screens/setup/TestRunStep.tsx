@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { SetupStateView } from "@kdsah-hq/shared";
+import type { SetupStateView, TaskStatus } from "@kdsah-hq/shared";
 import { errorText, type ErrorText } from "../../app/errors.js";
 import { ErrorNote } from "../../app/passkey.js";
 import { useT } from "../../app/prefs.js";
@@ -14,13 +14,16 @@ import { StepFrame } from "./StepFrame.js";
 const WATCH_MS = 3_000;
 
 /** A task status in plain words. */
-const STATUS_TEXT: Record<string, MessageKey> = {
+const STATUS_TEXT: Record<TaskStatus, MessageKey> = {
   todo: "setup.testrun.status.waiting",
   assigned: "setup.testrun.status.waiting",
   in_progress: "setup.testrun.status.working",
   blocked: "setup.testrun.status.blocked",
-  in_review: "setup.testrun.status.review",
+  checks: "setup.testrun.status.checks",
+  gates: "setup.testrun.status.checks",
+  ready_to_merge: "setup.testrun.status.review",
   done: "setup.testrun.status.done",
+  reverted: "setup.testrun.status.cancelled",
   cancelled: "setup.testrun.status.cancelled",
 };
 
@@ -55,6 +58,24 @@ export const TestRunStep = ({
     };
   }, [running, onChanged]);
 
+  const cancel = async (): Promise<void> => {
+    const api = hq.api();
+    if (api === undefined || project === undefined) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      await api.send(
+        "POST",
+        `/api/projects/${encodeURIComponent(project.id)}/setup/test-run/cancel`,
+      );
+      onChanged();
+    } catch (e) {
+      setError(errorText(t, e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const start = async (): Promise<void> => {
     const api = hq.api();
     if (api === undefined || project === undefined) return;
@@ -86,11 +107,9 @@ export const TestRunStep = ({
       ) : running ? (
         <div className="flex flex-col gap-2" data-testid="setup-testrun">
           <p className="text-sm" role="status">
-            {t(STATUS_TEXT[run.status] ?? "setup.testrun.status.working", {
-              pr: run.prNumber ?? "",
-            })}
+            {t(STATUS_TEXT[run.status], { pr: run.prNumber ?? "" })}
           </p>
-          {run.status === "in_review" && project !== undefined ? (
+          {run.status === "ready_to_merge" && project !== undefined ? (
             <Link
               href={projectPath(project.id, "inbox")}
               className="w-fit text-sm text-accent underline underline-offset-2"
@@ -98,6 +117,11 @@ export const TestRunStep = ({
               {t("setup.testrun.openInbox")}
             </Link>
           ) : null}
+          <div>
+            <Button variant="ghost" disabled={busy} onClick={() => void cancel()}>
+              {t("setup.testrun.cancel")}
+            </Button>
+          </div>
         </div>
       ) : (
         <div className="flex flex-col gap-3">

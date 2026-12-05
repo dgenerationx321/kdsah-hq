@@ -68,6 +68,7 @@ export const tasksProjection: Projection<TasksState> = {
       }
       case "task.revised": {
         const row = existing(state, e.taskId);
+        if (row.origin !== undefined) throw illegal(`Task ${e.taskId} is the setup test run`);
         if (row.status !== "todo") {
           throw illegal(`Task ${e.taskId} is ${row.status}; only a todo task can be revised`);
         }

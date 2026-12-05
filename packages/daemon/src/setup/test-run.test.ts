@@ -1,8 +1,14 @@
 import { afterEach, describe, expect, it } from "vitest";
-import type { RegisterProjectResult, TasksState } from "@kdsah-hq/shared";
+import type {
+  ActionsState,
+  RegisterProjectResult,
+  TaskNumbersState,
+  TaskStatus,
+  TasksState,
+} from "@kdsah-hq/shared";
 import { addPasskey } from "../testing/approvals-kit.js";
 import { createHarness } from "../testing/harness.js";
-import { openTestRun, testRunEvents } from "./test-run.js";
+import { cancelTestRunEvents, openTestRun, testRunEvents } from "./test-run.js";
 
 /** The setup test run's task and its start conditions (§1.17, OQ-32, ADR 0067). */
 
@@ -14,7 +20,7 @@ afterEach(async () => {
 
 describe("testRunEvents", () => {
   it("one task for the lead, README.md only, the line in its body, and a message to the lead", () => {
-    const events = testRunEvents({}, "Built with KDSah-HQ.");
+    const events = testRunEvents({}, {}, "Built with KDSah-HQ.");
     expect(events[0]).toMatchObject({
       type: "task.created",
       taskId: "M0-T01",
@@ -30,8 +36,21 @@ describe("testRunEvents", () => {
     expect(events[1]).toMatchObject({ type: "message.sent", toId: "lead", fromId: "hq" });
   });
 
+  it("a test run whose revert is pending is not open (the lead is not sent back to it)", () => {
+    const tasks = {
+      "M0-T01": {
+        id: "M0-T01",
+        origin: "setup-test-run",
+        status: "todo",
+        revertPr: 9,
+        createdAt: "2026-12-05T10:00:00.000Z",
+      },
+    } as unknown as TasksState;
+    expect(openTestRun(tasks)).toBeUndefined();
+  });
+
   it("refuses a second while one is open, and numbers the next after it is done", () => {
-    const row = (status: string) =>
+    const row = (status: TaskStatus) =>
       ({
         "M0-T01": {
           id: "M0-T01",
@@ -40,9 +59,10 @@ describe("testRunEvents", () => {
           createdAt: "2026-12-05T10:00:00.000Z",
         },
       }) as unknown as TasksState;
-    expect(openTestRun(row("in_review"))?.id).toBe("M0-T01");
-    expect(() => testRunEvents(row("in_review"), "x")).toThrow(/already under way/u);
-    expect(testRunEvents(row("done"), "x")[0]).toMatchObject({ taskId: "M0-T02" });
+    const numbers = { M0: { milestoneId: "M0", highest: 1 } } as unknown as TaskNumbersState;
+    expect(openTestRun(row("ready_to_merge"))?.id).toBe("M0-T01");
+    expect(() => testRunEvents(row("ready_to_merge"), numbers, "x")).toThrow(/already under way/u);
+    expect(testRunEvents(row("done"), numbers, "x")[0]).toMatchObject({ taskId: "M0-T02" });
   });
 });
 
@@ -58,6 +78,10 @@ describe("POST /api/projects/:id/setup/test-run", () => {
     expect((await start("two\nlines")).status).toBe(400);
     expect((await start("Built with KDSah-HQ.")).body.message).toContain("passkey");
     await addPasskey(h, daemon);
+    expect((await start("Built with KDSah-HQ.")).body.message).toContain("AI account");
+    await h.api(daemon, "/api/accounts", {
+      body: { provider: "anthropic", kind: "subscription", label: "Claude" },
+    });
     expect((await start("Built with KDSah-HQ.")).body.message).toContain("where agents run");
     await h.api(daemon, "/api/settings", { method: "PUT", body: { sandboxMode: "lite" } });
     const noAgents = await start("Built with KDSah-HQ.");
@@ -65,5 +89,29 @@ describe("POST /api/projects/:id/setup/test-run", () => {
     expect(noAgents.body.message).toContain("no agents");
     // Nothing was recorded by any refusal.
     expect(openTestRun(daemon.registry.runtime(id).engine.state("tasks"))).toBeUndefined();
+  });
+});
+
+describe("cancelTestRunEvents (OQ-33)", () => {
+  it("cancels the open test run, closes its merge item and tells the lead; nothing to cancel otherwise", () => {
+    const tasks = {
+      "M0-T01": {
+        id: "M0-T01",
+        origin: "setup-test-run",
+        status: "ready_to_merge",
+        createdAt: "2026-12-05T10:00:00.000Z",
+      },
+    } as unknown as TasksState;
+    const actions = {
+      act_merge9: { id: "act_merge9", kind: "merge", status: "open", taskId: "M0-T01" },
+      act_other: { id: "act_other", kind: "merge", status: "open", taskId: "M1-T01" },
+    } as unknown as ActionsState;
+    const events = cancelTestRunEvents(tasks, actions);
+    expect(events).toEqual([
+      { type: "action.resolved", actionId: "act_merge9", resolution: "denied", by: "user" },
+      { type: "task.status", taskId: "M0-T01", from: "ready_to_merge", to: "cancelled" },
+      expect.objectContaining({ type: "message.sent", toId: "lead" }),
+    ]);
+    expect(() => cancelTestRunEvents({}, {})).toThrow(/No test run/u);
   });
 });

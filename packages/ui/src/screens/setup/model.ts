@@ -60,6 +60,7 @@ export const blockedBy = (step: Step, facts: WizardFacts): Step | undefined => {
     return "repo";
   }
   if (step === "testrun" && !isDone("sandbox", facts)) return "sandbox";
+  if (step === "testrun" && !isDone("accounts", facts)) return "accounts";
   if ((step === "stack" || step === "testrun") && !isDone("passkey", facts)) return "passkey";
   return undefined;
 };

@@ -21,7 +21,7 @@ import type { ProjectRegistry, RegisterOutcome } from "../../projects/registry.j
 import { runSetupChecks, type CheckEnv } from "../../setup/checks.js";
 import { cloneRepository, newRepository } from "../../setup/repo.js";
 import { finishSetup, setupState } from "../../setup/state.js";
-import { testRunEvents } from "../../setup/test-run.js";
+import { cancelTestRunEvents, testRunEvents } from "../../setup/test-run.js";
 import { readMachineSettings } from "../../settings/machine.js";
 
 export interface SetupRouteDeps {
@@ -149,6 +149,11 @@ export const registerSetupRoutes = (app: FastifyInstance, deps: SetupRouteDeps):
         fix: "Create your passkey in the wizard first.",
       });
     }
+    if (deps.accounts.aiAccounts().length === 0) {
+      throw new HqError("CONFLICT", "Connect an AI account first", {
+        fix: "The lead needs a Claude or ChatGPT/OpenAI account to work with.",
+      });
+    }
     if (readMachineSettings(deps.home).sandboxMode === null) {
       throw new HqError("CONFLICT", "Choose where agents run first", {
         fix: "Pick Docker Sandboxes or Lite in the wizard.",
@@ -164,10 +169,25 @@ export const registerSetupRoutes = (app: FastifyInstance, deps: SetupRouteDeps):
         fix: "Resume it, then start the test run.",
       });
     }
-    const events = testRunEvents(runtime.engine.state("tasks"), parsed.data.line);
+    const events = testRunEvents(
+      runtime.engine.state("tasks"),
+      runtime.engine.state("taskNumbers"),
+      parsed.data.line,
+    );
     runtime.store.appendMany(events, { actor: "user" });
     const created = events[0];
     return reply.code(201).send({ taskId: created?.type === "task.created" ? created.taskId : "" });
+  });
+
+  // Cancelling it (OQ-33): no passkey, it only stops work.
+  app.post<{ Params: IdParams }>("/api/projects/:id/setup/test-run/cancel", (request) => {
+    const project = registry.get(request.params.id);
+    const runtime = registry.runtime(project.id);
+    runtime.store.appendMany(
+      cancelTestRunEvents(runtime.engine.state("tasks"), runtime.engine.state("actions")),
+      { actor: "user" },
+    );
+    return { cancelled: true };
   });
 
   app.post<{ Params: IdParams }>(

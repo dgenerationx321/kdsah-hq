@@ -67,8 +67,11 @@ describe("setup wizard model", () => {
     // The test run needs a project, a sandbox choice and a passkey (agents start only after one).
     expect(blockedBy("testrun", { state: state({ project }) })).toBe("sandbox");
     expect(blockedBy("testrun", { state: state({ project, sandboxMode: "lite" }) })).toBe(
-      "passkey",
+      "accounts",
     );
+    expect(
+      blockedBy("testrun", { state: state({ project, sandboxMode: "lite", aiAccounts: 1 }) }),
+    ).toBe("passkey");
   });
 
   it("steps run in §1.17 order, the PRD last", () => {

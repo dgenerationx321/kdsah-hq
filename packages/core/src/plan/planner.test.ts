@@ -261,3 +261,35 @@ describe("prioritize", () => {
     });
   });
 });
+
+describe("the setup test run is not the lead's plan (OQ-32, ADR 0067)", () => {
+  const testRun = {
+    type: "task.created",
+    taskId: "M0-T01",
+    milestoneId: "M0",
+    title: "Add a line to the README (setup test run)",
+    body: "The setup test run: add this exact line to the end of README.md.",
+    role: "lead",
+    origin: "setup-test-run",
+    files: ["README.md"],
+    needs: [],
+    shared: [],
+    size: "S",
+    acceptance: ["README.md ends with the line"],
+  };
+
+  it("M0 is reserved: the lead plans from M1", () => {
+    const outcome = draftMilestone(replay([]), { ...M1, milestoneId: "M0" as never });
+    expect(outcome).toMatchObject({ refused: expect.stringContaining("reserved") as unknown });
+  });
+
+  it("the lead cannot change or order the test-run task", () => {
+    const state = replay([testRun]);
+    expect(
+      reviseTask(state, { taskId: "M0-T01" as never, files: ["src/**"], reason: "wider" } as never),
+    ).toMatchObject({ refused: expect.stringContaining("setup test run") as unknown });
+    expect(prioritize(state, { taskIds: ["M0-T01" as never] })).toMatchObject({
+      refused: expect.stringContaining("setup test run") as unknown,
+    });
+  });
+});

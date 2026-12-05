@@ -1139,6 +1139,7 @@ The daemon binds to 127.0.0.1 only; browser calls carry the per-start browser to
 | GET    | `/api/setup/checks`                      | UI, CLI           | OS prerequisite checks with fix commands              |
 | GET    | `/api/setup/state`                       | UI                | What setup has done (each wizard step's tick, first run; ADR 0064) |
 | POST   | `/api/projects/:id/setup/test-run`       | UI                | Start the setup test run: the lead adds one line to README.md (OQ-32, ADR 0067) |
+| POST   | `/api/projects/:id/setup/test-run/cancel` | UI               | Cancel a started test run (OQ-33; no passkey)          |
 | POST   | `/api/setup/finish`                      | UI                | The wizard is finished on this machine                |
 | POST   | `/api/setup/clone` / `new`               | UI                | Connect a repository by cloning its address, or create a new one (ADR 0064) |
 | POST   | `/api/setup/projects/:id/access` / `protect` | UI            | The token's access; protect the default branch in one click (§1.11) |

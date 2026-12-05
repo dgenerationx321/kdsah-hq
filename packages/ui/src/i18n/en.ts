@@ -924,10 +924,13 @@ export const en = {
   "setup.testrun.status.waiting": "Waiting for the lead to start…",
   "setup.testrun.status.working": "The lead is adding the line…",
   "setup.testrun.status.blocked": "The lead is stuck; it will ask you in the Inbox.",
+  "setup.testrun.status.checks": "HQ's checks are running on pull request #{pr}…",
   "setup.testrun.status.review":
     "Pull request #{pr} is ready: merge it from the Inbox with your passkey.",
   "setup.testrun.status.done": "Done: pull request #{pr} is merged. The whole loop works.",
-  "setup.testrun.status.cancelled": "The test run was cancelled.",
+  "setup.testrun.status.cancelled":
+    "The test run was cancelled. Its pull request, if one was opened, stays on GitHub or GitLab for you to close.",
+  "setup.testrun.cancel": "Cancel the test run",
   "setup.testrun.openInbox": "Open the Inbox",
   "setup.telegram.lead": "Optional: follow HQ from your phone. You can pair later in Settings.",
   "setup.prd.lead":

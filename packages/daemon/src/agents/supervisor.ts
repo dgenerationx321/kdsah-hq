@@ -1750,6 +1750,12 @@ export const createAgentSupervisor = (deps: {
         `Task ${taskId} is ${task.status}; only a done task with a merged PR can be reverted`,
       );
     }
+    if (task.origin === "setup-test-run") {
+      // Reverting would send the lead to add the line again (ADR 0067).
+      throw new HqError("CONFLICT", "The setup test run is not reverted", {
+        fix: "Remove the line from README.md yourself if you do not want it.",
+      });
+    }
     const provider = runtimeFor(projectId).provider;
     const revert = await (provider.forUserAction?.() ?? provider).revert(task.prNumber);
     const current = project.engine.state("tasks")[taskId];

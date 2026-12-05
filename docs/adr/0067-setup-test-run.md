@@ -34,6 +34,19 @@ a PRD, and where the exception is enforced.
    repository. `GET /api/setup/state` carries the newest test run. The task shows on the Plan like any
    task.
 
+7. **Kept from being anything more** (review): the lead cannot draft milestone M0, change (`update_task`)
+   or order (`set_priority`) the test-run task, and the tasks projection refuses `task.revised` on it;
+   the task is never reverted (that would send the lead to add the line again; the user removes the line
+   if they do not want it); its numbering uses the usual task numbers; the line refuses every control
+   character and line or paragraph separator; the start needs an AI account too. While the test run is
+   open the lead's start prompt puts it first, before the usual spec or summary prompt.
+8. **Cancelling** (OQ-33, answered): `POST /api/projects/:id/setup/test-run/cancel`, no passkey — the task
+   is cancelled, its open merge item closed (denied), the lead told to stop; its PR, if any, stays on the
+   provider for the user to close. The wizard offers it while the test run runs.
+
+The SQL mirror of the tasks table has no `origin` column: the engine state is the source; nothing queries
+the mirror for it.
+
 ## Consequences
 
 - The lead's role file and §1.10 keep "never writes code"; §1.8 lists the lead for `get_my_task` and

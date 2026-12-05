@@ -43,6 +43,10 @@ const LEAD: FakeScriptInput = {
 describe("setup test run", () => {
   it("before any PRD: the lead adds the line through a PR the user merges with the passkey", async () => {
     const w = await createPhase2World(h, { lead: LEAD }, { hireLead: false });
+    // The lead needs an AI account to work with (the start checks it).
+    await h.api(w.daemon, "/api/accounts", {
+      body: { provider: "anthropic", kind: "subscription", label: "Claude" },
+    });
     const res = await h.api(w.daemon, `/api/projects/${w.projectId}/setup/test-run`, {
       body: { line: LINE },
     });
