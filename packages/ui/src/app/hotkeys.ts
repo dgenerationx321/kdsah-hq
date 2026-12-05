@@ -58,7 +58,8 @@ export const focusPlace = (target: Element | null): FocusPlace => {
     return TEXT_INPUTS.has(target.type) ? "editable" : "control";
   }
   if (target instanceof HTMLElement && target.isContentEditable) return "editable";
-  if (target.closest("[data-office-canvas]") !== null) return "body";
+  // The office canvas itself (not the HUD buttons floating over it) takes keys like the page body.
+  if (target.hasAttribute("data-office-canvas")) return "body";
   // A heading focused after a navigation (ADR 0049) is a place to read, not a control.
   if (target.hasAttribute("data-page-heading")) return "heading";
   return "control";

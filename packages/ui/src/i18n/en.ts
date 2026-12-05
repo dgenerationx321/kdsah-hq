@@ -807,6 +807,14 @@ export const en = {
   "office.label.one": "The office: 1 agent at work",
   "office.hint.noKeys":
     "Your team at work: click an agent for its task, messages and terminal. Home shows the same as lists.",
+  "office.loading": "The office is loading; here is the dashboard meanwhile.",
+  "office.milestoneDone": "Milestone done.",
+  "office.earned": "Achievement: {name}.",
+  "office.achievements": "Achievements",
+  "office.achievement.firstMerge": "First PR merged",
+  "office.achievement.zeroFailureMilestone": "A milestone with no failed round",
+  "office.achievement.hundredTasks": "100 tasks done",
+  "office.backAt": "back at {time}",
 } as const;
 
 export type MessageKey = keyof typeof en;

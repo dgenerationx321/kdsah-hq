@@ -106,9 +106,73 @@ test("the office shows what needs the user, and a click on an agent opens its dr
   await expect(page.getByRole("dialog", { name: "Kabir" })).toBeVisible();
 });
 
+test("the dashboard paints first while the office loads (§1.16)", async ({ page }) => {
+  // Hold the renderer's chunk back, so the loading moment can be seen.
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(/\/assets\/render-[^/]+\.js$/u, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.addInitScript(() => {
+    localStorage.setItem("hq.theme", "dark");
+    localStorage.setItem("hq.lang", "en");
+  });
+  await page.goto(`${env("HQ_E2E_URL")}/p/${env("HQ_E2E_DEMO")}#t=${env("HQ_E2E_TOKEN")}`);
+  const loading = page.getByTestId("office-loading");
+  await expect(loading).toBeVisible();
+  await expect(loading).toContainText("The office is loading");
+  await expect(loading.getByTestId("team-now")).toBeVisible();
+  release();
+  await expect(page.getByTestId("office")).toHaveAttribute("data-ready", "true", {
+    timeout: 20_000,
+  });
+  await expect(loading).toHaveCount(0);
+});
+
+test("labels over the canvas: the agent under the pointer and the selected one", async ({
+  page,
+}) => {
+  await open(page);
+  const office = page.getByTestId("office");
+  await expect.poll(async () => (await office.getAttribute("data-points")) ?? "{}").not.toBe("{}");
+  const points = JSON.parse((await office.getAttribute("data-points")) ?? "{}") as Record<
+    string,
+    { x: number; y: number }
+  >;
+  const meera = points.meera;
+  expect(meera).toBeDefined();
+  if (meera === undefined) return;
+  const box = await office.locator("canvas").boundingBox();
+  expect(box).not.toBeNull();
+  if (box === null) return;
+  await page.mouse.move(box.x + meera.x, box.y + meera.y);
+  await expect(page.getByTestId("office-marks")).toContainText("Meera");
+  // A number key selects an agent: its ring and its name stay after the drawer closes.
+  await page.mouse.move(box.x + 2, box.y + 2);
+  await office.focus();
+  await page.keyboard.press("2");
+  await expect(page.getByRole("dialog", { name: "Kabir" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(office).toHaveAttribute("data-selected", "kabir");
+  await expect(page.getByTestId("office-marks")).toContainText("Kabir");
+});
+
+test("achievements show, and night falls at night (§1.15)", async ({ page }) => {
+  await page.clock.install({ time: new Date("2026-12-05T23:30:00") });
+  await open(page);
+  // The demo has merged PRs: the first-merge achievement.
+  await expect(page.getByTestId("achievements")).toContainText("First PR merged");
+  await expect(page.getByTestId("office")).toHaveAttribute("data-shade", "0.4");
+});
+
 for (const theme of ["dark", "light"] as const) {
   for (const lang of ["en", "hi"] as const) {
     test(`Office screenshot (${theme}, ${lang})`, async ({ page }) => {
+      // Daytime, so the screenshots do not change with the clock (night shades the room).
+      await page.clock.install({ time: new Date("2026-12-05T11:00:00") });
       const violations = await watchCsp(page);
       await open(page, { theme, lang });
       await page.screenshot({ path: `${SHOTS}office-${theme}-${lang}.png`, fullPage: true });

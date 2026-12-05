@@ -1,4 +1,4 @@
-import { Container, Sprite } from "pixi.js";
+import { Container, Sprite, Texture } from "pixi.js";
 import type { Cue, GateName, ParcelStage, Scene, AgentScene } from "../life/director.js";
 import { GATES } from "../life/director.js";
 import { TILE, type Layout, type Point } from "../layout/types.js";
@@ -39,6 +39,8 @@ export interface LifeSummary {
 
 export interface Life {
   apply(scene: Scene, cues: readonly Cue[]): void;
+  /** Reduced motion turned on: anything still moving stops where it ends. */
+  settle(): void;
   /** What is shown now (for the screen's checks). */
   summary(): LifeSummary;
   /** Called every frame; true while something it animates moves (the office then runs at 60 fps). */
@@ -53,6 +55,18 @@ const TYPE_MS = 400;
 const PACE_MS = 1400;
 const PARCEL_TILES_PER_SECOND = 3;
 const FLY_MS = 700;
+/** The milestone celebration: a short burst, or a still star with reduced motion (§1.15 juice). */
+const CELEBRATE_MS = 1600;
+const STAR_MS = 4000;
+const CONFETTI = [0xf2a53a, 0x3fae7d, 0xe0604f, 0x5b8def, 0xf6f0e4];
+
+interface Bit {
+  sprite: Sprite;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+}
 
 interface Override {
   tile: Point;
@@ -107,6 +121,44 @@ export const createLife = (stage: Stage): Life => {
   let typeFrame: AgentFrame = "type-0";
   let paceClock = 0;
   let paceSide = false;
+  const bits: Bit[] = [];
+  let celebrateLeft = 0;
+  const star = new Sprite(textures.frame("prop:star"));
+  star.visible = false;
+  let starLeft = 0;
+  stage.bubbles.addChild(star);
+
+  /** Confetti over the whiteboard; with reduced motion, a still star for a few seconds instead. */
+  const celebrate = (): void => {
+    const board = stage.layout().furniture.find((f) => f.kind === "whiteboard");
+    if (board === undefined) return;
+    const cx = (board.x + board.w / 2) * TILE;
+    const cy = board.y * TILE + 4;
+    if (stage.reduced()) {
+      star.position.set(cx - 8, cy);
+      star.visible = true;
+      starLeft = STAR_MS;
+      return;
+    }
+    for (let i = 0; i < 28; i += 1) {
+      const s = new Sprite(Texture.WHITE);
+      s.width = 2;
+      s.height = 2;
+      s.tint = CONFETTI[i % CONFETTI.length] ?? 0xf2a53a;
+      stage.bubbles.addChild(s);
+      // Spread by index, not by chance: the same burst every time.
+      const angle = (Math.PI * 2 * i) / 28;
+      const speed = 40 + (i % 5) * 12;
+      bits.push({
+        sprite: s,
+        x: cx,
+        y: cy,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 50,
+      });
+    }
+    celebrateLeft = CELEBRATE_MS;
+  };
 
   /** A walkable tile beside a seat, for pacing and for the lead standing by a desk. */
   const besideSeat = (seat: Point): Point | undefined => {
@@ -378,6 +430,8 @@ export const createLife = (stage: Stage): Life => {
         if (by !== undefined && stage.has(cue.lead)) {
           queue(cue.lead, { tile: by, frame: "side-stand", bubble: "talk", ms: HANDOVER_MS });
         }
+      } else if (cue.kind === "celebrate") {
+        celebrate();
       } else if (cue.kind === "arrive" && stage.has(cue.agent) && !stage.reduced()) {
         // Hired: it appears at the front door and walks to its place.
         goals.delete(cue.agent);
@@ -397,6 +451,14 @@ export const createLife = (stage: Stage): Life => {
 
   return {
     apply,
+    settle() {
+      if (celebrateLeft > 0) {
+        for (const b of bits) b.sprite.destroy();
+        bits.length = 0;
+        celebrateLeft = 0;
+        celebrate();
+      }
+    },
     summary: () => ({
       bubbles: [...bubbleSprites.values()].filter((s) => s.visible).length,
       parcels: [...parcels.values()].filter((p) => p.sprite.visible).length,
@@ -455,6 +517,27 @@ export const createLife = (stage: Stage): Life => {
           }
         }
       }
+      // The celebration's confetti falls and fades; the still star stays a few seconds.
+      if (celebrateLeft > 0) {
+        celebrateLeft -= deltaMs;
+        const dt = deltaMs / 1000;
+        for (const b of bits) {
+          b.vy += 160 * dt;
+          b.x += b.vx * dt;
+          b.y += b.vy * dt;
+          b.sprite.position.set(Math.round(b.x), Math.round(b.y));
+          b.sprite.alpha = Math.max(0, celebrateLeft / CELEBRATE_MS);
+        }
+        moving = true;
+        if (celebrateLeft <= 0) {
+          for (const b of bits) b.sprite.destroy();
+          bits.length = 0;
+        }
+      }
+      if (starLeft > 0) {
+        starLeft -= deltaMs;
+        if (starLeft <= 0) star.visible = false;
+      }
       // Bubbles follow their agents.
       for (const [id, s] of bubbleSprites) {
         const at = stage.drawnAt(id);
@@ -505,6 +588,8 @@ export const createLife = (stage: Stage): Life => {
       return moving;
     },
     destroy() {
+      for (const b of bits) b.sprite.destroy();
+      bits.length = 0;
       overrides.clear();
       goals.clear();
       for (const p of parcels.values()) p.sprite.destroy();

@@ -5,7 +5,7 @@ Spec: full-project.md §1.15 (office: event → animation table, HUD, hotkeys, j
 docs/plans/phase-3.md P3-11.
 Branch: `feat/p3-office-life` (part A), `feat/p3-office-default` (part B)
 Status: In progress
-Stopped at / next step: part A (the director and its playback) in review; then part B.
+Stopped at / next step: part A merged (PR #84); part B (the main screen) in review.
 
 Two PRs:
 
@@ -43,7 +43,19 @@ Two PRs:
 - `tests/e2e/office.e2e.ts`: the demo office shows two alerts, the inbox dot and one tick; a click on
   an agent opens its drawer.
 
-## Design (B)
+## Design (B, ADR 0061)
 
-Added when part A merges. Carried over from the part A review: the HUD shows a paused agent's reset
-time (the lounge clock).
+- The Office screen shows Home while the renderer loads, then the canvas (the dashboard paints first).
+- Overlay labels over the canvas: the agent under the pointer, the selected agent, each paused agent's
+  "back at" time; the selected agent gets a ring at its feet (`select`).
+- Day / night: `nightShade(hour, minute)` (pure) → a navy shade, changed at once each minute.
+- `celebrate` cue → confetti over the whiteboard, or a still star with reduced motion; announced.
+- `achievementsOf` (pure): first PR merged, a clean milestone (no task ever failed a round), 100 tasks
+  done; badges beside the canvas; `earned` cue announced.
+- Sounds (WebAudio, off by default): Needs you (the inbox dot turns on) and merges.
+
+## Tests (B)
+
+- Unit: `director.test.ts` (celebrate and earned cues, each achievement), `plan.test.ts` (night shade).
+- e2e: Home shows while the renderer chunk is held back, then the office; hover and selected labels;
+  `2` selects Kabir (ring and label after the drawer closes); the first-merge badge; night at 23:30.
