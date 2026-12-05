@@ -32,6 +32,7 @@ import {
   TelegramStep,
 } from "./setup/SimpleSteps.js";
 import { StackStep } from "./setup/StackStep.js";
+import { TestRunStep } from "./setup/TestRunStep.js";
 
 const STEP_TITLE: Record<Step, MessageKey> = {
   machine: "setup.step.machine",
@@ -42,6 +43,7 @@ const STEP_TITLE: Record<Step, MessageKey> = {
   passkey: "setup.step.passkey",
   stack: "setup.step.stack",
   telegram: "setup.step.telegram",
+  testrun: "setup.step.testrun",
   prd: "setup.step.prd",
 };
 
@@ -135,6 +137,9 @@ export const Setup = () => {
     void loadChecks();
   }, [loadChecks]);
   useEffect(() => {
+    void loadState();
+  }, [loadState]);
+  const reloadState = useCallback(() => {
     void loadState();
   }, [loadState]);
 
@@ -276,6 +281,8 @@ export const Setup = () => {
               onChanged={() => void loadState()}
               onNext={onNext}
             />
+          ) : current === "testrun" ? (
+            <TestRunStep state={facts.state} onChanged={reloadState} onNext={onNext} />
           ) : current === "telegram" ? (
             <TelegramStep state={facts.state} onChanged={() => void loadState()} onNext={onNext} />
           ) : (

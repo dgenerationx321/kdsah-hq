@@ -83,6 +83,12 @@ export const draftMilestone = (
   const wait = frozen(state);
   if (wait !== undefined) return wait;
   const id = input.milestoneId;
+  if (id === "M0") {
+    return {
+      refused: "M0 is reserved for the setup test run",
+      fix: "Number the plan's milestones from M1.",
+    };
+  }
   if (state.milestones[id] !== undefined) {
     return {
       refused: `Milestone ${id} is already approved, so the draft cannot change it`,
@@ -191,6 +197,12 @@ export const reviseTask = (state: PlannerState, input: UpdateTaskInput): Planner
       fix: "Call read_plan to see the tasks and their ids.",
     };
   }
+  if (approved?.origin !== undefined) {
+    return {
+      refused: `Task ${taskId} is the setup test run, not a plan task`,
+      fix: "Leave it as the user started it.",
+    };
+  }
   if (input.discard) {
     return state.planChanges[taskId] === undefined
       ? {
@@ -244,6 +256,12 @@ export const prioritize = (state: PlannerState, input: SetPriorityInput): Planne
             refused: `Task ${id} is still a draft; only approved tasks are ordered`,
             fix: "Set the priority after the user approves the plan.",
           };
+    }
+    if (task.origin !== undefined) {
+      return {
+        refused: `Task ${id} is the setup test run, not a plan task`,
+        fix: "Order only the plan's tasks.",
+      };
     }
     if (task.status !== "todo") {
       return {

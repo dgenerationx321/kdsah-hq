@@ -43,6 +43,8 @@ export interface TaskRow {
   sizeReason?: string;
   /** A reverted task waits for this revert PR to be merged before it is assigned again (ADR 0042). */
   revertPr?: number;
+  /** Not from the plan: the setup wizard's test run (OQ-32, ADR 0067), the lead's one task. */
+  origin?: "setup-test-run";
   status: TaskStatus;
   /** Where a `blocked` task returns to. */
   blockedFrom?: TaskStatus;

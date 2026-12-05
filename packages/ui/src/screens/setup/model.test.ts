@@ -21,7 +21,7 @@ const state = (over: Partial<SetupStateView> = {}): SetupStateView => ({
   ...over,
 });
 
-const project = { id: "shop-7f3a2c", name: "shop", inputs: 0 };
+const project = { id: "shop-7f3a2c", name: "shop", inputs: 0, runsAgents: true };
 const noStack: StackView = { stacks: [], domains: [] };
 
 describe("setup wizard model", () => {
@@ -64,12 +64,21 @@ describe("setup wizard model", () => {
     expect(blockedBy("stack", { state: state({ project }) })).toBe("passkey");
     expect(blockedBy("stack", { state: state({ project, passkey: true }) })).toBeUndefined();
     expect(blockedBy("telegram", {})).toBeUndefined();
+    // The test run needs a project, a sandbox choice and a passkey (agents start only after one).
+    expect(blockedBy("testrun", { state: state({ project }) })).toBe("sandbox");
+    expect(blockedBy("testrun", { state: state({ project, sandboxMode: "lite" }) })).toBe(
+      "accounts",
+    );
+    expect(
+      blockedBy("testrun", { state: state({ project, sandboxMode: "lite", aiAccounts: 1 }) }),
+    ).toBe("passkey");
   });
 
   it("steps run in §1.17 order, the PRD last", () => {
     expect(STEPS[0]).toBe("machine");
     expect(STEPS.at(-1)).toBe("prd");
     expect(nextStep("passkey")).toBe("stack");
+    expect(nextStep("testrun")).toBe("prd");
     expect(nextStep("prd")).toBeUndefined();
   });
 });

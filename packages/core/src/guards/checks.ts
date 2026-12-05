@@ -23,7 +23,13 @@ export interface GuardContext {
   /** Default branch, and the clone's current branch and upstream when the daemon could read them. */
   git: GitState;
   /** The agent's current task, if any. */
-  task?: { id: string; files: readonly string[]; shared: readonly string[] };
+  task?: {
+    id: string;
+    files: readonly string[];
+    shared: readonly string[];
+    /** The setup test run (OQ-32): the lead's one write, limited to the task's files. */
+    origin?: "setup-test-run";
+  };
   /** Lock patterns held by other tasks (§1.12). */
   lockedByOthers: readonly string[];
   /** Domains the agent may reach (§1.7 effective allowlist; a domain also covers its subdomains). */
@@ -275,7 +281,7 @@ export const checkWrite = (
     );
   }
   if (segments.some((s) => GENERATED.has(s))) return ALLOW;
-  if (ctx.role === "lead") {
+  if (ctx.role === "lead" && ctx.task?.origin !== "setup-test-run") {
     return deny(
       "lead-no-write",
       "The lead plans and reviews; code is written by the team (create a task instead)",

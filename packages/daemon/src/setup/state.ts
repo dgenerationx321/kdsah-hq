@@ -6,6 +6,7 @@ import type { HqHome } from "../home.js";
 import type { TelegramService } from "../notify/telegram.js";
 import type { ProjectRegistry } from "../projects/registry.js";
 import { readMachineSettings, updateMachineSettings } from "../settings/machine.js";
+import { latestTestRun } from "./test-run.js";
 
 export interface SetupStateDeps {
   home: HqHome;
@@ -13,6 +14,8 @@ export interface SetupStateDeps {
   accounts: AccountRepository;
   hasPasskey: () => boolean;
   telegram: TelegramService | undefined;
+  /** Whether HQ runs the project's agents (the supervisor's wiring). */
+  runsAgents: (projectId: string) => boolean;
 }
 
 /** When this machine finished the wizard, if it did (a file that cannot be read counts as not). */
@@ -45,12 +48,24 @@ export const setupState = async (
   let project: SetupStateView["project"];
   if (projectId !== undefined) {
     const p = registry.get(projectId);
+    const engine = registry.runtime(p.id).engine;
+    const run = latestTestRun(engine.state("tasks"));
     project = {
       id: p.id,
       name: p.name,
       ...(p.remoteUrl === undefined ? {} : { remoteUrl: p.remoteUrl }),
       ...(p.provider === undefined ? {} : { provider: p.provider }),
-      inputs: registry.runtime(p.id).engine.state("spec").current?.inputs.length ?? 0,
+      inputs: engine.state("spec").current?.inputs.length ?? 0,
+      runsAgents: deps.runsAgents(p.id),
+      ...(run === undefined
+        ? {}
+        : {
+            testRun: {
+              taskId: run.id,
+              status: run.status,
+              ...(run.prNumber === undefined ? {} : { prNumber: run.prNumber }),
+            },
+          }),
     };
   }
   return {

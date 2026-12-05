@@ -911,6 +911,27 @@ export const en = {
   "setup.stack.denyRest": "None switched on: saving keeps all of them blocked.",
   "setup.stack.saveAllow": "Allow with my passkey",
   "setup.stack.saveDeny": "Keep them blocked",
+  "setup.step.testrun": "Test run",
+  "setup.testrun.lead":
+    "Optional: see the whole loop once before the real work. The lead adds one line to README.md through a pull request; you merge it from the Inbox with your passkey.",
+  "setup.testrun.default": "Built with KDSah-HQ.",
+  "setup.testrun.line": "The line to add",
+  "setup.testrun.lineHint": "One line of plain text. It goes into your repository's README.md.",
+  "setup.testrun.start": "Start the test run",
+  "setup.testrun.again": "Run it again",
+  "setup.testrun.noAgents":
+    "HQ runs no agents for this repository yet: it needs a GitHub or GitLab address and a token for it.",
+  "setup.testrun.status.waiting": "Waiting for the lead to start…",
+  "setup.testrun.status.working": "The lead is adding the line…",
+  "setup.testrun.status.blocked": "The lead is stuck; it will ask you in the Inbox.",
+  "setup.testrun.status.checks": "HQ's checks are running on pull request #{pr}…",
+  "setup.testrun.status.review":
+    "Pull request #{pr} is ready: merge it from the Inbox with your passkey.",
+  "setup.testrun.status.done": "Done: pull request #{pr} is merged. The whole loop works.",
+  "setup.testrun.status.cancelled":
+    "The test run was cancelled. Its pull request, if one was opened, stays on GitHub or GitLab for you to close.",
+  "setup.testrun.cancel": "Cancel the test run",
+  "setup.testrun.openInbox": "Open the Inbox",
   "setup.telegram.lead": "Optional: follow HQ from your phone. You can pair later in Settings.",
   "setup.prd.lead":
     "Last, give the lead your product requirements. Finishing opens the PRD screen, where you upload or paste it.",

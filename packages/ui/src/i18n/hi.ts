@@ -893,6 +893,26 @@ export const hi: Messages = {
   "setup.stack.denyRest": "कोई चालू नहीं: सहेजने पर सब बंद रहेंगे।",
   "setup.stack.saveAllow": "मेरी पासकी से अनुमति दें",
   "setup.stack.saveDeny": "इन्हें बंद रखें",
+  "setup.step.testrun": "टेस्ट रन",
+  "setup.testrun.lead":
+    "वैकल्पिक: असली काम से पहले पूरा चक्र एक बार देखें। लीड README.md में एक पंक्ति पुल रिक्वेस्ट से जोड़ता है; आप उसे इनबॉक्स से अपनी पासकी से मर्ज करते हैं।",
+  "setup.testrun.default": "Built with KDSah-HQ.",
+  "setup.testrun.line": "जोड़ने वाली पंक्ति",
+  "setup.testrun.lineHint": "सादा टेक्स्ट की एक पंक्ति। यह आपकी रिपॉज़िटरी की README.md में जाती है।",
+  "setup.testrun.start": "टेस्ट रन शुरू करें",
+  "setup.testrun.again": "फिर से चलाएँ",
+  "setup.testrun.noAgents":
+    "HQ अभी इस रिपॉज़िटरी के लिए एजेंट नहीं चलाता: इसके लिए GitHub या GitLab पता और उसका टोकन चाहिए।",
+  "setup.testrun.status.waiting": "लीड के शुरू करने का इंतज़ार है…",
+  "setup.testrun.status.working": "लीड पंक्ति जोड़ रहा है…",
+  "setup.testrun.status.blocked": "लीड अटक गया है; वह आपसे इनबॉक्स में पूछेगा।",
+  "setup.testrun.status.checks": "पुल रिक्वेस्ट #{pr} पर HQ की जाँच चल रही है…",
+  "setup.testrun.status.review": "पुल रिक्वेस्ट #{pr} तैयार है: इसे इनबॉक्स से अपनी पासकी से मर्ज करें।",
+  "setup.testrun.status.done": "पूरा: पुल रिक्वेस्ट #{pr} मर्ज हो गई। पूरा चक्र काम करता है।",
+  "setup.testrun.status.cancelled":
+    "टेस्ट रन रद्द हुआ। उसकी पुल रिक्वेस्ट, अगर खुली थी, GitHub या GitLab पर रहती है; उसे आप बंद कर सकते हैं।",
+  "setup.testrun.cancel": "टेस्ट रन रद्द करें",
+  "setup.testrun.openInbox": "इनबॉक्स खोलें",
   "setup.telegram.lead": "वैकल्पिक: फ़ोन से HQ पर नज़र रखें। बाद में सेटिंग में भी जोड़ सकते हैं।",
   "setup.prd.lead":
     "आख़िर में, लीड को अपनी प्रोडक्ट ज़रूरतें दें। पूरा करने पर PRD स्क्रीन खुलती है, जहाँ आप उसे अपलोड या पेस्ट करते हैं।",

@@ -9,14 +9,21 @@ import {
 } from "../ids.js";
 import { createTask, writeHandoff } from "../mcp.js";
 import { MessageKindSchema, TaskStatusSchema } from "../states.js";
-import { ChangeReasonSchema } from "../plan-fields.js";
+import { ChangeReasonSchema, WorkerRoleSchema } from "../plan-fields.js";
 import { defineEvent } from "./common.js";
 import { TaskChangesSchema } from "./plan.js";
 
 /** Task, message, handoff and tool events (§1.5, §1.8, §1.12). */
 
+/** Where a task comes from when not from the plan: the setup wizard's test run (OQ-32, ADR 0067). */
+export const TaskOriginSchema = z.literal("setup-test-run");
+export type TaskOrigin = z.infer<typeof TaskOriginSchema>;
+
 export const TaskCreated = defineEvent("task.created", {
   ...createTask.shape,
+  /** A plan task's role is a worker's; the setup test run's is the lead's (OQ-32: its one write). */
+  role: z.union([WorkerRoleSchema, z.literal("lead")]),
+  origin: TaskOriginSchema.optional(),
   taskId: TaskIdSchema,
   milestoneId: MilestoneIdSchema,
   needs: z.array(TaskIdSchema),

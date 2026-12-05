@@ -1,9 +1,6 @@
 import type { SetupReport, SetupStateView, StackView } from "@kdsah-hq/shared";
 
-/**
- * The wizard's steps (§1.17 with OQ-29, OQ-20 and OQ-32), in order. The test run (OQ-32) comes with
- * P3-13 part C, before the PRD.
- */
+/** The wizard's steps (§1.17 with OQ-29, OQ-20 and OQ-32), in order: the test run before the PRD. */
 export const STEPS = [
   "machine",
   "prerequisites",
@@ -13,12 +10,13 @@ export const STEPS = [
   "passkey",
   "stack",
   "telegram",
+  "testrun",
   "prd",
 ] as const;
 export type Step = (typeof STEPS)[number];
 
 /** Steps the user may leave undone and still finish (§1.17 "Optional Telegram pairing"). */
-export const OPTIONAL: ReadonlySet<Step> = new Set<Step>(["telegram"]);
+export const OPTIONAL: ReadonlySet<Step> = new Set<Step>(["telegram", "testrun"]);
 
 /** What the wizard knows so far; undefined while not loaded. */
 export interface WizardFacts {
@@ -48,6 +46,9 @@ export const isDone = (step: Step, facts: WizardFacts): boolean => {
       return stack?.domains.every((d) => d.status !== "pending") === true;
     case "telegram":
       return state?.telegram.paired === true;
+    case "testrun":
+      // Its pull request merged (OQ-32: the whole loop proven).
+      return state?.project?.testRun?.status === "done";
     case "prd":
       return (state?.project?.inputs ?? 0) > 0;
   }
@@ -55,8 +56,12 @@ export const isDone = (step: Step, facts: WizardFacts): boolean => {
 
 /** Steps that need a step before them done first (a project, a passkey). */
 export const blockedBy = (step: Step, facts: WizardFacts): Step | undefined => {
-  if ((step === "stack" || step === "prd") && !isDone("repo", facts)) return "repo";
-  if (step === "stack" && !isDone("passkey", facts)) return "passkey";
+  if ((step === "stack" || step === "prd" || step === "testrun") && !isDone("repo", facts)) {
+    return "repo";
+  }
+  if (step === "testrun" && !isDone("sandbox", facts)) return "sandbox";
+  if (step === "testrun" && !isDone("accounts", facts)) return "accounts";
+  if ((step === "stack" || step === "testrun") && !isDone("passkey", facts)) return "passkey";
   return undefined;
 };
 

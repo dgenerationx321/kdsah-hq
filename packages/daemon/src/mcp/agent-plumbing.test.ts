@@ -208,10 +208,14 @@ describe("Team MCP server", () => {
   it("tells a role it may not call a tool, instead of acting", async () => {
     const { daemon, runtime, tokens } = await setup();
     const client = await mcpClient(daemon, tokens.lead);
-    const result = await client.callTool({ name: "get_my_task", arguments: {} });
+    // The lead takes no worker task (its one task, the setup test run, has no handoff).
+    const result = await client.callTool({
+      name: "write_handoff",
+      arguments: { taskId: "M1-T01", summary: "Adds src/hello.txt", howToTest: ["cat it"] },
+    });
     expect(result.isError).toBe(true);
-    expect(text(result)).toBe("Your role (lead) may not call get_my_task");
-    expect([...runtime.store.since(0)].filter((e) => e.type === "task.status")).toHaveLength(0);
+    expect(text(result)).toBe("Your role (lead) may not call write_handoff");
+    expect([...runtime.store.since(0)].filter((e) => e.type === "handoff.written")).toHaveLength(0);
   });
 
   it("records a handoff only for the caller's own task", async () => {

@@ -321,12 +321,12 @@ Agents talk to HQ only through the Team MCP server and lifecycle hooks; HQ check
 
 | Tool                                             | Who may call           | What it does                                                                     |
 | ------------------------------------------------ | ---------------------- | -------------------------------------------------------------------------------- |
-| `get_my_task`                                    | Workers                | Returns the assigned task, its files, acceptance criteria and handoff notes      |
+| `get_my_task`                                    | Workers (and the lead for the setup test run, ADR 0067) | Returns the assigned task, its files, acceptance criteria and handoff notes      |
 | `set_my_status`                                  | All                    | Sets a short human-readable status shown in the office                           |
 | `check_inbox`                                    | All                    | Returns undelivered messages, newest thread first                                |
 | `send_message`                                   | All                    | Typed message (`question`, `handoff`, `blocker`, `decision`, `info`) in a thread |
 | `write_handoff`                                  | Workers                | Structured handoff packet attached to the task and PR                            |
-| `open_pr`                                        | Workers                | HQ opens the PR/MR for the caller's task from its branch, with the user's token (ADR 0066) |
+| `open_pr`                                        | Workers (and the lead for the setup test run) | HQ opens the PR/MR for the caller's task from its branch, with the user's token (ADR 0066) |
 | `ask_user`                                       | All                    | Question to the user; becomes an action item                                     |
 | `request_access`                                 | All                    | Asks for a secret, domain or account; user grants in the Inbox                   |
 | `read_plan`                                      | All                    | Milestones and tasks (read-only)                                                 |
@@ -1138,6 +1138,8 @@ The daemon binds to 127.0.0.1 only; browser calls carry the per-start browser to
 | GET    | `/api/projects/:id/signin-queue`         | UI                | Agents still to sign in to their CLI (ADR 0010)       |
 | GET    | `/api/setup/checks`                      | UI, CLI           | OS prerequisite checks with fix commands              |
 | GET    | `/api/setup/state`                       | UI                | What setup has done (each wizard step's tick, first run; ADR 0064) |
+| POST   | `/api/projects/:id/setup/test-run`       | UI                | Start the setup test run: the lead adds one line to README.md (OQ-32, ADR 0067) |
+| POST   | `/api/projects/:id/setup/test-run/cancel` | UI               | Cancel a started test run (OQ-33; no passkey)          |
 | POST   | `/api/setup/finish`                      | UI                | The wizard is finished on this machine                |
 | POST   | `/api/setup/clone` / `new`               | UI                | Connect a repository by cloning its address, or create a new one (ADR 0064) |
 | POST   | `/api/setup/projects/:id/access` / `protect` | UI            | The token's access; protect the default branch in one click (§1.11) |

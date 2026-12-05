@@ -4,8 +4,8 @@ Spec: full-project.md §1.17 (wizard), §1.7 (stack domains confirmed at setup),
 §2.3; docs/plans/phase-3.md P3-13; OQ-20, OQ-24, OQ-29, OQ-32 (answered); ADR 0011, 0028, 0037, 0056, 0063.
 Branch: `feat/p3-wizard` (part A1), `feat/p3-wizard-stack` (A2), `feat/p3-wizard-ui` (B),
 `feat/p3-wizard-test-run` (C)
-Status: In progress
-Stopped at / next step: A1 (#88) and A2 (#89) merged; B (wizard UI) in review; then C (test run).
+Status: Done
+Stopped at / next step: A1 #88, A2 #89, B #90, open_pr #91 (ADR 0066) merged; C (test run, ADR 0067) in review — the last part.
 
 Steps (§1.17 with OQ-29 and OQ-32): machine check, prerequisites, sandbox mode, repo (local, URL or new;
 git credentials; branch protection offered), AI accounts, passkey, stack domains (OQ-20, needs the
@@ -58,3 +58,9 @@ checks and the ordinary merge item (passkey). Scenario test with the fake agent.
   checks, sandbox, local repository with a detected Next.js stack, AI account, a passkey made in Chrome's
   virtual authenticator, the stack domain allowed with it, Hindi, finish opens the PRD screen, the Lobby
   then stays); screenshots light/dark, en/hi.
+- C: core `tasks.test.ts` (a lead task only as the test run), `rules.test.ts` (the lead writes only the
+  test run's file); daemon `setup/test-run.test.ts` (the task, numbering, one at a time, start conditions);
+  `setup/model.test.ts` (step order, blocked by sandbox and passkey); scenario `setup-test-run.test.ts`
+  (before any PRD: HQ hires the lead, the lead writes README.md only — a write elsewhere refused by file
+  scope — HQ opens the PR, the user merges with the passkey, the line is on main; refused after a PRD);
+  e2e (the step says when HQ runs no agents).

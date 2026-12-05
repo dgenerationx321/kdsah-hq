@@ -34,9 +34,10 @@ export const makeTempDir = (): { dir: string; cleanup: () => void } => {
     dir,
     cleanup: () => {
       try {
-        // Windows keeps a folder busy for a moment after a process using it exits: ~4 s of retries,
-        // well inside the test hook timeout.
-        rmSync(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 100 });
+        // Windows keeps a folder busy for a while after a process using it exits — longer under a full
+        // parallel run (antivirus, indexer): ~21 s of retries (the delay grows by 100 ms each time),
+        // inside the 30 s hook timeout.
+        rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
       } catch (error) {
         const code = (error as NodeJS.ErrnoException).code;
         if (code === undefined || !BUSY.has(code)) throw error;

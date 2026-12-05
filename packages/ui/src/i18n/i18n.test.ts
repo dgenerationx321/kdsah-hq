@@ -22,6 +22,8 @@ describe("strings", () => {
       "setup.check.git",
       "setup.check.tmux",
       "setup.check.sbx",
+      // The proposed README line: committed to the user's repository as written.
+      "setup.testrun.default",
     ]);
     for (const [key, text] of Object.entries(hi)) {
       expect(text.trim(), key).not.toBe("");

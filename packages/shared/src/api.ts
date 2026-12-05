@@ -3,7 +3,7 @@ import { HQ_ERROR_CODES } from "./errors.js";
 import { AgentIdSchema, OpaqueIdSchema, ProjectIdSchema, Sha256Schema } from "./ids.js";
 import { ProjectSettingsSchema, type ProjectSettings } from "./config/project-settings.js";
 import { NotificationSettingsSchema, type NotificationSettings } from "./config/settings-json.js";
-import { SandboxModeSchema, type SandboxMode } from "./states.js";
+import { SandboxModeSchema, type SandboxMode, type TaskStatus } from "./states.js";
 import { JsonValueSchema, StackDomainDecisionSchema, type StoredEvent } from "./events/index.js";
 import type {
   AccessRequestRow,
@@ -532,6 +532,28 @@ export const SetupNewBodySchema = z.strictObject({
 });
 export type SetupNewBody = z.infer<typeof SetupNewBodySchema>;
 
+/**
+ * `POST /api/projects/:id/setup/test-run` (§1.17, OQ-32, ADR 0067): the one line the lead adds to
+ * README.md through a pull request. One line of plain text.
+ */
+export const SetupTestRunBodySchema = z.strictObject({
+  line: z
+    .string()
+    .trim()
+    .min(1)
+    .max(200)
+    // No line or paragraph separator or control character: one line in every viewer.
+    .refine((l) => !/[\p{Cc}\u2028\u2029]/u.test(l), { error: "must be a single line of text" }),
+});
+export type SetupTestRunBody = z.infer<typeof SetupTestRunBodySchema>;
+
+/** The setup test run as the wizard shows it. */
+export interface SetupTestRunView {
+  taskId: string;
+  status: TaskStatus;
+  prNumber?: number;
+}
+
 /** `POST /api/setup/projects/:id/access`: what the connected token may do in the repository. */
 export interface SetupAccessView {
   canPush: boolean;
@@ -562,6 +584,10 @@ export interface SetupStateView {
     provider?: "github" | "gitlab";
     /** Documents uploaded for the lead (the PRD step). */
     inputs: number;
+    /** Whether HQ runs agents for it (a GitHub or GitLab remote it can reach). */
+    runsAgents: boolean;
+    /** The newest setup test run (OQ-32), if one was started. */
+    testRun?: SetupTestRunView;
   };
 }
 

@@ -6,6 +6,7 @@ import {
   ProjectIdSchema,
   SetupCloneBodySchema,
   SetupNewBodySchema,
+  SetupTestRunBodySchema,
   type Clock,
   type RegisterProjectConflict,
   type RegisterProjectResult,
@@ -20,6 +21,8 @@ import type { ProjectRegistry, RegisterOutcome } from "../../projects/registry.j
 import { runSetupChecks, type CheckEnv } from "../../setup/checks.js";
 import { cloneRepository, newRepository } from "../../setup/repo.js";
 import { finishSetup, setupState } from "../../setup/state.js";
+import { cancelTestRunEvents, testRunEvents } from "../../setup/test-run.js";
+import { readMachineSettings } from "../../settings/machine.js";
 
 export interface SetupRouteDeps {
   checkEnv?: () => CheckEnv;
@@ -32,6 +35,8 @@ export interface SetupRouteDeps {
   clock: Clock;
   /** Tests only: clone from a local bare repository (see `RepoSetupDeps.allowLocalRemotes`). */
   allowLocalRemotes?: boolean;
+  /** Whether HQ runs the project's agents (absent: none run here). */
+  runsAgents: (projectId: string) => boolean;
 }
 
 const SetupStateQuerySchema = z.strictObject({ project: ProjectIdSchema.optional() });
@@ -125,6 +130,65 @@ export const registerSetupRoutes = (app: FastifyInstance, deps: SetupRouteDeps):
     }
     return provider.forUserAction?.() ?? provider;
   };
+
+  // The setup test run (§1.17, OQ-32, ADR 0067): one task for the lead, before the PRD.
+  app.post<{ Params: IdParams }>("/api/projects/:id/setup/test-run", (request, reply) => {
+    const project = registry.get(request.params.id);
+    const parsed = SetupTestRunBodySchema.safeParse(request.body);
+    if (!parsed.success) {
+      throw hqErrorFromZod("VALIDATION_FAILED", "The README line is not valid", parsed.error);
+    }
+    const runtime = registry.runtime(project.id);
+    if ((runtime.engine.state("spec").current?.inputs.length ?? 0) > 0) {
+      throw new HqError("CONFLICT", "The PRD is already given: the lead is working on the spec", {
+        fix: "The test run comes before the PRD; this project goes straight on to its spec.",
+      });
+    }
+    if (!deps.hasPasskey()) {
+      throw new HqError("CONFLICT", "Agents start only once you have a passkey", {
+        fix: "Create your passkey in the wizard first.",
+      });
+    }
+    if (deps.accounts.aiAccounts().length === 0) {
+      throw new HqError("CONFLICT", "Connect an AI account first", {
+        fix: "The lead needs a Claude or ChatGPT/OpenAI account to work with.",
+      });
+    }
+    if (readMachineSettings(deps.home).sandboxMode === null) {
+      throw new HqError("CONFLICT", "Choose where agents run first", {
+        fix: "Pick Docker Sandboxes or Lite in the wizard.",
+      });
+    }
+    if (!deps.runsAgents(project.id)) {
+      throw new HqError("CONFLICT", "HQ runs no agents for this repository yet", {
+        fix: "Give it a GitHub or GitLab https remote and connect a token for it.",
+      });
+    }
+    if (project.status === "paused") {
+      throw new HqError("CONFLICT", "The project is paused", {
+        fix: "Resume it, then start the test run.",
+      });
+    }
+    const events = testRunEvents(
+      runtime.engine.state("tasks"),
+      runtime.engine.state("taskNumbers"),
+      parsed.data.line,
+    );
+    runtime.store.appendMany(events, { actor: "user" });
+    const created = events[0];
+    return reply.code(201).send({ taskId: created?.type === "task.created" ? created.taskId : "" });
+  });
+
+  // Cancelling it (OQ-33): no passkey, it only stops work.
+  app.post<{ Params: IdParams }>("/api/projects/:id/setup/test-run/cancel", (request) => {
+    const project = registry.get(request.params.id);
+    const runtime = registry.runtime(project.id);
+    runtime.store.appendMany(
+      cancelTestRunEvents(runtime.engine.state("tasks"), runtime.engine.state("actions")),
+      { actor: "user" },
+    );
+    return { cancelled: true };
+  });
 
   app.post<{ Params: IdParams }>(
     "/api/setup/projects/:id/access",

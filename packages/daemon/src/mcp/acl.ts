@@ -21,12 +21,13 @@ const LEAD: readonly RoleId[] = ["lead"];
  * secrets, merge to the default branch) do not exist as tools at all; a test asserts that too.
  */
 export const TOOL_ACL = {
-  get_my_task: WORKER_ROLES,
+  // The lead too, for its one task: the setup test run (OQ-32, ADR 0067).
+  get_my_task: [...WORKER_ROLES, "lead"],
   set_my_status: ALL_ROLES,
   check_inbox: ALL_ROLES,
   send_message: ALL_ROLES,
   write_handoff: WORKER_ROLES,
-  open_pr: WORKER_ROLES,
+  open_pr: [...WORKER_ROLES, "lead"],
   ask_user: ALL_ROLES,
   request_access: ALL_ROLES,
   read_plan: ALL_ROLES,
