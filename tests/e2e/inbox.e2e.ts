@@ -42,6 +42,38 @@ const openItem = async (page: Page, title: string): Promise<Locator> => {
   return item;
 };
 
+/** Opens HQ once with the token (kept for this tab), then follows a link like Telegram's (ADR 0063). */
+const follow = async (page: Page, hash: string): Promise<void> => {
+  await open(page);
+  await page.goto(`${env("HQ_E2E_URL")}/p/${env("HQ_E2E_INBOX")}/inbox#${hash}`);
+  // Same path, new fragment: the browser only jumps. A link from Telegram opens a fresh page.
+  await page.reload();
+  await page.locator("h1").first().waitFor();
+  await expect(page.getByTestId("inbox-item").first()).toBeVisible();
+};
+
+test("a link to one item opens that item and gives it focus", async ({ page }) => {
+  await follow(page, "act_quest1");
+  const header = page
+    .getByTestId("inbox-item")
+    .filter({ hasText: "Should out-of-stock products stay visible" })
+    .getByRole("button")
+    .first();
+  await expect(header).toHaveAttribute("aria-expanded", "true");
+  await expect(header).toBeFocused();
+  // Only that one is open.
+  await expect(page.locator('[data-inbox-header][aria-expanded="true"]')).toHaveCount(1);
+});
+
+test("a link to an item this project does not have opens the newest open item as usual", async ({
+  page,
+}) => {
+  await follow(page, "act_nothere");
+  await expect(page.locator('[data-inbox-header][aria-expanded="true"]')).toHaveCount(1);
+  // The filter stays on open items.
+  await expect(page.locator('[data-action-id="act_spec01"]')).toBeVisible();
+});
+
 for (const theme of ["dark", "light"] as const) {
   for (const lang of ["en", "hi"] as const) {
     test(`the Inbox list and a card (${theme}, ${lang}): no CSP violation`, async ({ page }) => {

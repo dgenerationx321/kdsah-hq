@@ -1,10 +1,12 @@
-import { useId, type InputHTMLAttributes } from "react";
+import { useId, type InputHTMLAttributes, type Ref } from "react";
 
 export interface FieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, "id"> {
   label: string;
   hint?: string;
   /** What went wrong and how to fix it; marks the input invalid. */
   error?: string | undefined;
+  /** The input itself (a secret is read from it, never kept in state). */
+  ref?: Ref<HTMLInputElement>;
 }
 
 /** A labelled text input with an optional hint and error, wired for screen readers. */

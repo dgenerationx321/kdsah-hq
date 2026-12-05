@@ -22,9 +22,20 @@ describe("ConnectAccountSchema", () => {
       secret: "sk-test-12345678",
       baseUrl: "https://git.example.com/gitlab",
     },
-    { provider: "telegram", kind: "bot_token", label: "HQ bot", secret: "sk-test-12345678" },
+    {
+      provider: "telegram",
+      kind: "bot_token",
+      label: "HQ bot",
+      secret: "123456:TEST-token_abcdefghijklmnopqrstu",
+    },
   ])("accepts $provider $kind", (body) => {
     expect(ConnectAccountSchema.parse(body)).toEqual(body);
+  });
+
+  it("refuses a Telegram secret that is not shaped like a bot token (ADR 0063)", () => {
+    expect(
+      issue({ provider: "telegram", kind: "bot_token", label: "x", secret: "sk-test-12345678" }),
+    ).toMatch(/token BotFather gave you/);
   });
 
   it("refuses a kind the provider does not support", () => {

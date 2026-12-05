@@ -1,7 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { overBudget } from "@kdsah-hq/core";
 import {
-  HqError,
   hqErrorFromZod,
   EventsQuerySchema,
   MessagesQuerySchema,
@@ -18,7 +16,7 @@ import {
 import { redactEvent, toAgentView } from "../../agents/view.js";
 import { limitsView, lobbyLine } from "../../projects/lobby.js";
 import { eventsBefore, messagesBefore } from "../../storage/sqlite/history-queries.js";
-import { budgetStatus } from "../../cost/status.js";
+import { pauseProject, resumeProject } from "../../projects/control.js";
 import type { ProjectRegistry } from "../../projects/registry.js";
 
 interface IdParams {
@@ -115,25 +113,13 @@ export const registerProjectRoutes = (
   });
 
   app.post<{ Params: IdParams }>("/api/projects/:id/pause", (request, reply) =>
-    reply.send(registry.pause(request.params.id)),
+    reply.send(pauseProject(registry, request.params.id)),
   );
 
-  app.post<{ Params: IdParams }>("/api/projects/:id/resume", (request, reply) => {
-    // A spent budget keeps the project paused until its limit is raised (ADR 0032 §5).
-    const { id } = registry.get(request.params.id);
-    const status = budgetStatus(registry.runtime(id), registry.config(id));
-    const spent = overBudget(status);
-    if (spent !== undefined) {
-      throw new HqError(
-        "CONFLICT",
-        spent === "daily" ? "Today's budget is spent (UTC day)" : "The project budget is spent",
-        {
-          fix: "Raise the limit in Settings (PUT /api/projects/:id/settings), then resume the project.",
-        },
-      );
-    }
-    return reply.send(registry.resume(id));
-  });
+  // A spent budget keeps the project paused until its limit is raised (ADR 0032 §5).
+  app.post<{ Params: IdParams }>("/api/projects/:id/resume", (request, reply) =>
+    reply.send(resumeProject(registry, request.params.id)),
+  );
 
   app.get<{ Params: IdParams }>("/api/projects/:id/snapshot", (request, reply) => {
     const project = registry.get(request.params.id);

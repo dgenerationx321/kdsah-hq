@@ -71,6 +71,27 @@ export const startFakeBotApi = async (
     void (async () => {
       const path = req.url ?? "";
       paths.push(path);
+      // Test-only controls, for browser tests in another process: a user writes, what HQ sent.
+      if (path === "/test/write" && req.method === "POST") {
+        const args = await body(req);
+        if (typeof args.chatId !== "number" || typeof args.text !== "string") {
+          reply(res, 400, { ok: false });
+          return;
+        }
+        push({
+          message: {
+            message_id: messageId++,
+            chat: { id: args.chatId, type: "private" },
+            text: args.text,
+          },
+        });
+        reply(res, 200, { ok: true });
+        return;
+      }
+      if (path === "/test/sent" && req.method === "GET") {
+        reply(res, 200, { ok: true, result: sent });
+        return;
+      }
       const match = /^\/bot([^/]+)\/(\w+)$/u.exec(path);
       if (match === null) {
         reply(res, 404, { ok: false, description: "Not Found" });

@@ -10,6 +10,7 @@ import { buildServer } from "../http/server.js";
 import { createTerminalMirrors } from "../terminals/mirrors.js";
 import { createNetworkService, type NetworkService } from "../network/network.js";
 import { createSkillContext } from "../skills/context.js";
+import { createTelegramService } from "../notify/telegram.js";
 import type { TerminalStreams } from "../ws/hub.js";
 import { DailyFileStream } from "../log/daily-file-stream.js";
 import { createLogger, type DaemonLogger } from "../log/logger.js";
@@ -60,6 +61,8 @@ export interface StartDaemonOptions {
   machineMax?: number;
   /** The web UI's built files (tests); the installed `@kdsah-hq/ui` package's by default. */
   uiDist?: string;
+  /** Telegram's Bot API address and long-poll seconds (tests point it at a fake). */
+  telegram?: { baseUrl: string; pollSeconds?: number };
 }
 
 export interface RunningDaemon {
@@ -246,6 +249,27 @@ export const startDaemon = async (options: StartDaemonOptions): Promise<RunningD
             },
           };
 
+    // Telegram (§1.18, ADR 0063): links in messages point at this daemon's own address.
+    const telegram = createTelegramService({
+      home,
+      registry,
+      supervisor,
+      accounts,
+      secrets,
+      clock,
+      logger: logger.port,
+      uiBase: () => `http://localhost:${String(boundPort)}`,
+      ...(options.telegram === undefined
+        ? {}
+        : {
+            baseUrl: options.telegram.baseUrl,
+            ...(options.telegram.pollSeconds === undefined
+              ? {}
+              : { pollSeconds: options.telegram.pollSeconds }),
+          }),
+    });
+    undo.push(() => telegram.stop());
+
     const tokens = { local: randomToken(), browser: randomToken() };
     secrets.add(tokens.local);
     secrets.add(tokens.browser);
@@ -270,6 +294,7 @@ export const startDaemon = async (options: StartDaemonOptions): Promise<RunningD
       ...(options.uiDist === undefined ? {} : { uiDist: options.uiDist }),
       network,
       clock,
+      telegram,
     });
     undo.push(() => app.close());
     boundPort = await listen(app, options.port ?? DEFAULT_PORT);
@@ -316,6 +341,7 @@ export const startDaemon = async (options: StartDaemonOptions): Promise<RunningD
     };
 
     logger.port.info({ port: boundPort, version }, "daemon started");
+    telegram.start();
 
     // §2.5 recovery on start: every wired project is reconciled with its provider and its agents are
     // restarted where needed; then PRs are polled. A failing project is logged, not fatal, and its
