@@ -1,7 +1,7 @@
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import type { HqHome } from "../home.js";
 import type { FastifyInstance } from "fastify";
-import { HqError } from "@kdsah-hq/shared";
+import { HqError, type GitProvider } from "@kdsah-hq/shared";
 import { identifyAgent } from "../agents/identify.js";
 import { bearerToken } from "../http/auth.js";
 import type { ProjectRegistry } from "../projects/registry.js";
@@ -21,6 +21,11 @@ export const registerMcpRoutes = (
   machineMax?: () => number,
   /** HQ's home, for tools that store files there (the spec, ADR 0039). */
   home?: HqHome,
+  /** The project's git provider and PR polling, for `open_pr` (ADR 0066); absent: no agents run here. */
+  prs?: {
+    provider: (projectId: string) => GitProvider | undefined;
+    reconcile: (projectId: string) => void;
+  },
 ): void => {
   app.post("/mcp", { config: { auth: "agent" } }, async (request, reply) => {
     const caller = identifyAgent(registry, bearerToken(request));
@@ -33,6 +38,14 @@ export const registerMcpRoutes = (
       config: () => registry.config(caller.projectId),
       ...(machineMax === undefined ? {} : { machineMax }),
       ...(home === undefined ? {} : { home }),
+      ...(prs === undefined
+        ? {}
+        : {
+            provider: () => prs.provider(caller.projectId),
+            reconcile: () => {
+              prs.reconcile(caller.projectId);
+            },
+          }),
     });
     // No sessionIdGenerator: stateless mode.
     const transport = new StreamableHTTPServerTransport({ enableJsonResponse: true });

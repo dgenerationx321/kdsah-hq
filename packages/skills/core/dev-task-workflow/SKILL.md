@@ -26,7 +26,7 @@ sign off. HQ runs the project's checks on your PR and then the gates (QA, Securi
 2. Check out the task branch (`git-workflow`); `set_my_status` with your first step.
 3. Build in small commits; keep tests passing.
 4. Run the project's checks; fix everything red.
-5. Push, open the PR, write the handoff (`handoff-writing`); set status to waiting for checks.
+5. Push, call `open_pr`, write the handoff (`handoff-writing`); set status to waiting for checks.
 6. If checks or gates send it back: read the findings, fix, push to the same branch.
 7. When the PR is merged, HQ gives you the next task.
 

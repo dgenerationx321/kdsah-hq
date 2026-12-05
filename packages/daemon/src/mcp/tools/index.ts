@@ -9,6 +9,7 @@ import { registerTaskTools } from "./task.js";
 import { registerMilestoneTools } from "./milestone.js";
 import { registerSpecTools } from "./spec.js";
 import { registerTeamTools } from "./team.js";
+import { registerPrTools } from "./pr.js";
 
 export type { ToolContext } from "./common.js";
 
@@ -27,6 +28,7 @@ export const buildTeamMcpServer = (ctx: ToolContext): McpServer => {
   registerTeamTools(server, ctx, guarded);
   registerSpecTools(server, ctx, guarded);
   registerMilestoneTools(server, ctx, guarded);
+  registerPrTools(server, ctx);
   return server;
 };
 
@@ -35,6 +37,7 @@ export const REGISTERED_TOOLS: readonly TeamTool[] = [
   "get_my_task",
   "set_my_status",
   "write_handoff",
+  "open_pr",
   "check_inbox",
   "send_message",
   "ask_user",

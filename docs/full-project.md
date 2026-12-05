@@ -326,6 +326,7 @@ Agents talk to HQ only through the Team MCP server and lifecycle hooks; HQ check
 | `check_inbox`                                    | All                    | Returns undelivered messages, newest thread first                                |
 | `send_message`                                   | All                    | Typed message (`question`, `handoff`, `blocker`, `decision`, `info`) in a thread |
 | `write_handoff`                                  | Workers                | Structured handoff packet attached to the task and PR                            |
+| `open_pr`                                        | Workers                | HQ opens the PR/MR for the caller's task from its branch, with the user's token (ADR 0066) |
 | `ask_user`                                       | All                    | Question to the user; becomes an action item                                     |
 | `request_access`                                 | All                    | Asks for a secret, domain or account; user grants in the Inbox                   |
 | `read_plan`                                      | All                    | Milestones and tasks (read-only)                                                 |

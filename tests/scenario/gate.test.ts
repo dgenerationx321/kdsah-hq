@@ -47,18 +47,26 @@ describe("Phase 0 gate", () => {
     await waitFor(() => w.paused("pushed"), "the agent to push its branch");
 
     await w.hardKillDaemon();
-    w.release("pushed"); // the agent opens its PR while HQ is down; its MCP call keeps retrying
+    // The agent goes on to open its PR, which HQ opens for it (open_pr, ADR 0066): while HQ is down the
+    // call keeps retrying and no PR exists — the agent never goes around HQ.
+    w.release("pushed");
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
+    expect(
+      (await createLocalBareGitProvider({ bare: w.bare }).listPullRequests()).some(
+        (p) => p.branch === BRANCH,
+      ),
+    ).toBe(false);
+    expect(await w.agentAlive()).toBe(true);
+
+    w.writeConfig({});
+    await w.startDaemon(); // the agent is alive, so recovery leaves it; its retried call opens the PR
     await waitFor(
       async () =>
         (await createLocalBareGitProvider({ bare: w.bare }).listPullRequests()).some(
           (p) => p.branch === BRANCH,
         ),
-      "the agent to open its PR while HQ is down",
+      "HQ to open the agent's PR once it is back",
     );
-    expect(await w.agentAlive()).toBe(true);
-
-    w.writeConfig({});
-    await w.startDaemon(); // the agent is alive, so recovery leaves it; the poller finds the PR
     await approveWhenReady(w);
     await w.assertResumedCorrectly();
     expect(w.restarts()).toBe(1); // never restarted: it survived the daemon crash

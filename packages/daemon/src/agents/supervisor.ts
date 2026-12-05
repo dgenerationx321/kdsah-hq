@@ -193,6 +193,8 @@ export interface AgentSupervisor {
   agentsAlive(): Promise<boolean>;
   /** The session host of a wired project (terminal streams, snapshot), or undefined. */
   sessionHostFor(projectId: string): SessionHost | undefined;
+  /** The project's git provider, as its agents' wiring has it (`open_pr`, ADR 0066). */
+  providerFor(projectId: string): GitProvider | undefined;
 }
 
 const opaqueIds: IdGen = { next: () => `hq_${randomBytes(9).toString("base64url")}` };
@@ -1994,6 +1996,14 @@ export const createAgentSupervisor = (deps: {
         }
       }
       return false;
+    },
+    providerFor: (projectId) => {
+      try {
+        return lookup(projectId)?.provider;
+      } catch (error: unknown) {
+        logger.warn({ err: error, projectId }, "could not set up the project's agents");
+        return undefined;
+      }
     },
     sessionHostFor: (projectId) => {
       try {

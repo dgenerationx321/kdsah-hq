@@ -26,6 +26,7 @@ export const TOOL_ACL = {
   check_inbox: ALL_ROLES,
   send_message: ALL_ROLES,
   write_handoff: WORKER_ROLES,
+  open_pr: WORKER_ROLES,
   ask_user: ALL_ROLES,
   request_access: ALL_ROLES,
   read_plan: ALL_ROLES,

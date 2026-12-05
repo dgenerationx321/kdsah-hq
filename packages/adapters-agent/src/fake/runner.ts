@@ -258,13 +258,11 @@ export const runFakeAgent = async (deps: RunnerDeps): Promise<number> => {
         await git(["push", "--quiet", "-u", "origin", branch]);
       }
     } else if ("open_pr" in step) {
-      const branch = requireBranch();
-      // Any PR for this branch (open, merged or closed) means the step is done: a resumed agent must
-      // never open a second PR for work that was already proposed or merged.
-      const existing = (await provider.listPullRequests()).find((pr) => pr.branch === branch);
-      if (existing !== undefined) return undefined;
-      await provider.createPullRequest({
-        branch,
+      requireBranch();
+      // Through HQ's open_pr tool, as a real agent does (ADR 0066): HQ opens it with the user's token
+      // and answers with the existing PR for a resumed agent, so work is never proposed twice.
+      await mcp("open_pr", {
+        taskId: task?.taskId ?? "",
         title: fill(step.open_pr.title),
         body: fill(step.open_pr.body),
       });

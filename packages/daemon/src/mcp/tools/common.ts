@@ -1,6 +1,6 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { z } from "zod";
-import { hqErrorFromZod, isHqError, type ProjectJson } from "@kdsah-hq/shared";
+import { hqErrorFromZod, isHqError, type GitProvider, type ProjectJson } from "@kdsah-hq/shared";
 import type { AgentCaller } from "../../agents/identify.js";
 import type { HqHome } from "../../home.js";
 import { mayCall, type TeamTool } from "../acl.js";
@@ -16,6 +16,10 @@ export interface ToolContext {
   machineMax?: () => number;
   /** HQ's home (the spec is stored there, ADR 0039); absent in some tests. */
   home?: HqHome;
+  /** The project's git provider (`open_pr`, ADR 0066); absent when HQ runs no agents for it. */
+  provider?: () => GitProvider | undefined;
+  /** Reads the provider's PRs now, so a PR just opened reaches its gates without waiting a poll. */
+  reconcile?: () => void;
 }
 
 /** `text` cut to at most `max` characters, with an ellipsis when it was cut. */
@@ -68,3 +72,20 @@ export const guard =
   };
 
 export type Guard = ReturnType<typeof guard>;
+
+/** `guard` for a tool that waits on something (the provider): the same ACL check and refusals. */
+export const guardAsync =
+  (ctx: ToolContext) =>
+  <A>(tool: TeamTool, run: (args: A) => Promise<CallToolResult>) =>
+  async (args: A): Promise<CallToolResult> => {
+    const { agent } = ctx.caller;
+    if (!mayCall(agent.role, tool)) {
+      return refused(`Your role (${agent.role}) may not call ${tool}`);
+    }
+    try {
+      return await run(args);
+    } catch (error) {
+      if (isHqError(error)) return refused(error.message, error.fix);
+      throw error;
+    }
+  };

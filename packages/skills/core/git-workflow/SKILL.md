@@ -25,8 +25,9 @@ request on GitLab) that the user merges. HQ's git hooks and guard enforce the ru
 2. Make small, focused commits that each build; message: imperative summary, a blank line, details if
    needed, then `HQ-Task: <task-id>`.
 3. Before pushing, run the project's checks (lint, typecheck, test, build) and fix what fails.
-4. `git push -u origin <branch>`; then open one pull request titled `[<task-id>] <task title>` whose body
-   summarises the change; write the handoff (`handoff-writing`).
+4. `git push -u origin <branch>`; then call `open_pr` with your task id, the task title and a body that
+   summarises the change — HQ opens the pull request (`[<task-id>] <task title>`) from your branch; you
+   hold no GitHub or GitLab token, so do not try `gh` or `glab`. Write the handoff (`handoff-writing`).
 5. After review feedback: push new commits to the same branch; the same PR updates.
 
 ## Template
