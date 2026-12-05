@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { assignDesks, facingFor, fitZoom, variantOf, walkAt, type OfficeAgent } from "./plan.js";
+import { nightShade } from "../life/daylight.js";
 
 /** The renderer's pure decisions (P3-10 part B). */
 
@@ -62,5 +63,16 @@ describe("walking", () => {
   it("gives an agent the same look every time", () => {
     expect(variantOf("meera")).toBe(variantOf("meera"));
     expect(new Set(["a", "b", "c", "d", "e", "f"].map(variantOf)).size).toBeGreaterThan(1);
+  });
+});
+
+describe("nightShade", () => {
+  it("is light by day, dark at night, and fades through dusk and dawn", () => {
+    expect(nightShade(12)).toBe(0);
+    expect(nightShade(23)).toBe(0.4);
+    expect(nightShade(3)).toBe(0.4);
+    expect(nightShade(19, 30)).toBeCloseTo(0.2);
+    expect(nightShade(6, 30)).toBeCloseTo(0.2);
+    expect(nightShade(7)).toBe(0);
   });
 });

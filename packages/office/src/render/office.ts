@@ -1,7 +1,7 @@
 // PixiJS compiles shaders with `new Function` unless this polyfill is loaded first; the UI's CSP allows no
 // eval (ADR 0046), so it comes before anything else from pixi.js.
 import "pixi.js/unsafe-eval";
-import { Application, Container, CullerPlugin, extensions, Sprite } from "pixi.js";
+import { Application, Container, CullerPlugin, extensions, Graphics, Sprite } from "pixi.js";
 import { generateLayout } from "../layout/generate.js";
 import { TILE, type Layout, type Point } from "../layout/types.js";
 import { createPathfinder, type Pathfinder } from "../path/pathfinder.js";
@@ -30,6 +30,8 @@ export interface OfficeOptions {
   createWorker?: () => PathWorker;
   /** An agent was clicked (agents are clickable only when this is given). */
   onSelect?: (agentId: string) => void;
+  /** The pointer moved onto an agent, or off it (undefined). */
+  onHover?: (agentId: string | undefined) => void;
 }
 
 export interface OfficeStats {
@@ -41,6 +43,10 @@ export interface OfficeStats {
   walking: number;
   /** What the office's life shows now. */
   scene: LifeSummary;
+  /** How dark the night shade is now (0 by day). */
+  shade: number;
+  /** The selected agent's id, if any (its ring is shown). */
+  selected: string | undefined;
   /** Each visible agent's centre, in CSS pixels from the canvas's top-left (to point at it). */
   points: Record<string, { x: number; y: number }>;
 }
@@ -63,6 +69,12 @@ export interface OfficeHandle {
   stats(): OfficeStats;
   /** Plays the director's scene and its cues (P3-11, ADR 0060). */
   apply(scene: Scene, cues: readonly Cue[]): void;
+  /** Marks the selected agent with a ring at its feet (`1`-`9`, a click), or none. */
+  select(agentId: string | undefined): void;
+  /** Day / night: how dark the office is (0 day, up to 0.4 night; changed at once, never faded). */
+  setShade(level: number): void;
+  /** Where an agent is drawn, in CSS pixels from the canvas's top-left (for labels over it). */
+  pointOf(agentId: string): { x: number; y: number } | undefined;
   /** Frees everything; the handle does nothing afterwards. */
   destroy(): void;
 }
@@ -152,6 +164,12 @@ const build = (
   // Parcels, lamps, ticks and the like sit on the room; bubbles float above everyone.
   const propsLayer = new Container({ label: "office-props", eventMode: "none" });
   const bubbleLayer = new Container({ label: "office-bubbles", eventMode: "none" });
+  // Night falls over the room and the agents; bubbles stay bright above it.
+  const shade = new Graphics({ label: "office-night", eventMode: "none" });
+  const ring = new Sprite();
+  ring.visible = false;
+  let selected: string | undefined;
+  let shadeLevel = 0;
   app.stage.addChild(world);
 
   let layout = generateLayout({ seed: options.seed, desks: options.team.length });
@@ -164,7 +182,9 @@ const build = (
   let room = makeRoom();
   let paths = createPathfinder(layout, options.createWorker);
   keepPaths(paths);
-  world.addChild(room, monitors, propsLayer, people, bubbleLayer);
+  world.addChild(room, monitors, propsLayer, people, shade, bubbleLayer);
+  propsLayer.addChild(ring);
+  ring.texture = textures.frame("prop:ring");
 
   let destroyed = false;
   let reducedMotion = options.reducedMotion;
@@ -236,6 +256,10 @@ const build = (
       s.on("pointertap", () => {
         select(agent.id);
       });
+      s.removeAllListeners("pointerover");
+      s.removeAllListeners("pointerout");
+      s.on("pointerover", () => options.onHover?.(agent.id));
+      s.on("pointerout", () => options.onHover?.(undefined));
     }
     people.addChild(s);
     return s;
@@ -343,6 +367,10 @@ const build = (
       windowMs = 0;
     }
     lifeMoving = life.tick(ticker.deltaMS);
+    // The ring follows the selected agent.
+    const chosen = selected === undefined ? undefined : bodies.get(selected);
+    ring.visible = chosen?.sprite.visible === true;
+    if (chosen !== undefined) ring.position.set(chosen.sprite.x, chosen.sprite.y + 4);
     for (const [id, w] of walkers) {
       const body = bodies.get(id);
       if (body === undefined) {
@@ -481,6 +509,25 @@ const build = (
       }
       pace();
     },
+    select(agentId) {
+      selected = agentId;
+    },
+    setShade(level) {
+      if (destroyed) return;
+      shadeLevel = level;
+      shade.clear();
+      if (level > 0) {
+        shade
+          .rect(0, 0, layout.cols * TILE, layout.rows * TILE)
+          .fill({ color: 0x1b1f3a, alpha: Math.min(0.6, level) });
+      }
+    },
+    pointOf(agentId) {
+      const s = bodies.get(agentId)?.sprite;
+      if (s === undefined || destroyed) return undefined;
+      const r = s.getBounds();
+      return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y) };
+    },
     apply(scene, cues) {
       if (destroyed) return;
       life.apply(scene, cues);
@@ -497,6 +544,8 @@ const build = (
         agents: bodies.size,
         walking: walkers.size,
         scene: life.summary(),
+        shade: shadeLevel,
+        selected,
         points: Object.fromEntries(
           [...bodies]
             .filter(([, b]) => b.sprite.visible && !destroyed)

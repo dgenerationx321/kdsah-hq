@@ -1,9 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { OfficeAgent, OfficeHandle } from "@kdsah-hq/office/render";
-import { cuesBetween, sceneOf, type LifeInput } from "@kdsah-hq/office/life";
+import {
+  achievementsOf,
+  cuesBetween,
+  nightShade,
+  sceneOf,
+  type Achievement,
+  type LifeInput,
+} from "@kdsah-hq/office/life";
 import PathWorker from "@kdsah-hq/office/path-worker?worker";
-import { openAgent } from "../app/controls.js";
-import { useNow } from "../app/format.js";
+import { openAgent, useUi } from "../app/controls.js";
+import { useFormat, useNow } from "../app/format.js";
 import { usePrefs } from "../app/prefs.js";
 import { Link, projectPath } from "../app/router.js";
 import { useThemeTokens } from "../app/theme-tokens.js";
@@ -12,11 +19,29 @@ import { DataPanel } from "../components/Panel.js";
 import { useHqState } from "../data/react.js";
 import { ChunkFailed } from "../shell/ChunkFailed.js";
 import { budgets } from "./cost/model.js";
+import { Home } from "./Home.js";
+import { playSound } from "./office/sound.js";
+import type { MessageKey } from "../i18n/en.js";
 
 const TOKENS = ["--bg"] as const;
 
 /** More events than this between two scenes is a catch-up (a reconnect), not live work. */
 const CATCH_UP_EVENTS = 40;
+
+const ACHIEVEMENT: Record<Achievement, MessageKey> = {
+  firstMerge: "office.achievement.firstMerge",
+  zeroFailureMilestone: "office.achievement.zeroFailureMilestone",
+  hundredTasks: "office.achievement.hundredTasks",
+};
+
+/** A label over the canvas: whom it names, where, and what it says. */
+interface Mark {
+  id: string;
+  x: number;
+  y: number;
+  text: string;
+  kind: "name" | "reset";
+}
 
 /** A lazy chunk that could not be fetched (HQ was updated while the tab stayed open). */
 const isChunkError = (error: unknown): boolean =>
@@ -29,7 +54,13 @@ const isChunkError = (error: unknown): boolean =>
  * project, so another project starts afresh.
  */
 export const Office = ({ projectId }: { projectId: string }) => {
-  const { t, reducedMotion, shortcuts } = usePrefs();
+  const { t, reducedMotion, shortcuts, sounds } = usePrefs();
+  const f = useFormat();
+  const [ready, setReady] = useState(false);
+  const [hover, setHover] = useState<string>();
+  const [marks, setMarks] = useState<Mark[]>([]);
+  const [news, setNews] = useState("");
+  const selected = useUi((s) => s.selected[projectId]);
   const host = useRef<HTMLDivElement>(null);
   const office = useRef<OfficeHandle | undefined>(undefined);
   const [failed, setFailed] = useState<"webgl" | "chunk">();
@@ -94,8 +125,16 @@ export const Office = ({ projectId }: { projectId: string }) => {
   );
   // The latest values: used for the first draw, and again once it is ready (they may change while the
   // renderer loads).
-  const latest = useRef({ team, reducedMotion, background: tokens["--bg"], life });
-  latest.current = { team, reducedMotion, background: tokens["--bg"], life };
+  const latest = useRef({
+    team,
+    reducedMotion,
+    background: tokens["--bg"],
+    life,
+    selected,
+    sounds,
+  });
+  latest.current = { team, reducedMotion, background: tokens["--bg"], life, selected, sounds };
+  const earned = useMemo(() => (life === undefined ? [] : achievementsOf(life)), [life]);
 
   useEffect(() => {
     const el = host.current;
@@ -115,6 +154,7 @@ export const Office = ({ projectId }: { projectId: string }) => {
           onSelect: (agentId) => {
             openAgent(projectId, agentId);
           },
+          onHover: setHover,
         }).catch((error: unknown) => {
           // Loaded, but it cannot draw here: no WebGL (or it was refused).
           throw Object.assign(new Error("webgl"), { cause: error, kind: "webgl" });
@@ -130,12 +170,15 @@ export const Office = ({ projectId }: { projectId: string }) => {
         handle.setTeam(latest.current.team);
         handle.setReducedMotion(latest.current.reducedMotion);
         handle.setBackground(latest.current.background);
+        handle.select(latest.current.selected);
+        handle.setShade(nightShade(new Date().getHours(), new Date().getMinutes()));
         const first = latest.current.life;
         if (first !== undefined) handle.apply(sceneOf(first), []);
         played.current = first;
         playedAt.current = lastEventIdRef.current;
         sawLoading.current = false;
         el.dataset.ready = "true";
+        setReady(true);
         // The frame rate as the page sees it, for the performance budget checks (§1.16).
         timer = setInterval(() => {
           const s = handle.stats();
@@ -144,6 +187,8 @@ export const Office = ({ projectId }: { projectId: string }) => {
           el.dataset.running = String(s.running);
           el.dataset.agents = String(s.agents);
           el.dataset.scene = JSON.stringify(s.scene);
+          el.dataset.shade = String(s.shade);
+          el.dataset.selected = s.selected ?? "";
           el.dataset.points = JSON.stringify(s.points);
         }, 500);
       })
@@ -170,7 +215,23 @@ export const Office = ({ projectId }: { projectId: string }) => {
     if (handle === undefined || life === undefined) return;
     // More than a burst of events since the last scene, or a new snapshot: no cues this time.
     const catchUp = sawLoading.current || lastEventId - playedAt.current > CATCH_UP_EVENTS;
-    handle.apply(sceneOf(life), catchUp ? [] : cuesBetween(played.current, life));
+    const scene = sceneOf(life);
+    const cues = catchUp ? [] : cuesBetween(played.current, life);
+    handle.apply(scene, cues);
+    // Moments worth saying aloud, and the optional sounds (§1.15).
+    const said: string[] = [];
+    for (const cue of cues) {
+      if (cue.kind === "celebrate") said.push(t("office.milestoneDone"));
+      if (cue.kind === "earned") {
+        said.push(t("office.earned", { name: t(ACHIEVEMENT[cue.achievement]) }));
+      }
+    }
+    if (said.length > 0) setNews(said.join(" "));
+    const before = played.current === undefined ? undefined : sceneOf(played.current);
+    if (latest.current.sounds && !catchUp && !document.hidden) {
+      if (cues.some((c) => c.kind === "merged")) playSound("merged");
+      else if (scene.inboxDot && before !== undefined && !before.inboxDot) playSound("needsYou");
+    }
     played.current = life;
     playedAt.current = lastEventId;
     sawLoading.current = false;
@@ -178,6 +239,52 @@ export const Office = ({ projectId }: { projectId: string }) => {
   useEffect(() => {
     office.current?.setReducedMotion(reducedMotion);
   }, [reducedMotion]);
+  useEffect(() => {
+    office.current?.select(selected);
+  }, [selected]);
+  // Day and night from the local time, checked each minute (switched at once, never faded).
+  useEffect(() => {
+    office.current?.setShade(nightShade(now.getHours(), now.getMinutes()));
+  }, [now]);
+  // Labels over the canvas: the agent under the pointer, the selected one, and when paused agents are
+  // back (the lounge clock). Read a few times a second while the office runs.
+  useEffect(() => {
+    if (!ready) return;
+    const read = (): void => {
+      const handle = office.current;
+      const current = latest.current.life;
+      if (handle === undefined || current === undefined) return;
+      const scene = sceneOf(current);
+      const names = new Map(latest.current.team.map((a) => [a.id, a.name]));
+      const next: Mark[] = [];
+      for (const id of new Set([hover, latest.current.selected])) {
+        const p = id === undefined ? undefined : handle.pointOf(id);
+        const name = id === undefined ? undefined : names.get(id);
+        if (id !== undefined && p !== undefined && name !== undefined) {
+          next.push({ id, x: p.x, y: p.y, text: name, kind: "name" });
+        }
+      }
+      for (const a of scene.agents) {
+        if (a.resetAt === undefined) continue;
+        const p = handle.pointOf(a.id);
+        if (p !== undefined) {
+          next.push({
+            id: `${a.id}:reset`,
+            x: p.x,
+            y: p.y + 20,
+            text: t("office.backAt", { time: f.time(a.resetAt) }),
+            kind: "reset",
+          });
+        }
+      }
+      setMarks(next);
+    };
+    read();
+    const timer = setInterval(read, 250);
+    return () => {
+      clearInterval(timer);
+    };
+  }, [ready, hover, t, f]);
   useEffect(() => {
     office.current?.setBackground(tokens["--bg"]);
   }, [tokens]);
@@ -209,6 +316,15 @@ export const Office = ({ projectId }: { projectId: string }) => {
 
   return (
     <div className="flex flex-col gap-2">
+      {ready ? null : (
+        // The dashboard paints first while the office loads (§1.16).
+        <div data-testid="office-loading">
+          <p className="mb-2 text-xs text-text-muted" role="status">
+            {t("office.loading")}
+          </p>
+          <Home projectId={projectId} />
+        </div>
+      )}
       <div
         ref={host}
         // The office canvas takes Space and Tab like the page body (ADR 0050).
@@ -219,8 +335,30 @@ export const Office = ({ projectId }: { projectId: string }) => {
         aria-label={
           team.length === 1 ? t("office.label.one") : t("office.label", { n: String(team.length) })
         }
-        className="relative h-[min(70vh,720px)] min-h-72 w-full overflow-hidden border-2 border-border bg-bg focus-visible:outline-2 focus-visible:outline-focus-ring"
+        className={[
+          "relative h-[min(70vh,720px)] min-h-72 w-full overflow-hidden border-2 border-border bg-bg focus-visible:outline-2 focus-visible:outline-focus-ring",
+          // Laid out (so it has a size to draw into) but out of sight until it is ready.
+          ready ? "" : "pointer-events-none invisible absolute inset-x-0",
+        ].join(" ")}
       >
+        <div
+          className="pointer-events-none absolute inset-0"
+          aria-hidden="true"
+          data-testid="office-marks"
+        >
+          {marks.map((m) => (
+            <span
+              key={m.id}
+              className={[
+                "absolute -translate-x-1/2 -translate-y-full whitespace-nowrap px-1.5 py-0.5 text-xs shadow-[2px_2px_0_var(--shadow)]",
+                m.kind === "name" ? "bg-surface text-text" : "bg-raised text-text-muted",
+              ].join(" ")}
+              style={{ left: m.x, top: m.y - 4 }}
+            >
+              {m.text}
+            </span>
+          ))}
+        </div>
         <ul className="sr-only">
           {team.map((a) => (
             <li key={a.id}>
@@ -229,9 +367,27 @@ export const Office = ({ projectId }: { projectId: string }) => {
           ))}
         </ul>
       </div>
-      <p className="flex items-center gap-2 text-xs text-text-muted">
-        {t(shortcuts ? "office.hint" : "office.hint.noKeys")}
-        {shortcuts ? <Kbd keys={t("key.tab")} /> : null}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="flex items-center gap-2 text-xs text-text-muted">
+          {t(shortcuts ? "office.hint" : "office.hint.noKeys")}
+          {shortcuts ? <Kbd keys={t("key.tab")} /> : null}
+        </p>
+        {earned.length === 0 ? null : (
+          <ul
+            className="flex flex-wrap gap-2"
+            aria-label={t("office.achievements")}
+            data-testid="achievements"
+          >
+            {earned.map((a) => (
+              <li key={a} className="border-2 border-accent px-2 py-0.5 text-xs">
+                {t(ACHIEVEMENT[a])}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      <p className="sr-only" role="status" aria-live="polite">
+        {news}
       </p>
     </div>
   );

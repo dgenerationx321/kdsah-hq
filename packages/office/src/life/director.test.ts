@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { AgentId, AgentStatus, TaskId, TaskStatus } from "@kdsah-hq/shared";
-import { cuesBetween, sceneOf, type LifeInput } from "./director.js";
+import type { AgentId, AgentStatus, MilestoneId, TaskId, TaskStatus } from "@kdsah-hq/shared";
+import { achievementsOf, cuesBetween, sceneOf, type LifeInput } from "./director.js";
 
 /** The office's director (§1.15, §2.1; ADR 0060). */
 
@@ -114,7 +114,10 @@ describe("sceneOf: the §2.1 looks", () => {
     const scene = sceneOf(
       base({
         budgetHot: true,
-        milestones: { M1: { status: "completed" }, M2: { status: "open" } },
+        milestones: {
+          M1: { id: "M1" as MilestoneId, status: "completed" },
+          M2: { id: "M2" as MilestoneId, status: "open" },
+        },
       }),
     );
     expect([scene.ticks, scene.costHot]).toEqual([1, true]);
@@ -232,12 +235,51 @@ describe("cuesBetween: the one-off moments", () => {
       tasks: { T1: task("T1", "done", "meera", 7) },
       pullRequests: pr("merged"),
     };
-    expect(cuesBetween(atQa, merged)).toEqual([{ kind: "merged", pr: 7 }]);
+    expect(cuesBetween(atQa, merged)).toEqual([
+      { kind: "merged", pr: 7 },
+      { kind: "earned", achievement: "firstMerge" },
+    ]);
     const closed = {
       ...atQa,
       tasks: { T1: task("T1", "cancelled", "meera", 7) },
       pullRequests: pr("closed"),
     };
     expect(cuesBetween(atQa, closed)).toEqual([]);
+  });
+});
+
+describe("milestones and achievements (§1.15)", () => {
+  const ms = (status: "open" | "completed") => ({
+    M1: { id: "M1" as MilestoneId, status },
+  });
+
+  it("a milestone done celebrates; a clean one earns zero-failure", () => {
+    const tasks = {
+      T1: task("T1", "done", "meera", undefined, { milestoneId: "M1", rounds: 0 }),
+      T2: task("T2", "done", "meera", undefined, { milestoneId: "M1", rounds: 0 }),
+    };
+    const before = base({ tasks, milestones: ms("open") });
+    const after = base({ tasks, milestones: ms("completed") });
+    expect(cuesBetween(before, after)).toEqual([
+      { kind: "celebrate" },
+      { kind: "earned", achievement: "zeroFailureMilestone" },
+    ]);
+    // A failed round in one task: done, but not clean.
+    const failed = { ...tasks, T2: { ...tasks.T2, rounds: 1 } };
+    expect(achievementsOf(base({ tasks: failed, milestones: ms("completed") }))).toEqual([]);
+  });
+
+  it("the first merge and a hundred tasks done", () => {
+    const many = Object.fromEntries(
+      Array.from({ length: 100 }, (_, i) => [
+        `T${String(i)}`,
+        task(`T${String(i)}`, "done", "meera", undefined, { milestoneId: "M9", rounds: 1 }),
+      ]),
+    );
+    expect(achievementsOf(base({ tasks: many, pullRequests: pr("merged") }))).toEqual([
+      "firstMerge",
+      "hundredTasks",
+    ]);
+    expect(achievementsOf(base())).toEqual([]);
   });
 });

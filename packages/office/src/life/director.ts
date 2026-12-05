@@ -9,6 +9,8 @@ import {
   type TaskRow,
 } from "@kdsah-hq/shared";
 
+export { nightShade } from "./daylight.js";
+
 /**
  * The office's director (§1.15 event → animation, §2.1 office looks; ADR 0060): from the project's state
  * it decides what the office shows — where each agent is and how it looks, the parcels on the belt and
@@ -23,7 +25,13 @@ export interface LifeInput {
     Record<string, Pick<AgentRow, "id" | "role" | "status" | "reason" | "resetAt" | "createdAt">>
   >;
   tasks: Readonly<
-    Record<string, Pick<TaskRow, "id" | "status" | "assignee" | "prNumber" | "blockedFrom">>
+    Record<
+      string,
+      Pick<
+        TaskRow,
+        "id" | "status" | "assignee" | "prNumber" | "blockedFrom" | "milestoneId" | "rounds"
+      >
+    >
   >;
   pullRequests: Readonly<
     Record<string, Pick<PullRequestRow, "number" | "state" | "taskId" | "headSha">>
@@ -35,7 +43,7 @@ export interface LifeInput {
     >
   >;
   actions: Readonly<Record<string, Pick<ActionRow, "status" | "agentId">>>;
-  milestones: Readonly<Record<string, Pick<MilestoneRow, "status">>>;
+  milestones: Readonly<Record<string, Pick<MilestoneRow, "id" | "status">>>;
   spec: Pick<SpecRow, "inputs"> | undefined;
   /** Spend is at or past 80 % of a budget (§1.14): the wall cost meter turns red. */
   budgetHot: boolean;
@@ -95,7 +103,11 @@ export type Cue =
   /** Merged: the parcel leaves along the belt to `main`. */
   | { kind: "merged"; pr: number }
   /** Hired (team approved): walks in through the door to its desk. */
-  | { kind: "arrive"; agent: string };
+  | { kind: "arrive"; agent: string }
+  /** Milestone done: a short celebration at the whiteboard (a still badge with reduced motion). */
+  | { kind: "celebrate" }
+  /** An achievement was just earned. */
+  | { kind: "earned"; achievement: Achievement };
 
 const lookOf = (agent: LifeInput["agents"][string], needsUser: boolean): Omit<AgentScene, "id"> => {
   const alert: Pick<AgentScene, "bubble"> = needsUser ? { bubble: "alert" } : {};
@@ -259,6 +271,34 @@ export const sceneOf = (input: LifeInput): Scene => {
   };
 };
 
+/** §1.15's achievements. */
+export type Achievement = "firstMerge" | "zeroFailureMilestone" | "hundredTasks";
+export const ACHIEVEMENTS: readonly Achievement[] = [
+  "firstMerge",
+  "zeroFailureMilestone",
+  "hundredTasks",
+];
+
+/**
+ * The achievements earned so far, from state alone (§1.15; pure, so they are the same after a reload or
+ * a replay): the first PR merged; a milestone done with no failed round in any of its tasks; 100 tasks
+ * done.
+ */
+export const achievementsOf = (input: LifeInput): Achievement[] => {
+  const tasks = Object.values(input.tasks);
+  const earned: Achievement[] = [];
+  if (Object.values(input.pullRequests).some((pr) => pr.state === "merged"))
+    earned.push("firstMerge");
+  const clean = Object.values(input.milestones).some((m) => {
+    if (m.status !== "completed") return false;
+    const own = tasks.filter((t) => t.milestoneId === m.id && t.status !== "cancelled");
+    return own.length > 0 && own.every((t) => t.rounds === 0);
+  });
+  if (clean) earned.push("zeroFailureMilestone");
+  if (tasks.filter((t) => t.status === "done").length >= 100) earned.push("hundredTasks");
+  return earned;
+};
+
 const leadOf = (input: LifeInput): string | undefined =>
   Object.values(input.agents).find((a) => a.role === "lead" && a.status !== "stopped")?.id;
 
@@ -315,6 +355,14 @@ export const cuesBetween = (before: LifeInput | undefined, after: LifeInput): Cu
     if (pr.state === "merged" && before.pullRequests[String(pr.number)]?.state === "open") {
       cues.push({ kind: "merged", pr: pr.number });
     }
+  }
+  // Milestone done, and anything newly earned.
+  const done = (i: LifeInput): number =>
+    Object.values(i.milestones).filter((m) => m.status === "completed").length;
+  if (done(after) > done(before)) cues.push({ kind: "celebrate" });
+  const had = new Set(achievementsOf(before));
+  for (const a of achievementsOf(after)) {
+    if (!had.has(a)) cues.push({ kind: "earned", achievement: a });
   }
   return cues;
 };

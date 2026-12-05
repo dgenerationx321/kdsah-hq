@@ -792,4 +792,12 @@ export const hi: Messages = {
   "office.label.one": "ऑफ़िस: 1 एजेंट काम पर",
   "office.hint.noKeys":
     "आपकी टीम काम पर: किसी एजेंट पर क्लिक करके उसका काम, संदेश और टर्मिनल देखें। होम यही सूचियों में दिखाता है।",
+  "office.loading": "ऑफ़िस लोड हो रहा है; तब तक डैशबोर्ड यहाँ है।",
+  "office.milestoneDone": "माइलस्टोन पूरा हुआ।",
+  "office.earned": "उपलब्धि: {name}।",
+  "office.achievements": "उपलब्धियाँ",
+  "office.achievement.firstMerge": "पहला PR मर्ज",
+  "office.achievement.zeroFailureMilestone": "बिना किसी फ़ेल राउंड का माइलस्टोन",
+  "office.achievement.hundredTasks": "100 काम पूरे",
+  "office.backAt": "{time} पर वापस",
 };
