@@ -22,10 +22,11 @@ user watches a game-like office and approves at four points.
 
 ## Current phase
 
-Phase 3 — Experience (Phase 2 gate passed 2026-12-03 by the user: automated half in Copilot and
-Autopilot; the real-agent run follows the Phase 3 Inbox — docs/gates/phase-2.md, OQ-17. Phase 1 real
-runs 2–8 still deferred until before the v1 release — docs/gates/phase-1.md, OQ-16). Do not start work
-from a later phase.
+Phase 4 — Launch (Phase 3 gate passed 2026-12-05 by the user: budgets met with 20 simulated agents,
+the wizard in Playwright on Ubuntu, Windows and macOS; the hosted-macOS event → UI p95 accepted; the
+usability sessions, the real-Mac check, the Phase 2 real run (OQ-17) and Phase 1 real runs 2–8 (OQ-16)
+are done before the v1 release — docs/gates/phase-3.md). Phase 4 starts with docs/plans/phase-4.md,
+waiting for the user's approval. Do not start work from a later phase.
 
 ## Architecture rules (non-negotiable)
 

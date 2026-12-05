@@ -7,8 +7,8 @@ What exists: docs/plans/phase-0.md … phase-2.md. Phase 2 gate passed 2026-12-0
 The only page today is `/passkey` (ADR 0024); the daemon already serves most of the §2.3 API and the
 WebSocket (ADR 0005, ADR 0012); §4 lists what is missing.
 
-Status: In progress (autonomous mode; Phase 3 started by the user 2026-12-03)
-Stopped at / next step: P3-14 gate — automated half in docs/gates/phase-3.md; waiting for the user (macOS run, usability tests, declaring the gate). P3-01 … P3-13 done.
+Status: Done (Phase 3 gate passed 2026-12-05, declared by the user)
+Stopped at / next step: done — Phase 4 (docs/plans/phase-4.md).
 
 ---
 
