@@ -22,7 +22,13 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     h.defer(() => bot.close());
     process.env.HQ_E2E_TELEGRAM = bot.url;
     process.env.HQ_E2E_TELEGRAM_TOKEN = bot.token;
-    const daemon = await h.daemon(home, { uiDist, telegram: { baseUrl: bot.url, pollSeconds: 1 } });
+    // The agent limit is pinned: by default it comes from the runner's size (1 on a 3-core macOS
+    // runner), which would make a team approval depend on the machine the tests run on.
+    const daemon = await h.daemon(home, {
+      uiDist,
+      machineMax: 8,
+      telegram: { baseUrl: bot.url, pollSeconds: 1 },
+    });
     process.env.HQ_E2E_URL = `http://localhost:${String(daemon.port)}`;
     process.env.HQ_E2E_TOKEN = daemon.browserToken;
     // The user's passkey (ADR 0011), registered before any agent exists. Its key goes to the tests,
