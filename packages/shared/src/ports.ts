@@ -1,3 +1,4 @@
+import type { NotifyEvent } from "./config/settings-json.js";
 import type {
   Usage,
   GateReport,
@@ -154,18 +155,31 @@ export interface RateLimitInfo {
   resetAt?: string;
 }
 
+/**
+ * Something to tell the user away from the browser (§1.18 "Sent"; ADR 0062). `event` is the kind the
+ * user can turn off; `link` is a path in the local UI (never a token: the page asks for it, §3 hand-off).
+ */
 export interface Notification {
   projectId: string;
+  projectName: string;
   kind: "action" | "alert";
+  event: NotifyEvent;
   title: string;
   body: string;
   actionId?: string;
+  link?: string;
+  /** Whether the project runs now, so the message offers the right pause or resume button. */
+  projectStatus: "active" | "paused";
 }
 
-export interface NotificationAction {
-  actionId: string;
-  decision: "approve" | "deny";
-}
+/**
+ * What the user can do from a notification (§1.18): pause or resume a project, or stop every agent.
+ * Never an approval: those happen in the browser with the passkey (ADR 0011).
+ */
+export type NotificationAction =
+  | { kind: "pause"; projectId: string }
+  | { kind: "resume"; projectId: string }
+  | { kind: "emergency-stop"; projectId: string };
 
 // ---------------------------------------------------------------- core ports
 

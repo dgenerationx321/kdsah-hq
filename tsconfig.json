@@ -17,6 +17,9 @@
       "path": "packages/adapters-git"
     },
     {
+      "path": "packages/notify-telegram"
+    },
+    {
       "path": "packages/daemon"
     },
     {
