@@ -137,6 +137,24 @@ export const CredentialIssued = defineEvent("credential.issued", {
   host: z.string().min(1).max(253),
 });
 
+/** One detected stack domain the user allowed or denied (OQ-20). */
+export const StackDomainDecisionSchema = z.strictObject({
+  domain: DomainSchema,
+  /** The stack registry entry that names the domain. */
+  stackId: z.string().min(1).max(100),
+  decision: z.enum(["allow", "deny"]),
+});
+export type StackDomainDecision = z.infer<typeof StackDomainDecisionSchema>;
+
+/**
+ * The user decided on detected stack domains (§1.7 "confirmed at setup", OQ-20, ADR 0065): allowed ones
+ * join the stack layer of every agent's allowlist (balanced and open presets); denied ones are kept so
+ * they are not asked again. Allowing needs the passkey (`approval.confirmed` scope `stack` first).
+ */
+export const StackDomainsDecided = defineEvent("stack.domains.decided", {
+  decisions: z.array(StackDomainDecisionSchema).min(1).max(200),
+});
+
 export const accessEvents = [
   AccessRequested,
   AccessGranted,
@@ -144,6 +162,7 @@ export const accessEvents = [
   AccountSignin,
   NetworkBlocked,
   CredentialIssued,
+  StackDomainsDecided,
 ] as const;
 
 /** Why `value` does not fit `kind` (a plain sentence for the agent), or undefined if it fits. */

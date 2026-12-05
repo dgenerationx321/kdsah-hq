@@ -181,6 +181,14 @@ export interface NetworkBlockedRow {
 
 export type NetworkBlockedState = Readonly<Record<string, NetworkBlockedRow>>;
 
+/** A detected stack domain the user decided on (OQ-20, ADR 0065), keyed by domain. */
+export interface StackDomainRow {
+  stackId: string;
+  status: "allowed" | "denied";
+  decidedAt: string;
+}
+export type StackDomainsState = Readonly<Record<string, StackDomainRow>>;
+
 /** A milestone (§1.5 `milestones`, §1.9): created with the plan, completed once. */
 export interface MilestoneRow {
   id: MilestoneId;

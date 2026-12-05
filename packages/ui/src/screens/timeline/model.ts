@@ -40,6 +40,7 @@ export const kindOf = (type: string): Kind => {
   if (
     type.startsWith("access.") ||
     type === "network.blocked" ||
+    type === "stack.domains.decided" ||
     type === "credential.issued" ||
     type === "tool.used"
   ) {
@@ -68,6 +69,7 @@ export const AUDIT_TYPES: ReadonlySet<string> = new Set([
   "task.reverted",
   "emergency.stop",
   "settings.changed",
+  "stack.domains.decided",
 ]);
 
 const str = (v: unknown): string =>
@@ -138,6 +140,11 @@ export const describeEvent = (raw: ClientEvent, keys: ReadonlySet<string>): Desc
   }
   if (e.type === "budget.warning") vars.spent = e.spentUsd.toFixed(2);
   if (e.type === "tasks.prioritized") vars.count = Array.isArray(e.taskIds) ? e.taskIds.length : 0;
+  if (e.type === "stack.domains.decided" && Array.isArray(e.decisions)) {
+    const decisions = e.decisions as { decision?: string }[];
+    vars.allowed = decisions.filter((d) => d.decision === "allow").length;
+    vars.denied = decisions.length - vars.allowed;
+  }
   if (e.type === "plan.created") vars.count = Array.isArray(e.milestones) ? e.milestones.length : 0;
   const key = `ev.${e.type}`;
   if (keys.has(key)) return { key: key as MessageKey, vars };

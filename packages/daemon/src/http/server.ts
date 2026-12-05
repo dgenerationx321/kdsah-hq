@@ -29,6 +29,8 @@ import { registerGitCredentialRoute } from "./routes/git-credential.js";
 import { registerActionRoutes } from "./routes/actions.js";
 import { registerInputRoutes } from "./routes/input.js";
 import { registerApprovalRoutes } from "./routes/approvals.js";
+import { registerStackRoutes } from "./routes/stack.js";
+import type { StackService } from "../setup/stack.js";
 import { registerPasskeyPage } from "./routes/passkey-page.js";
 import { defaultUiDist, registerUiRoutes } from "./routes/ui.js";
 import { registerDaemonRoutes } from "./routes/daemon.js";
@@ -70,6 +72,8 @@ export interface ServerDeps {
   providers?: ProviderFactory;
   /** Tests only: the wizard may clone a local bare repository. */
   allowLocalRemotes?: boolean;
+  /** Detected stack domains and the user's decisions (OQ-20, ADR 0065). */
+  stack?: StackService;
 }
 
 /** The daemon's HTTP + WebSocket API (§2.3). Routes are added task by task. */
@@ -155,7 +159,15 @@ export const buildServer = async (deps: ServerDeps): Promise<FastifyInstance> =>
     approvals: deps.approvals,
     registry: deps.registry,
     supervisor: deps.supervisor,
+    ...(deps.stack === undefined ? {} : { stack: deps.stack }),
   });
+  if (deps.stack !== undefined) {
+    registerStackRoutes(app, {
+      registry: deps.registry,
+      approvals: deps.approvals,
+      stack: deps.stack,
+    });
+  }
   registerEmergencyRoutes(app, deps.registry, deps.supervisor);
   registerTaskRoutes(app, deps.registry, deps.supervisor);
   registerPrRoutes(app, deps.registry, deps.supervisor);

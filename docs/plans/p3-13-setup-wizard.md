@@ -5,8 +5,7 @@ Spec: full-project.md §1.17 (wizard), §1.7 (stack domains confirmed at setup),
 Branch: `feat/p3-wizard` (part A1), `feat/p3-wizard-stack` (A2), `feat/p3-wizard-ui` (B),
 `feat/p3-wizard-test-run` (C)
 Status: In progress
-Stopped at / next step: part A1 (state, repository, protection — ADR 0064) in review; then A2 (stack
-domains).
+Stopped at / next step: A1 merged (#88); A2 (stack domains, ADR 0065) in review; then B (wizard UI).
 
 Steps (§1.17 with OQ-29 and OQ-32): machine check, prerequisites, sandbox mode, repo (local, URL or new;
 git credentials; branch protection offered), AI accounts, passkey, stack domains (OQ-20, needs the
@@ -49,3 +48,7 @@ checks and the ordinary merge item (passkey). Scenario test with the fake agent.
   finish, counts, clone into `projects/<id>/main`, committed id conflict then open, http refused, new
   repository with author and with a created remote, non-empty folder and bad name refused, access and
   one-click protection, no remote); `checks.test.ts` (git older than 2.31 is outdated).
+- A2: daemon `setup/stack.test.ts` (detected and pending, not in any allowlist; deny at once; allow needs
+  the passkey bound to the decisions, then joins the stack layer and `approval.confirmed` scope `stack`;
+  a proof for other decisions refused; only detected domains); event catalogue, snapshot seed and Timeline
+  words (en + hi).

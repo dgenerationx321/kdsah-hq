@@ -201,6 +201,8 @@ export default tseslint.config(
       "**/coverage/**",
       "**/node_modules/**",
       "reference/**",
+      // Claude Code worktrees (fresh-context reviewers) are other checkouts, not this one.
+      ".claude/**",
       "**/.tsbuild/**",
       // Lint fixtures are linted only by packages/core/src/purity.test.ts (with ignore: false).
       "packages/core/test-fixtures/**",

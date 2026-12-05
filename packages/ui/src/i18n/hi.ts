@@ -550,6 +550,7 @@ export const hi: Messages = {
   "ev.milestone.ready": "माइलस्टोन {milestoneId} रिव्यू के लिए तैयार",
   "ev.milestone.review.submitted": "माइलस्टोन {milestoneId} का रिव्यू भेजा (संस्करण {version})",
   "ev.network.blocked": "{agentId} को {host} से रोका गया",
+  "ev.stack.domains.decided": "स्टैक डोमेन तय हुए: {allowed} की अनुमति, {denied} मना",
   "ev.plan.cancel.drafted": "लीड ने {taskId} रद्द करने का प्रस्ताव दिया",
   "ev.plan.change.discarded": "{taskId} में प्रस्तावित बदलाव वापस लिया गया",
   "ev.plan.change.drafted": "लीड ने {taskId} में बदलाव का प्रस्ताव दिया",

@@ -4,6 +4,7 @@ docs/full-project.md
 dist/
 coverage/
 reference/
+.claude/
 .changeset/*.md
 .tsbuild/
 

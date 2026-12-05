@@ -287,6 +287,13 @@ export const EVENT_FIXTURES: Readonly<Record<HqEventType, Record<string, unknown
   },
   "access.revoked": { type: "access.revoked", grantId: "grant_dom1", reason: "expired" },
   "credential.issued": { type: "credential.issued", agentId: "meera", host: "github.com" },
+  "stack.domains.decided": {
+    type: "stack.domains.decided",
+    decisions: [
+      { domain: "nextjs.org", stackId: "nextjs", decision: "allow" },
+      { domain: "vercel.com", stackId: "nextjs", decision: "deny" },
+    ],
+  },
   "network.blocked": {
     type: "network.blocked",
     agentId: "meera",

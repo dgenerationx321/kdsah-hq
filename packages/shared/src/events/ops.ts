@@ -82,7 +82,7 @@ export const EmergencyStop = defineEvent("emergency.stop", {
  * is carried out.
  */
 export const ApprovalConfirmed = defineEvent("approval.confirmed", {
-  scope: z.enum(["action", "settings"]),
+  scope: z.enum(["action", "settings", "stack"]),
   actionId: OpaqueIdSchema.optional(),
   decision: z.string().min(1).max(40).optional(),
   /** The passkey's id as `GET /api/passkeys` lists it (never key material). */

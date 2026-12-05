@@ -4,7 +4,7 @@ import { AgentIdSchema, OpaqueIdSchema, ProjectIdSchema, Sha256Schema } from "./
 import { ProjectSettingsSchema, type ProjectSettings } from "./config/project-settings.js";
 import { NotificationSettingsSchema, type NotificationSettings } from "./config/settings-json.js";
 import { SandboxModeSchema, type SandboxMode } from "./states.js";
-import { JsonValueSchema, type StoredEvent } from "./events/index.js";
+import { JsonValueSchema, StackDomainDecisionSchema, type StoredEvent } from "./events/index.js";
 import type {
   AccessRequestRow,
   ActionRow,
@@ -16,6 +16,7 @@ import type {
   GateRunsState,
   GrantRow,
   NetworkBlockedState,
+  StackDomainsState,
   MessageRow,
   MilestoneReviewsState,
   MilestonesState,
@@ -261,6 +262,8 @@ export interface ProjectSnapshot {
   grants: Record<string, GrantRow>;
   /** The newest blocked requests (ADR 0057). */
   networkBlocked: NetworkBlockedState;
+  /** Detected stack domains the user allowed or denied (OQ-20, ADR 0065). */
+  stackDomains: StackDomainsState;
   /**
    * Where the project's agents run (ADR 0012): `survivesRestart: false` (node-pty on Windows) means
    * agents stop with the daemon, and the UI says so (§1.6). null: no agents are run for it.
@@ -559,6 +562,32 @@ export interface SetupStateView {
     inputs: number;
   };
 }
+
+/**
+ * `GET /api/projects/:id/stack` (OQ-20, ADR 0065): the stacks detected in the repository and each of
+ * their domains — pending until the user decides, then allowed or denied.
+ */
+export interface StackView {
+  stacks: {
+    id: string;
+    label: string;
+    domains: string[];
+    /**
+     * Where the entry comes from: HQ's shipped registry, or the project's own `.kdsah-hq/registry/`
+     * (`file`), which anyone with push access can change — the UI says so.
+     */
+    source: "shipped" | "project";
+    file?: string;
+  }[];
+  domains: { domain: string; stackId: string; status: "pending" | "allowed" | "denied" }[];
+}
+
+/** `POST /api/projects/:id/stack/domains`: allowing any domain needs the passkey (it widens access). */
+export const DecideStackDomainsBodySchema = z.strictObject({
+  decisions: z.array(StackDomainDecisionSchema).min(1).max(200),
+  approval: ApprovalProofSchema.optional(),
+});
+export type DecideStackDomainsBody = z.infer<typeof DecideStackDomainsBodySchema>;
 
 /** `GET /api/telegram` (ADR 0063): whether a bot is connected and a chat paired. Never the token. */
 export interface TelegramStatus {
