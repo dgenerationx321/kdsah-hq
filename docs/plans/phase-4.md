@@ -1,0 +1,62 @@
+# Phase 4 — Launch (phase plan)
+
+Spec: full-project.md §1.13 (threat model), §1.19 (open source, licensing and release), §1.21 (Phase 4),
+§1.22 (risks and open questions); Part 3 "Phase 4 — Launch"; §3.4 (definition of done).
+What exists: Phases 0–3 done (gates: docs/gates/phase-1.md … phase-3.md). Changesets is set up
+(`.changeset/`); every workspace package is private at 0.0.0; `LICENSE` (Apache-2.0) and
+`THIRD_PARTY_NOTICES.md` exist; the README is a stub; CI runs Ubuntu, Windows and bare Linux on every PR
+and macOS by hand (ADR 0013).
+
+Status: Waiting for the user's approval (Part 3: "write docs/plans/phase-4.md and stop for approval")
+Stopped at / next step: this plan.
+
+---
+
+## 1. Goal and gate
+
+Anyone can run `npx kdsah-hq` on macOS, Ubuntu or Windows and get the product the spec describes,
+installed from npm with provenance, with honest docs, a security policy and published benchmark results.
+
+> **Gate:** v1.0.0 published on npm after the user confirms the name, trademark and licence checks.
+
+Carried into this phase (deferred by the user, to be done before v1): the real-agent runs (Phase 1 runs
+2–8, OQ-16; the Phase 2 real run, OQ-17), the usability sessions on each OS (Phase 3 gate), a real-Mac
+check of the event → UI and 60 fps budgets (the hosted macOS runner measured p95 ~138 ms), and OQ-31.
+
+## 2. What only the user can do (stop points, CLAUDE.md)
+
+- Name, trademark and licence: npm name `kdsah-hq`, GitHub organisation, domain, trademark search,
+  Apache-2.0 with an IP/legal expert (§1.19, §1.22). Nothing is published before the user confirms.
+- npm: creating the npm organisation/token, enabling provenance (trusted publishing), the first publish.
+- Real AI accounts and money: the benchmark runs with real agents, the real-agent gate runs.
+- Terms re-check (§1.22): Anthropic and OpenAI terms for user-logged-in CLIs in multi-agent setups.
+
+## 3. Tasks (one PR each, in order)
+
+| #     | Branch               | Title                                                                                                                                                                                                                                                                                           |
+| ----- | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| P4-01 | `feat/p4-packaging`  | The publishable package: `kdsah-hq` bin bundling the workspace (daemon, UI build, skills), `npm pack` smoke test on all three OSes, upgrade/migration test from the previous schema versions (ADR)                                                                                              |
+| P4-02 | `feat/p4-release`    | Release pipeline: Changesets versioning and changelog, a release workflow that publishes from CI only with npm provenance (dry-run until the user enables it), macOS run before release                                                                                                         |
+| P4-03 | `feat/p4-benchmarks` | Benchmark runner: sample PRDs in `benchmarks/` (e-commerce plus two more sizes), a runner that drives a full project and records time, cost, approvals, PRs and outcome; fake-agent CI mode; results page format. Real runs with the user                                                       |
+| P4-04 | `docs/p4-security`   | Security review against §1.13 (each threat, its control, its test), dependency and licence audit, fixes; `SECURITY.md` (reporting), `PRIVACY.md` (local-only, no telemetry, field list if any opt-in)                                                                                           |
+| P4-05 | `docs/p4-community`  | `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, issue and PR templates, role and skill contribution guide, public roadmap, `docs/getting-started.md`, `TRADEMARKS.md` (draft for the user's check)                                                                                                     |
+| P4-06 | `docs/p4-readme`     | The README, to an industry standard: the office hero image and a 2-minute demo GIF (with the script to record it), what it is, quick start per OS, the four approvals, architecture diagram, security model, "free; AI usage billed to your own account" (§1.19), badges, contributing, roadmap |
+| P4-07 | —                    | With the user: the real-agent runs (Phase 1 2–8, Phase 2), usability sessions, real-Mac budget check, real benchmark runs and published results; fixes as separate PRs                                                                                                                          |
+| P4-08 | —                    | Gate: name/trademark/licence confirmed by the user → v1.0.0 published from CI with provenance                                                                                                                                                                                                   |
+
+P4-06 comes after P4-01 and P4-02 so the README's install instructions are the real ones.
+
+## 4. Design decisions to make in this phase (ADRs)
+
+- **Packaging** (P4-01): one published `kdsah-hq` package that bundles the workspace packages (the
+  private `@kdsah-hq/*` stay internal) versus publishing each scoped package. Suggested: one package,
+  bundled, with native modules (`node-pty`, the SQLite driver, the keychain) as real dependencies so their
+  prebuilt binaries install (the bare-Linux CI job already proves that).
+- **Benchmarks** (P4-03): what is measured and how results are published (a results file in the repo per
+  release, linked from the README).
+
+## 5. Definition of done (per task, as before)
+
+Plan file per task; `pnpm lint && pnpm typecheck && pnpm test && pnpm test:scenario` (and `pnpm build &&
+pnpm test:e2e` for UI or packaging); an independent review; CI green on the three PR jobs; macOS before
+the release.

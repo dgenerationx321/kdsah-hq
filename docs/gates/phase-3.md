@@ -4,8 +4,10 @@ Gate (full-project.md §1.21 and Part 3, Phase 3): performance budgets met with 
 setup wizard works on macOS, Ubuntu and Windows (experimental) in Playwright runs; first-time users finish
 setup on each OS without help in usability tests; screenshots in every UI PR.
 
-**Status: the automated half is ready for the user's review; the usability tests need people.** Declaring
-the gate passed is the user's (CLAUDE.md).
+**Status: passed 2026-12-05 (declared by the user).** The automated half passed (Ubuntu, Windows and
+bare Linux on every PR; macOS run 47518835892 on master). The user accepted the hosted-macOS event → UI
+result (p95 ~138 ms after #96; ~47–67 ms elsewhere) and moved the usability sessions to before v1, with
+a real-Mac check of the latency and 60 fps budgets and the deferred real-agent runs.
 
 ## Phase 3 work (all merged, CI green on Ubuntu, Windows and bare Linux)
 
