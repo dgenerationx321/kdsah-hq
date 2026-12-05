@@ -129,7 +129,10 @@ export const registerApprovalRoutes = (
     }
     if ("purpose" in body && body.purpose === "stack-domains") {
       const project = registry.get(body.projectId);
-      if (stack?.check(project.id, body.decisions).widens !== true) {
+      if (stack === undefined) {
+        throw new HqError("NOT_FOUND", "Stack domains are not available in this daemon");
+      }
+      if (!stack.check(project.id, body.decisions).widens) {
         throw new HqError("CONFLICT", "These decisions need no passkey", {
           fix: "Save them without a confirmation.",
         });

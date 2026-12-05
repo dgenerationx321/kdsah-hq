@@ -18,7 +18,10 @@ afterEach(async () => {
 const start = async () => {
   const daemon = await h.daemon(h.home());
   const repo = await h.repo("shop");
-  writeFileSync(join(repo, "package.json"), JSON.stringify({ dependencies: { next: "15.0.0" } }));
+  writeFileSync(
+    join(repo, "package.json"),
+    JSON.stringify({ dependencies: { next: "15.0.0", stripe: "17.0.0" } }),
+  );
   const reg = await h.api(daemon, "/api/projects", { body: { path: repo } });
   const id = ((await reg.json()) as RegisterProjectResult).project.id;
   const call = async (path: string, body?: unknown) => {
@@ -42,10 +45,19 @@ const ALLOW = [{ domain: "nextjs.org", stackId: "nextjs", decision: "allow" }];
 describe("stack domains", () => {
   it("are detected and pending: not in any allowlist until decided", async () => {
     const { view, allowlist } = await start();
-    expect(await view()).toEqual({
-      stacks: [{ id: "nextjs", label: "Next.js", domains: ["nextjs.org"] }],
-      domains: [{ domain: "nextjs.org", stackId: "nextjs", status: "pending" }],
+    const v = await view();
+    expect(v.stacks).toContainEqual({
+      id: "nextjs",
+      label: "Next.js",
+      domains: ["nextjs.org"],
+      source: "shipped",
     });
+    expect(v.domains).toContainEqual({
+      domain: "nextjs.org",
+      stackId: "nextjs",
+      status: "pending",
+    });
+    expect(v.domains.every((d) => d.status === "pending")).toBe(true);
     expect(allowlist()).not.toContain("stack:nextjs.org");
   });
 
@@ -88,7 +100,7 @@ describe("stack domains", () => {
     expect(types).toContain("approval.confirmed:stack");
   });
 
-  it("a proof for other decisions is refused", async () => {
+  it("a proof for other detected decisions is refused, and nothing is recorded", async () => {
     const { daemon, id, call } = await start();
     const auth = await addPasskey(h, daemon);
     const asked = await call("/api/approvals/options", {
@@ -100,12 +112,33 @@ describe("stack domains", () => {
       challengeId: string;
       options: PublicKeyCredentialRequestOptionsJSON;
     };
-    // Same domain, but sent with a different stack id: not what was confirmed (and not detected).
+    // Another detected domain, confirmed for nextjs.org only.
     const res = await call(`/api/projects/${id}/stack/domains`, {
-      decisions: [{ domain: "nextjs.org", stackId: "react", decision: "allow" }],
+      decisions: [{ domain: "api.stripe.com", stackId: "stripe", decision: "allow" }],
       approval: { challengeId, response: auth.assert(options) },
     });
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(403);
+    const decided = [...daemon.registry.runtime(id).store.since(0)].filter(
+      (e) => e.type === "stack.domains.decided",
+    );
+    expect(decided).toEqual([]);
+  });
+
+  it("a mix of allow and deny needs the passkey; a set that widens nothing gets no challenge", async () => {
+    const { id, call } = await start();
+    const mixed = await call(`/api/projects/${id}/stack/domains`, {
+      decisions: [
+        { domain: "nextjs.org", stackId: "nextjs", decision: "allow" },
+        { domain: "api.stripe.com", stackId: "stripe", decision: "deny" },
+      ],
+    });
+    expect(mixed.status).toBe(403);
+    const options = await call("/api/approvals/options", {
+      projectId: id,
+      purpose: "stack-domains",
+      decisions: [{ domain: "api.stripe.com", stackId: "stripe", decision: "deny" }],
+    });
+    expect(options.status).toBe(409);
   });
 
   it("only detected domains of their stack can be decided", async () => {

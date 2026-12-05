@@ -3,6 +3,7 @@ import type { ApprovalBinding } from "../approvals/approval-service.js";
 import { payloadHash } from "../approvals/binding.js";
 import type { ProjectRegistry } from "../projects/registry.js";
 import type { SkillContext } from "../skills/context.js";
+import { readProjectRegistry } from "../skills/project.js";
 
 export interface StackService {
   /** The detected stacks and each domain's status. */
@@ -27,8 +28,13 @@ export interface StackService {
 export const createStackService = (deps: {
   registry: ProjectRegistry;
   skills: Pick<SkillContext, "stacksOf">;
+  /** The stack ids the project's own registry defines (tests inject a fake). */
+  projectEntries?: (repoRoot: string) => ReadonlySet<string>;
 }): StackService => {
   const { registry, skills } = deps;
+  const projectEntries =
+    deps.projectEntries ??
+    ((repoRoot: string) => new Set(readProjectRegistry(repoRoot).value.map((e) => e.id)));
 
   const detected = (projectId: string) =>
     skills.stacksOf(registry.get(projectId).repoRoot).stacks.map((s) => ({
@@ -39,9 +45,27 @@ export const createStackService = (deps: {
 
   const decided = (projectId: string) => registry.runtime(projectId).engine.state("stackDomains");
 
+  /**
+   * A domain's status for the stack that detects it now: a decision made for another stack (one since
+   * removed, or replaced by a project entry naming the same domain) counts as no decision — asked again.
+   */
+  const statusOf = (
+    rows: ReturnType<typeof decided>,
+    domain: string,
+    stackId: string,
+  ): "pending" | "allowed" | "denied" => {
+    const row = rows[domain];
+    return row?.stackId === stackId ? row.status : "pending";
+  };
+
   return {
     view(projectId) {
-      const stacks = detected(projectId);
+      const own = projectEntries(registry.get(projectId).repoRoot);
+      const stacks: StackView["stacks"] = detected(projectId).map((s) =>
+        own.has(s.id)
+          ? { ...s, source: "project", file: `.kdsah-hq/registry/${s.id}.yaml` }
+          : { ...s, source: "shipped" },
+      );
       const rows = decided(projectId);
       const domains: StackView["domains"] = [];
       const seen = new Set<string>();
@@ -49,8 +73,7 @@ export const createStackService = (deps: {
         for (const domain of stack.domains) {
           if (seen.has(domain)) continue;
           seen.add(domain);
-          const status = rows[domain]?.status ?? "pending";
-          domains.push({ domain, stackId: stack.id, status });
+          domains.push({ domain, stackId: stack.id, status: statusOf(rows, domain, stack.id) });
         }
       }
       return { stacks, domains };
@@ -60,7 +83,9 @@ export const createStackService = (deps: {
       const rows = decided(projectId);
       const out = new Set<string>();
       for (const stack of detected(projectId)) {
-        for (const domain of stack.domains) if (rows[domain]?.status === "allowed") out.add(domain);
+        for (const domain of stack.domains) {
+          if (statusOf(rows, domain, stack.id) === "allowed") out.add(domain);
+        }
       }
       return [...out];
     },
@@ -83,7 +108,8 @@ export const createStackService = (deps: {
           throw new HqError("VALIDATION_FAILED", `${domain} is decided twice`);
         }
         domains.add(domain);
-        if (d.decision === "allow" && rows[domain]?.status !== "allowed") widens = true;
+        if (d.decision === "allow" && statusOf(rows, domain, d.stackId) !== "allowed")
+          widens = true;
       }
       return { widens };
     },

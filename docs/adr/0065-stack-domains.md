@@ -20,16 +20,21 @@ deny }] }` (actor user) and a `stackDomains` projection keyed by domain (newest 
    project's detected domains (`SkillContext.stacksOf`, ADR 0028) that are `allowed`; a dependency removed
    from the project takes its domains with it, and a domain detected later stays pending — never added on
    its own. The stack layer counts for the balanced and open presets (§1.7). Detection failing leaves the
-   layer empty (fails closed).
-3. **The passkey for allowing.** Allowing a domain not allowed now widens what agents may reach, so it
+   layer empty (fails closed). A decision belongs to the stack that was decided: a domain now
+   detected only by another stack (a project entry naming the same domain) is pending again. A stack
+   removed and detected again comes back as decided.
+3. **Where an entry comes from.** `GET /api/projects/:id/stack` says whether each stack is HQ's shipped
+   entry or the project's own `.kdsah-hq/registry/<id>.yaml` (which anyone with push access can change;
+   agents cannot write `.kdsah-hq`), so the wizard and Settings can flag project-supplied domains.
+4. **The passkey for allowing.** Allowing a domain not allowed now widens what agents may reach, so it
    needs a passkey approval bound to exactly those decisions (`ApprovalBinding` `stack-domains`, a hash of
    the decisions sorted by domain; `POST /api/approvals/options { purpose: "stack-domains" }`), and
    `approval.confirmed` scope `stack` is recorded before the decision. Denying applies at once. Only
    detected domains of the named stack can be decided this way, each once per request.
-4. **Routes.** `GET /api/projects/:id/stack` (stacks and each domain's status) and `POST
+5. **Routes.** `GET /api/projects/:id/stack` (stacks and each domain's status) and `POST
 /api/projects/:id/stack/domains { decisions, approval? }`. The snapshot carries `stackDomains`; the
    Timeline lists the decision (access kind, audit view).
-5. **In the wizard** the repository step shows the detected domains and the decision is made right after
+6. **In the wizard** the repository step shows the detected domains and the decision is made right after
    the passkey step (§1.17 step 7), since the passkey is created after the repository is connected.
 
 ## Consequences

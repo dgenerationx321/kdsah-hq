@@ -568,7 +568,17 @@ export interface SetupStateView {
  * their domains — pending until the user decides, then allowed or denied.
  */
 export interface StackView {
-  stacks: { id: string; label: string; domains: string[] }[];
+  stacks: {
+    id: string;
+    label: string;
+    domains: string[];
+    /**
+     * Where the entry comes from: HQ's shipped registry, or the project's own `.kdsah-hq/registry/`
+     * (`file`), which anyone with push access can change — the UI says so.
+     */
+    source: "shipped" | "project";
+    file?: string;
+  }[];
   domains: { domain: string; stackId: string; status: "pending" | "allowed" | "denied" }[];
 }
 
