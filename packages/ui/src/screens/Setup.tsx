@@ -212,7 +212,8 @@ export const Setup = () => {
           <ol className="flex flex-col gap-1" data-testid="setup-steps">
             {STEPS.map((s, i) => {
               const done = isDone(s, facts);
-              const here = s === current;
+              // Nothing is current until the wizard knows where to open (or the user picks a step).
+              const here = step !== undefined && s === step;
               return (
                 <li key={s}>
                   <button

@@ -76,7 +76,10 @@ test("a first run goes from the Lobby to the wizard, with this machine's real ch
   await open(page, "/");
   await expect(page).toHaveURL(`${fresh.url}/setup`);
   // It opens at the first step not done: the tools if this runner lacks one, else the sandbox.
-  await expect(current(page)).toContainText(fresh.toolsOk ? "Where agents run" : "Tools");
+  // The real checks can take a while on a cold runner.
+  await expect(current(page)).toContainText(fresh.toolsOk ? "Where agents run" : "Tools", {
+    timeout: 30_000,
+  });
   await expect(page.getByRole("heading", { name: "Set up KDSah-HQ", level: 1 })).toBeVisible();
   await step(page, /This computer/).click();
   await expect(current(page)).toContainText("This computer");
@@ -154,7 +157,9 @@ test("in Hindi the steps read in Hindi; finishing opens the PRD screen", async (
   await expect(page.getByRole("heading", { name: "KDSah-HQ सेट अप करें", level: 1 })).toBeVisible();
   // Opened without ?project=: the machine's only project, so the wizard opens at the PRD.
   await expect(page).toHaveURL(/\/setup\?project=e2e-wizard-[0-9a-f]{6}$/u);
-  await expect(current(page)).toContainText(fresh.toolsOk ? "आपका PRD" : "टूल");
+  await expect(current(page)).toContainText(fresh.toolsOk ? "आपका PRD" : "टूल", {
+    timeout: 30_000,
+  });
   await page.screenshot({ path: `${SHOTS}setup-dark-hi.png`, fullPage: true });
   await step(page, /आपका PRD/).click();
   const finish = page.getByRole("button", { name: "पूरा करें और PRD जोड़ें" });
