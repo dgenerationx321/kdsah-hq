@@ -147,6 +147,11 @@ export const registerWsHub = async (
         return true;
       };
 
+      /**
+       * When the last `events` message went out (the batch window starts there), on the monotonic clock:
+       * a wall-clock jump never delays the stream.
+       */
+      let flushedAt = Number.NEGATIVE_INFINITY;
       const sendEvents = (events: StoredEvent[]): void => {
         if (lastSentId === undefined) return;
         const fresh = events.filter((event) => event.id > (lastSentId ?? 0));
@@ -155,6 +160,7 @@ export const registerWsHub = async (
         // Token hashes stay inside the daemon (ADR 0045), as in the snapshot.
         if (send({ t: "events", from, events: fresh.map(redactEvent) })) {
           lastSentId = fresh.at(-1)?.id ?? from;
+          flushedAt = performance.now();
         }
       };
 
@@ -163,8 +169,6 @@ export const registerWsHub = async (
       let replaying = false;
       let replays: Promise<void> = Promise.resolve();
 
-      /** When the last `events` message went out (the batch window starts there). */
-      let flushedAt = 0;
       /**
        * Sends what is pending at the window's end: right away (next tick, so events appended together
        * go together) when the last message is older than `batchMs`, else when its window closes. A
@@ -172,12 +176,12 @@ export const registerWsHub = async (
        * (§2.3).
        */
       const schedule = (): void => {
-        timer ??= setTimeout(flush, Math.max(0, flushedAt + batchMs - Date.now()));
+        const wait = Math.min(batchMs, Math.max(0, flushedAt + batchMs - performance.now()));
+        timer ??= setTimeout(flush, wait);
       };
 
       const flush = (): void => {
         timer = undefined;
-        flushedAt = Date.now();
         if (replaying) return;
         const batch = pending;
         pending = [];

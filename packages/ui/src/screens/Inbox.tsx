@@ -175,6 +175,10 @@ export const Inbox = ({ projectId }: { projectId: string }) => {
   const visible = useRef(visibleIds);
   visible.current = visibleIds;
   const focusNext = useCallback(() => {
+    // Only when focus is lost or still in the list: the user may have moved on meanwhile.
+    const active = document.activeElement;
+    const lost = active === null || active === document.body;
+    if (!lost && list.current?.contains(active) !== true) return;
     const next = list.current?.querySelector<HTMLElement>("[data-inbox-header]");
     (next ?? list.current)?.focus();
   }, []);
@@ -190,6 +194,10 @@ export const Inbox = ({ projectId }: { projectId: string }) => {
     },
     [t, focusNext],
   );
+  // A changed filter starts afresh: an item decided under the old one is not "leaving" any more.
+  useEffect(() => {
+    leaving.current = undefined;
+  }, [status, kinds]);
   useEffect(() => {
     const id = leaving.current;
     if (id === undefined || visibleIds.split(" ").includes(id)) return;
