@@ -146,6 +146,7 @@ test("labels over the canvas: the agent under the pointer and the selected one",
   expect(meera).toBeDefined();
   if (meera === undefined) return;
   const box = await office.locator("canvas").boundingBox();
+  expect(box).not.toBeNull();
   if (box === null) return;
   await page.mouse.move(box.x + meera.x, box.y + meera.y);
   await expect(page.getByTestId("office-marks")).toContainText("Meera");
@@ -170,6 +171,8 @@ test("achievements show, and night falls at night (§1.15)", async ({ page }) =>
 for (const theme of ["dark", "light"] as const) {
   for (const lang of ["en", "hi"] as const) {
     test(`Office screenshot (${theme}, ${lang})`, async ({ page }) => {
+      // Daytime, so the screenshots do not change with the clock (night shades the room).
+      await page.clock.install({ time: new Date("2026-12-05T11:00:00") });
       const violations = await watchCsp(page);
       await open(page, { theme, lang });
       await page.screenshot({ path: `${SHOTS}office-${theme}-${lang}.png`, fullPage: true });

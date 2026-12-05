@@ -264,9 +264,40 @@ describe("milestones and achievements (§1.15)", () => {
       { kind: "celebrate" },
       { kind: "earned", achievement: "zeroFailureMilestone" },
     ]);
-    // A failed round in one task: done, but not clean.
-    const failed = { ...tasks, T2: { ...tasks.T2, rounds: 1 } };
-    expect(achievementsOf(base({ tasks: failed, milestones: ms("completed") }))).toEqual([]);
+    // A failed run on one task's PR: done, but not clean (whatever its rounds say after a revert).
+    const withPr7 = { ...tasks, T2: { ...tasks.T2, prNumber: 7 } };
+    const prs = {
+      "7": { number: 7, state: "merged" as const, headSha: HEAD, taskId: "T2" as TaskId },
+    };
+    expect(
+      achievementsOf(
+        base({
+          tasks: withPr7,
+          pullRequests: prs,
+          gateRuns: { a: run("qa", "failed") },
+          milestones: ms("completed"),
+        }),
+      ),
+    ).toEqual(["firstMerge"]);
+    // A reset run does not count.
+    expect(
+      achievementsOf(
+        base({
+          tasks: withPr7,
+          pullRequests: prs,
+          gateRuns: { a: { ...run("qa", "failed"), reset: true } },
+          milestones: ms("completed"),
+        }),
+      ),
+    ).toEqual(["firstMerge", "zeroFailureMilestone"]);
+    // Merged twice (reverted and done again): not clean.
+    const twice = {
+      ...prs,
+      "8": { number: 8, state: "merged" as const, headSha: HEAD, taskId: "T2" as TaskId },
+    };
+    expect(
+      achievementsOf(base({ tasks: withPr7, pullRequests: twice, milestones: ms("completed") })),
+    ).toEqual(["firstMerge"]);
   });
 
   it("the first merge and a hundred tasks done", () => {

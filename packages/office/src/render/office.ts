@@ -75,6 +75,8 @@ export interface OfficeHandle {
   setShade(level: number): void;
   /** Where an agent is drawn, in CSS pixels from the canvas's top-left (for labels over it). */
   pointOf(agentId: string): { x: number; y: number } | undefined;
+  /** Room kept free at the top of the canvas (the HUD floating over it): the office fits below. */
+  setInset(top: number): void;
   /** Frees everything; the handle does nothing afterwards. */
   destroy(): void;
 }
@@ -170,6 +172,16 @@ const build = (
   ring.visible = false;
   let selected: string | undefined;
   let shadeLevel = 0;
+  let insetTop = 0;
+  /** Night over the whole room, redrawn when the room grows. */
+  const drawShade = (): void => {
+    shade.clear();
+    if (shadeLevel > 0) {
+      shade
+        .rect(0, 0, layout.cols * TILE, layout.rows * TILE)
+        .fill({ color: 0x1b1f3a, alpha: Math.min(0.6, shadeLevel) });
+    }
+  };
   app.stage.addChild(world);
 
   let layout = generateLayout({ seed: options.seed, desks: options.team.length });
@@ -202,11 +214,12 @@ const build = (
   let lifeMoving = false;
 
   const fit = (): void => {
-    const zoom = fitZoom(layout, app.screen.width, app.screen.height);
+    const height = Math.max(1, app.screen.height - insetTop);
+    const zoom = fitZoom(layout, app.screen.width, height);
     world.scale.set(zoom);
     world.position.set(
       Math.round((app.screen.width - layout.cols * TILE * zoom) / 2),
-      Math.round((app.screen.height - layout.rows * TILE * zoom) / 2),
+      Math.round(insetTop + (height - layout.rows * TILE * zoom) / 2),
     );
   };
   app.renderer.on("resize", fit);
@@ -288,6 +301,7 @@ const build = (
     world.addChildAt(room, 0);
     paths.dispose();
     paths = createPathfinder(layout, options.createWorker);
+    drawShade();
     fit();
   };
 
@@ -367,10 +381,6 @@ const build = (
       windowMs = 0;
     }
     lifeMoving = life.tick(ticker.deltaMS);
-    // The ring follows the selected agent.
-    const chosen = selected === undefined ? undefined : bodies.get(selected);
-    ring.visible = chosen?.sprite.visible === true;
-    if (chosen !== undefined) ring.position.set(chosen.sprite.x, chosen.sprite.y + 4);
     for (const [id, w] of walkers) {
       const body = bodies.get(id);
       if (body === undefined) {
@@ -387,6 +397,10 @@ const build = (
         w.done();
       }
     }
+    // The ring (after the walkers moved) follows the selected agent.
+    const chosen = selected === undefined ? undefined : bodies.get(selected);
+    ring.visible = chosen?.sprite.visible === true;
+    if (chosen !== undefined) ring.position.set(chosen.sprite.x, chosen.sprite.y + 4);
     pace();
   };
 
@@ -495,6 +509,7 @@ const build = (
       if (destroyed) return;
       reducedMotion = on;
       if (!on) return;
+      life.settle();
       // Anyone walking arrives at once.
       for (const [id, w] of [...walkers]) {
         const body = bodies.get(id);
@@ -513,14 +528,14 @@ const build = (
       selected = agentId;
     },
     setShade(level) {
-      if (destroyed) return;
+      if (destroyed || level === shadeLevel) return;
       shadeLevel = level;
-      shade.clear();
-      if (level > 0) {
-        shade
-          .rect(0, 0, layout.cols * TILE, layout.rows * TILE)
-          .fill({ color: 0x1b1f3a, alpha: Math.min(0.6, level) });
-      }
+      drawShade();
+    },
+    setInset(top) {
+      if (destroyed || top === insetTop) return;
+      insetTop = Math.max(0, Math.round(top));
+      fit();
     },
     pointOf(agentId) {
       const s = bodies.get(agentId)?.sprite;

@@ -46,7 +46,15 @@ const Drawer = ({ projectId }: { projectId: string }) => {
 };
 
 /** The screen itself; the office is the main one. */
-const ScreenBody = ({ projectId, screen }: { projectId: string; screen: Screen }) =>
+const ScreenBody = ({
+  projectId,
+  screen,
+  name,
+}: {
+  projectId: string;
+  screen: Screen;
+  name: string;
+}) =>
   screen === "home" ? (
     <Home projectId={projectId} />
   ) : screen === "inbox" ? (
@@ -66,7 +74,7 @@ const ScreenBody = ({ projectId, screen }: { projectId: string; screen: Screen }
   ) : screen === "prd" ? (
     <Prd projectId={projectId} />
   ) : (
-    <Office key={projectId} projectId={projectId} />
+    <Office key={projectId} projectId={projectId} name={name} />
   );
 
 /** One project (§1.15): the top HUD, navigation to every screen, and the screen. */
@@ -86,7 +94,8 @@ export const ProjectShell = ({ projectId, screen }: { projectId: string; screen:
   if (project === undefined) return <NotFound project />;
   return (
     <div className="mx-auto flex min-h-screen w-full max-w-7xl flex-col gap-6 px-4 py-6">
-      <Hud projectId={projectId} name={project.name} />
+      {/* On the office the HUD floats over the canvas (P3-11, ADR 0061); the Office screen places it. */}
+      {screen === "office" ? null : <Hud projectId={projectId} name={project.name} />}
       <div className="flex flex-col gap-6 md:flex-row">
         <Nav projectId={projectId} current={screen} />
         <main className="flex min-w-0 flex-1 flex-col gap-4">
@@ -106,9 +115,19 @@ export const ProjectShell = ({ projectId, screen }: { projectId: string; screen:
           )}
           <ChunkBoundary key={screen} fallback={(reload) => <ChunkFailed reload={reload} />}>
             <Suspense
-              fallback={<p className="text-sm text-text-muted">{t("app.loadingScreen")}</p>}
+              fallback={
+                screen === "office" ? (
+                  // The dashboard paints first while the office loads (§1.16).
+                  <div className="flex flex-col gap-4">
+                    <Hud projectId={projectId} name={project.name} />
+                    <Home projectId={projectId} />
+                  </div>
+                ) : (
+                  <p className="text-sm text-text-muted">{t("app.loadingScreen")}</p>
+                )
+              }
             >
-              <ScreenBody projectId={projectId} screen={screen} />
+              <ScreenBody projectId={projectId} screen={screen} name={project.name} />
             </Suspense>
           </ChunkBoundary>
         </main>

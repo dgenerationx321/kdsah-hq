@@ -281,18 +281,38 @@ export const ACHIEVEMENTS: readonly Achievement[] = [
 
 /**
  * The achievements earned so far, from state alone (§1.15; pure, so they are the same after a reload or
- * a replay): the first PR merged; a milestone done with no failed round in any of its tasks; 100 tasks
- * done.
+ * a replay): the first PR merged; a milestone done with no failure in any of its tasks — no failed
+ * check or gate run on any of their PRs (runs the user reset aside) and no task merged twice (a revert
+ * and redo); 100 tasks done.
  */
 export const achievementsOf = (input: LifeInput): Achievement[] => {
   const tasks = Object.values(input.tasks);
   const earned: Achievement[] = [];
   if (Object.values(input.pullRequests).some((pr) => pr.state === "merged"))
     earned.push("firstMerge");
+  const prsOf = new Map<string, LifeInput["pullRequests"][string][]>();
+  for (const pr of Object.values(input.pullRequests)) {
+    if (pr.taskId === undefined) continue;
+    prsOf.set(pr.taskId, [...(prsOf.get(pr.taskId) ?? []), pr]);
+  }
+  const failedPrs = new Set(
+    Object.values(input.gateRuns)
+      .filter((r) => r.status === "failed" && r.reset !== true)
+      .map((r) => r.prNumber),
+  );
   const clean = Object.values(input.milestones).some((m) => {
     if (m.status !== "completed") return false;
     const own = tasks.filter((t) => t.milestoneId === m.id && t.status !== "cancelled");
-    return own.length > 0 && own.every((t) => t.rounds === 0);
+    return (
+      own.length > 0 &&
+      own.every((t) => {
+        const prs = prsOf.get(t.id) ?? [];
+        return (
+          prs.filter((p) => p.state === "merged").length <= 1 &&
+          prs.every((p) => !failedPrs.has(p.number))
+        );
+      })
+    );
   });
   if (clean) earned.push("zeroFailureMilestone");
   if (tasks.filter((t) => t.status === "done").length >= 100) earned.push("hundredTasks");

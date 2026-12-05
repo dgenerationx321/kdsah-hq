@@ -39,6 +39,8 @@ export interface LifeSummary {
 
 export interface Life {
   apply(scene: Scene, cues: readonly Cue[]): void;
+  /** Reduced motion turned on: anything still moving stops where it ends. */
+  settle(): void;
   /** What is shown now (for the screen's checks). */
   summary(): LifeSummary;
   /** Called every frame; true while something it animates moves (the office then runs at 60 fps). */
@@ -449,6 +451,14 @@ export const createLife = (stage: Stage): Life => {
 
   return {
     apply,
+    settle() {
+      if (celebrateLeft > 0) {
+        for (const b of bits) b.sprite.destroy();
+        bits.length = 0;
+        celebrateLeft = 0;
+        celebrate();
+      }
+    },
     summary: () => ({
       bubbles: [...bubbleSprites.values()].filter((s) => s.visible).length,
       parcels: [...parcels.values()].filter((p) => p.sprite.visible).length,
