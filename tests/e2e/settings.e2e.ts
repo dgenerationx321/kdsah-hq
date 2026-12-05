@@ -176,7 +176,9 @@ test("switching languages quickly ends in the last one chosen, and it is the one
   page,
 }) => {
   await open(page);
-  const bar = page.getByRole("group", { name: "Language" });
+  // The group is named in the page's language: it may already read "भाषा" when the second click comes
+  // (a slow machine loads the Hindi strings first).
+  const bar = page.getByRole("group", { name: /^(Language|भाषा)$/u });
   await bar.getByText("हिन्दी").click();
   await bar.getByText("English").click();
   await expect(page.getByRole("heading", { name: "This project" })).toBeVisible();

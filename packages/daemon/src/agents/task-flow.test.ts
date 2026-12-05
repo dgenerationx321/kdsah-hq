@@ -848,9 +848,14 @@ describe("passkey binding and reset (ADR 0011)", () => {
     ).json()) as { challengeId: string; options: Parameters<typeof s.passkey.assert>[0] };
     const pr = s.runtime.engine.state("pullRequests")[String(item.prNumber)];
     if (pr === undefined) throw new Error("no PR");
-    // A new push lands after the user saw the item.
+    // A new push really lands after the user saw the item (on the remote, so the PR poller agrees), and
+    // HQ records the new head.
+    const pusher = await cloneRemote(s.bare, join(s.bare, "..", `pusher-${String(Date.now())}`));
+    await runGit(["checkout", "--quiet", pr.branch], { cwd: pusher });
+    const pushed = await commitFile(pusher, "late.txt", "pushed after the item was shown\n");
+    await runGit(["push", "--quiet", "origin", pr.branch], { cwd: pusher });
     s.runtime.store.append(
-      ev("pr.opened", { prNumber: pr.number, branch: pr.branch, headSha: "f".repeat(40) }),
+      ev("pr.opened", { prNumber: pr.number, branch: pr.branch, headSha: pushed }),
       { actor: "hq" },
     );
     const res = await h.api(s.daemon, `/api/projects/${s.projectId}/actions/${item.id}`, {
@@ -865,8 +870,8 @@ describe("passkey binding and reset (ADR 0011)", () => {
       ?.resolveMerge(s.projectId, item.id, "approve", "0".repeat(40))
       .catch((e: unknown) => e);
     expect((error as { code?: string }).code).toBe("CONFLICT");
-    // Nothing was merged. (The PR poll may meanwhile see the provider's real head and send the task
-    // back to checks, which is right too.)
+    // Nothing was merged. (The PR poll may meanwhile see the new head and send the task back to checks,
+    // which is right too.)
     expect(task(s.daemon, s.projectId)?.status).not.toBe("done");
     expect([...s.runtime.store.since(0)].some((e) => e.type === "pr.merged")).toBe(false);
   });
