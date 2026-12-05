@@ -480,6 +480,22 @@ export const PutMachineSettingsBodySchema = z
   });
 export type PutMachineSettingsBody = z.infer<typeof PutMachineSettingsBodySchema>;
 
+/** `GET /api/telegram` (ADR 0063): whether a bot is connected and a chat paired. Never the token. */
+export interface TelegramStatus {
+  connected: boolean;
+  paired: boolean;
+  /** A pairing code is waiting to be sent to the bot. */
+  pairingOpen: boolean;
+  botUsername?: string;
+}
+
+/** `POST /api/telegram/pairing`: the one-time code to send to the bot within ten minutes. */
+export interface TelegramPairingView {
+  code: string;
+  expiresAt: string;
+  botUsername?: string;
+}
+
 /** `GET /api/projects/:id/settings`. */
 export interface SettingsView {
   /** null while the project has no settings (its `project.json` cannot be read; changes are refused). */

@@ -1,4 +1,3 @@
-import { z } from "zod";
 import { HqError } from "@kdsah-hq/shared";
 
 /**
@@ -7,13 +6,7 @@ import { HqError } from "@kdsah-hq/shared";
  * line or an event: every message that leaves this module goes through `redact` first.
  */
 
-/**
- * A bot token as BotFather gives it: the bot's number, a colon, then letters, digits, `_` and `-`. Only
- * such tokens are used, so none can hold characters a URL would rewrite (and `redact` then miss).
- */
-export const TelegramTokenSchema = z.string().regex(/^\d{3,20}:[A-Za-z0-9_-]{30,100}$/u, {
-  error: "must be the token BotFather gave you, like 123456789:AAE…",
-});
+export { TelegramTokenSchema } from "@kdsah-hq/shared";
 
 /** Takes the token out of any text. */
 export const redact = (text: string, token: string | undefined): string => {

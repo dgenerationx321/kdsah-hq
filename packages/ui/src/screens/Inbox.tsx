@@ -101,6 +101,7 @@ const Item = ({
           aria-expanded={expanded}
           aria-controls={`${id}-card`}
           data-inbox-header
+          data-action-id={action.id}
           onClick={onToggle}
           // The heading carries the outline; its text is content (an agent's words), set in the UI face.
           className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 py-3 text-left font-ui text-sm hover:bg-raised"
@@ -136,17 +137,29 @@ const Item = ({
   );
 };
 
+/** The item a link names (`/p/:id/inbox#<actionId>`, from a Telegram message: §1.18, ADR 0063). */
+const linkedItem = (): string | undefined => {
+  try {
+    const id = decodeURIComponent(window.location.hash.slice(1));
+    return id === "" ? undefined : id;
+  } catch {
+    return undefined;
+  }
+};
+
 /**
  * The Inbox (§1.9, §1.15): one list, newest first, with filters; every item opens its own card, and
- * every decision is confirmed with the passkey bound to exactly it (ADR 0011).
+ * every decision is confirmed with the passkey bound to exactly it (ADR 0011). A link may name one
+ * item: it opens, shown even when already resolved, and takes focus.
  */
 export const Inbox = ({ projectId }: { projectId: string }) => {
   const t = useT();
   const state = useHqState((s) => s.connections[projectId]?.state);
   const [status, setStatus] = useState<StatusFilter>("open");
   const [kinds, setKinds] = useState<ActionKind[]>([]);
-  // The item the user opened; until they choose, the newest open one.
-  const [chosen, setChosen] = useState<string | null>();
+  // The item the user opened (or a link named); until they choose, the newest open one.
+  const [linked] = useState(linkedItem);
+  const [chosen, setChosen] = useState<string | null | undefined>(linked);
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
   const [announce, setAnnounce] = useState("");
   // An item just decided: once it leaves the list, focus moves to the next item (or the list).
@@ -173,6 +186,23 @@ export const Inbox = ({ projectId }: { projectId: string }) => {
     const next = list.current?.querySelector<HTMLElement>("[data-inbox-header]");
     (next ?? list.current)?.focus();
   }, [visibleIds]);
+
+  // A linked item that is already resolved is shown with the rest, then focused once, when it is there.
+  const linkedStatus = linked === undefined ? undefined : state?.actions[linked]?.status;
+  useEffect(() => {
+    if (linkedStatus !== undefined && linkedStatus !== "open") setStatus("all");
+  }, [linkedStatus]);
+  const focusedLink = useRef(false);
+  useEffect(() => {
+    if (linked === undefined || focusedLink.current || !visibleIds.split(" ").includes(linked))
+      return;
+    focusedLink.current = true;
+    const header = list.current?.querySelector<HTMLElement>(
+      `[data-action-id="${CSS.escape(linked)}"]`,
+    );
+    // Focus scrolls it into view.
+    header?.focus();
+  }, [linked, visibleIds]);
 
   if (state === undefined) {
     return <p className="text-sm text-text-muted">{t("app.loadingProject")}</p>;

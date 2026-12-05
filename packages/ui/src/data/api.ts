@@ -36,7 +36,7 @@ const parseError = async (res: Response): Promise<ApiError> => {
 
 export interface Api {
   get<T>(path: string): Promise<T>;
-  send<T>(method: "POST" | "PUT", path: string, body?: unknown): Promise<T>;
+  send<T>(method: "POST" | "PUT" | "DELETE", path: string, body?: unknown): Promise<T>;
   projects(): Promise<ProjectListItem[]>;
   snapshot(projectId: string): Promise<ProjectSnapshot>;
   events(projectId: string, before?: number, limit?: number): Promise<EventsPage>;

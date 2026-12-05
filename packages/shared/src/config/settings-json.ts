@@ -50,6 +50,17 @@ export const SettingsJsonSchema = z.strictObject({
   version: z.literal(SETTINGS_JSON_VERSION),
   sandboxMode: SandboxModeSchema.optional(),
   notifications: NotificationSettingsSchema.optional(),
+  /**
+   * The Telegram chat paired with this machine's bot (ADR 0062, 0063): which bot account it was paired
+   * through (a new bot needs pairing again) and the private chat. Never the token (SecretStore holds it).
+   */
+  telegram: z
+    .strictObject({
+      accountId: z.string().min(1).max(64),
+      chatId: z.number().int(),
+      botUsername: z.string().min(1).max(64).optional(),
+    })
+    .optional(),
 });
 export type SettingsJson = z.infer<typeof SettingsJsonSchema>;
 

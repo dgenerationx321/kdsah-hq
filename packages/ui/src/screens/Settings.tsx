@@ -9,6 +9,7 @@ import { DataPanel } from "../components/Panel.js";
 import { Switch } from "../components/Switch.js";
 import { useHq, useHqState } from "../data/react.js";
 import { MachineForm } from "./settings/MachineForm.js";
+import { TelegramSection } from "./settings/TelegramSection.js";
 import { NetworkSection } from "./settings/NetworkSection.js";
 import { ProjectForm } from "./settings/ProjectForm.js";
 
@@ -125,6 +126,7 @@ export const Settings = ({ projectId }: { projectId: string }) => {
         </>
       )}
       <NetworkSection projectId={projectId} />
+      <TelegramSection />
       {machine === undefined ? null : (
         // Not keyed: after its own save the form already shows what was saved; only the CLI changes
         // this file elsewhere, and the sandbox choice is read from the view itself.

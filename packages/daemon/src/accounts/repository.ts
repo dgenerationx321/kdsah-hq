@@ -40,6 +40,11 @@ export interface AccountRepository {
   aiAccounts(): { id: string; cli: "claude-code" | "codex" }[];
   /** True if an account with this id exists. */
   exists(accountId: string): boolean;
+  /**
+   * The newest account of a provider that has its secret stored (global.db only, no keychain read): the
+   * one HQ uses when one is enough (the Telegram bot, ADR 0063).
+   */
+  latestWithSecret(provider: AccountProvider): string | undefined;
   /** HQ-internal: an account's secret (credential helper, provider calls). Never for the UI. */
   secretOf(accountId: string): Promise<string | undefined>;
 }
@@ -112,6 +117,11 @@ export const createAccountRepository = (deps: {
     },
 
     exists: (accountId) => rows().some((r) => r.id === accountId),
+
+    latestWithSecret: (provider) =>
+      rows()
+        .filter((r) => r.provider === provider && r.secretRef !== null)
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || (a.id < b.id ? 1 : -1))[0]?.id,
 
     async secretOf(accountId) {
       const row = rows().find((r) => r.id === accountId);

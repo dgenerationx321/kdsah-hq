@@ -10,6 +10,7 @@
     { "path": "../core" },
     { "path": "../adapters-agent" },
     { "path": "../adapters-git" },
-    { "path": "../skills" }
+    { "path": "../skills" },
+    { "path": "../notify-telegram" }
   ]
 }

@@ -13,11 +13,16 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     throw new Error("The e2e tests run against the built daemon and UI: run pnpm build first.");
   }
   // Loaded after the check: without a build this import would fail with a bare module error.
-  const { addPasskey, createHarness } = await import("@kdsah-hq/daemon/testing");
+  const { addPasskey, createHarness, startFakeBotApi } = await import("@kdsah-hq/daemon/testing");
   const h = createHarness();
   try {
     const home = h.home();
-    const daemon = await h.daemon(home, { uiDist });
+    // Telegram talks to a fake Bot API only (P3-12); the tests drive it over its test routes.
+    const bot = await startFakeBotApi();
+    h.defer(() => bot.close());
+    process.env.HQ_E2E_TELEGRAM = bot.url;
+    process.env.HQ_E2E_TELEGRAM_TOKEN = bot.token;
+    const daemon = await h.daemon(home, { uiDist, telegram: { baseUrl: bot.url, pollSeconds: 1 } });
     process.env.HQ_E2E_URL = `http://localhost:${String(daemon.port)}`;
     process.env.HQ_E2E_TOKEN = daemon.browserToken;
     // The user's passkey (ADR 0011), registered before any agent exists. Its key goes to the tests,

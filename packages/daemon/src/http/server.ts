@@ -22,6 +22,8 @@ import { registerTaskRoutes } from "./routes/tasks.js";
 import { registerSettingsRoutes } from "./routes/settings.js";
 import { registerMachineSettingsRoutes } from "./routes/machine-settings.js";
 import { registerNetworkRoutes } from "./routes/network.js";
+import { registerTelegramRoutes } from "./routes/telegram.js";
+import type { TelegramService } from "../notify/telegram.js";
 import { registerGitCredentialRoute } from "./routes/git-credential.js";
 import { registerActionRoutes } from "./routes/actions.js";
 import { registerInputRoutes } from "./routes/input.js";
@@ -61,6 +63,8 @@ export interface ServerDeps {
   machineMax?: number;
   /** The web UI's built files (ADR 0046); the installed `@kdsah-hq/ui` package's by default. */
   uiDist?: string;
+  /** Telegram notifications and pairing (ADR 0063). */
+  telegram?: TelegramService;
 }
 
 /** The daemon's HTTP + WebSocket API (§2.3). Routes are added task by task. */
@@ -151,6 +155,7 @@ export const buildServer = async (deps: ServerDeps): Promise<FastifyInstance> =>
     registry: deps.registry,
     supervisor: deps.supervisor,
   });
+  registerTelegramRoutes(app, deps.telegram);
   registerInputRoutes(app, deps.registry, deps.home, deps.supervisor);
   registerAccountRoutes(app, deps.accounts, deps.registry);
   registerGitCredentialRoute(app, deps.registry, deps.accounts);

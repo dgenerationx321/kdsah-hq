@@ -34,11 +34,12 @@ export const readMachineSettings = (home: HqHome): MachineSettingsView => {
 /**
  * Changes this machine's settings, keeping the rest of the file (ADR 0037, ADR 0056). Owner-only, written
  * beside the file and renamed over it so a running daemon never reads half a file. A file that cannot
- * be read is not overwritten: the parse error is thrown for the user to fix.
+ * be read is not overwritten: the parse error is thrown for the user to fix. A key set to undefined is
+ * removed (unpairing Telegram).
  */
 export const updateMachineSettings = (
   home: HqHome,
-  patch: Partial<Omit<SettingsJson, "version">>,
+  patch: { [K in Exclude<keyof SettingsJson, "version">]?: SettingsJson[K] | undefined },
 ): SettingsJson => {
   const path = pathOf(home);
   const current: SettingsJson = existsSync(path)
@@ -55,4 +56,15 @@ export const updateMachineSettings = (
     rmSync(temp, { force: true });
   }
   return next;
+};
+
+/** The paired Telegram chat (ADR 0063); undefined when none, or when the file cannot be read. */
+export const readTelegramPairing = (home: HqHome): SettingsJson["telegram"] => {
+  const path = pathOf(home);
+  if (!existsSync(path)) return undefined;
+  try {
+    return parseSettingsJson(readFileSync(path, "utf8")).telegram;
+  } catch {
+    return undefined;
+  }
 };

@@ -24,8 +24,8 @@ export interface TelegramNotifierOptions {
   config: () => Promise<TelegramConfig>;
   /** Persists the paired chat (this machine's settings); the code itself is never stored. */
   onPaired: (chatId: number) => Promise<void>;
-  /** The local UI's address, for links in messages. */
-  uiBase: string;
+  /** The local UI's address, for links in messages (a function when the port is known only later). */
+  uiBase: string | (() => string);
   clock: Clock;
   logger?: Logger;
   /** A random source for pairing codes (crypto in production). */
@@ -227,7 +227,10 @@ export const createTelegramNotifier = (options: TelegramNotifierOptions): Telegr
       if (cfg.token === undefined || cfg.chatId === undefined) return;
       if (!shouldSend(n, cfg.notifications, clock.now())) return;
       lastToken = cfg.token;
-      const { text, keyboard } = formatMessage(n, options.uiBase);
+      const { text, keyboard } = formatMessage(
+        n,
+        typeof options.uiBase === "string" ? options.uiBase : options.uiBase(),
+      );
       try {
         await apiFor(cfg.token).sendMessage({
           chat_id: cfg.chatId,

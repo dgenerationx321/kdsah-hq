@@ -230,6 +230,9 @@ importers:
       '@kdsah-hq/core':
         specifier: workspace:*
         version: link:../core
+      '@kdsah-hq/notify-telegram':
+        specifier: workspace:*
+        version: link:../notify-telegram
       '@kdsah-hq/shared':
         specifier: workspace:*
         version: link:../shared
