@@ -6,3 +6,4 @@ export { createPhase1World, until, type Phase1Agent, type Phase1World } from "./
 export { createPhase2World, type Phase2World } from "./phase2-world.js";
 export type { ProjectRuntime } from "../projects/runtime.js";
 export { startFakeBotApi, type FakeBotApi } from "@kdsah-hq/notify-telegram/testing";
+export { createSimulator, type Simulator } from "./simulator.js";
