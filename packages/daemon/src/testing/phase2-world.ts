@@ -55,6 +55,9 @@ export const createPhase2World = async (
     maxAgents?: number;
     /** Hire the lead here (default); false: HQ hires it once the project has an input (P2-06). */
     hireLead?: boolean;
+    /** The supervisor's PR poll and scheduler intervals (default 200 ms each: fast tests). */
+    pollMs?: number;
+    scheduleMs?: number;
   } = {},
 ) => {
   const home = h.home();
@@ -68,8 +71,8 @@ export const createPhase2World = async (
   const daemon = await h.daemon(home, {
     port,
     agents: {
-      pollMs: 200,
-      scheduleMs: 200,
+      pollMs: options.pollMs ?? 200,
+      scheduleMs: options.scheduleMs ?? 200,
       machineMax: 8,
       forProject: (id, tokens) => {
         const host = createChildProcessSessionHost({

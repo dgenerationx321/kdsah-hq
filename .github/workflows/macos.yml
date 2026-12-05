@@ -18,7 +18,7 @@ jobs:
   test:
     name: test (macos-latest)
     runs-on: macos-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -36,3 +36,17 @@ jobs:
           KDSAH_TEST_KEYCHAIN: "1"
       - run: pnpm test:scenario
       - run: pnpm build
+      # The UI on macOS (phase gates need the wizard on each OS in Playwright, with the runner's real
+      # checks, and the performance budgets). Hosted macOS runners have no real GPU: the office is held
+      # to its software floor here; the 60 fps check is a by-hand run on a Mac (docs/gates/phase-3.md).
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm test:e2e
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ui-screenshots-macos
+          path: |
+            tests/e2e/screenshots/
+            test-results/
+          if-no-files-found: ignore
+          retention-days: 14
