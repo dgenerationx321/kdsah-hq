@@ -3,8 +3,8 @@
 Spec: full-project.md §1.16 (performance budgets), §1.21 and Part 3 (Phase 3 gate), §1.17 (wizard);
 docs/plans/phase-3.md P3-14; ADR 0001 (test-only kinds), ADR 0013 (macOS by hand).
 Branch: `feat/p3-gate`
-Status: In progress
-Stopped at / next step: in review; then the macOS run, the usability sessions and the user's decision.
+Status: Done
+Stopped at / next step: done — #93, #94 merged; macOS run recorded. The gate waits for the user: the macOS latency decision, the usability sessions, declaring it.
 
 ## What
 

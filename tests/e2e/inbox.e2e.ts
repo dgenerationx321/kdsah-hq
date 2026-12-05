@@ -162,7 +162,7 @@ test("the team card shows agents, estimate and the draft plan; it is approved wi
   // One name of two is refused until both are given.
   await item.getByLabel("नाम 1 (वैकल्पिक)").first().fill("Asha");
   await expect(item.getByRole("alert")).toContainText("frontend-dev");
-  // Fewer agents than proposed, so the machine's agent limit (smaller on CI runners) never refuses it.
+  // Edit the count too: fewer agents than proposed.
   await item.getByLabel("कितने").first().selectOption("1");
   await expect(item.getByRole("alert")).toHaveCount(0);
   await item.getByRole("button", { name: "इन बदलावों के साथ मंज़ूर करें" }).click();
