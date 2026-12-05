@@ -11,6 +11,7 @@ import { createTerminalMirrors } from "../terminals/mirrors.js";
 import { createNetworkService, type NetworkService } from "../network/network.js";
 import { createSkillContext } from "../skills/context.js";
 import { createTelegramService } from "../notify/telegram.js";
+import { createProviderFactory, type ProviderFactory } from "../git/providers.js";
 import type { TerminalStreams } from "../ws/hub.js";
 import { DailyFileStream } from "../log/daily-file-stream.js";
 import { createLogger, type DaemonLogger } from "../log/logger.js";
@@ -61,6 +62,13 @@ export interface StartDaemonOptions {
   machineMax?: number;
   /** The web UI's built files (tests); the installed `@kdsah-hq/ui` package's by default. */
   uiDist?: string;
+  /**
+   * Git providers per project and repository creation (tests inject fakes); built from the connected
+   * accounts by default and shared by the agents' wiring and the setup routes (ADR 0064).
+   */
+  providers?: ProviderFactory;
+  /** Tests only: the setup wizard may clone a local bare repository instead of an https address. */
+  allowLocalRemotes?: boolean;
   /** Telegram's Bot API address and long-poll seconds (tests point it at a fake). */
   telegram?: { baseUrl: string; pollSeconds?: number };
 }
@@ -182,6 +190,7 @@ export const startDaemon = async (options: StartDaemonOptions): Promise<RunningD
     });
     const secretStore = options.secretStore ?? createKeychainSecretStore({ registry: secrets });
     const accounts = createAccountRepository({ globalDb, secrets: secretStore, clock });
+    const providers = options.providers ?? createProviderFactory({ accounts });
 
     const registry = createProjectRegistry({
       home,
@@ -221,6 +230,7 @@ export const startDaemon = async (options: StartDaemonOptions): Promise<RunningD
             secrets: secretStore,
             port: () => boundPort,
             logger: logger.port,
+            providers,
           })
         : options.agents;
     const supervisor =
@@ -295,6 +305,8 @@ export const startDaemon = async (options: StartDaemonOptions): Promise<RunningD
       network,
       clock,
       telegram,
+      providers,
+      ...(options.allowLocalRemotes === true ? { allowLocalRemotes: true } : {}),
     });
     undo.push(() => app.close());
     boundPort = await listen(app, options.port ?? DEFAULT_PORT);

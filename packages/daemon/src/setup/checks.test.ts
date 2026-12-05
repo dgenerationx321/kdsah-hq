@@ -55,6 +55,12 @@ describe("setup checks", () => {
     expect(report.checks.every((c) => c.fix === undefined)).toBe(true);
   });
 
+  it("git older than 2.31 is outdated (HQ's own clone reads config from the environment)", async () => {
+    const report = await runSetupChecks(env("linux", { ...everything, git: "git version 2.30.2" }));
+    expect(report.checks.find((c) => c.id === "git")).toMatchObject({ status: "outdated" });
+    expect(report.ok).toBe(false);
+  });
+
   it("give each missing tool the install command for this OS", async () => {
     const linux = await runSetupChecks(env("linux", {}));
     expect(linux.ok).toBe(false);

@@ -8,6 +8,8 @@ import { systemExec, type Exec } from "./exec.js";
 import { INSTALL, type SetupOs } from "./install-commands.js";
 
 export const MIN_NODE_VERSION = "22.12.0";
+/** git 2.31 reads config from the environment (`GIT_CONFIG_COUNT`): HQ's own clone and push use it (ADR 0064). */
+export const MIN_GIT_VERSION = "2.31.0";
 
 /** Everything the checks read about the machine, injectable so each OS can be tested anywhere. */
 export interface CheckEnv {
@@ -92,11 +94,14 @@ export const runSetupChecks = async (env: CheckEnv = systemCheckEnv()): Promise<
   );
 
   const gitVersion = await probe(env.exec, "git", ["--version"]);
+  const gitOk =
+    gitVersion !== undefined &&
+    (gitVersion === "unknown" || compareVersions(gitVersion, MIN_GIT_VERSION) >= 0);
   const git = withFix(
     {
       id: "git",
-      label: "git",
-      status: gitVersion === undefined ? "missing" : "ok",
+      label: `git ${MIN_GIT_VERSION.replace(/\.0$/u, "")} or newer`,
+      status: gitVersion === undefined ? "missing" : gitOk ? "ok" : "outdated",
       required: true,
       ...(gitVersion === undefined ? {} : { version: gitVersion }),
       explain: "Keeps every agent's work in branches and pull requests.",

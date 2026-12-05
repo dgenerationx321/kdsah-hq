@@ -1,4 +1,5 @@
 import type { FastifyInstance } from "fastify";
+import { sendRegistration } from "./setup.js";
 import {
   hqErrorFromZod,
   EventsQuerySchema,
@@ -10,8 +11,6 @@ import {
   type ProjectListItem,
   type AgentView,
   type ProjectSnapshot,
-  type RegisterProjectConflict,
-  type RegisterProjectResult,
 } from "@kdsah-hq/shared";
 import { redactEvent, toAgentView } from "../../agents/view.js";
 import { limitsView, lobbyLine } from "../../projects/lobby.js";
@@ -92,24 +91,7 @@ export const registerProjectRoutes = (
     if (!parsed.success) {
       throw hqErrorFromZod("VALIDATION_FAILED", "Project registration is not valid", parsed.error);
     }
-    const outcome = await registry.register(parsed.data);
-    if (outcome.kind === "conflict") {
-      const body: RegisterProjectConflict = {
-        code: "PROJECT_REMOTE_EXISTS",
-        message:
-          outcome.reason === "same-id"
-            ? `This folder is another copy of project ${outcome.existing.id} (${outcome.existing.repoRoot})`
-            : `Project ${outcome.existing.id} (${outcome.existing.repoRoot}) already uses this remote`,
-        existingId: outcome.existing.id as RegisterProjectConflict["existingId"],
-        options: ["open-existing", "create-new"],
-      };
-      return reply.code(409).send(body);
-    }
-    const body: RegisterProjectResult = {
-      project: outcome.project,
-      created: outcome.kind === "created",
-    };
-    return reply.code(outcome.kind === "created" ? 201 : 200).send(body);
+    return sendRegistration(reply, await registry.register(parsed.data));
   });
 
   app.post<{ Params: IdParams }>("/api/projects/:id/pause", (request, reply) =>

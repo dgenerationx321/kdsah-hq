@@ -24,6 +24,7 @@ import { registerMachineSettingsRoutes } from "./routes/machine-settings.js";
 import { registerNetworkRoutes } from "./routes/network.js";
 import { registerTelegramRoutes } from "./routes/telegram.js";
 import type { TelegramService } from "../notify/telegram.js";
+import type { ProviderFactory } from "../git/providers.js";
 import { registerGitCredentialRoute } from "./routes/git-credential.js";
 import { registerActionRoutes } from "./routes/actions.js";
 import { registerInputRoutes } from "./routes/input.js";
@@ -65,6 +66,10 @@ export interface ServerDeps {
   uiDist?: string;
   /** Telegram notifications and pairing (ADR 0063). */
   telegram?: TelegramService;
+  /** Git providers per project and repository creation (the setup wizard, ADR 0064). */
+  providers?: ProviderFactory;
+  /** Tests only: the wizard may clone a local bare repository. */
+  allowLocalRemotes?: boolean;
 }
 
 /** The daemon's HTTP + WebSocket API (§2.3). Routes are added task by task. */
@@ -102,7 +107,17 @@ export const buildServer = async (deps: ServerDeps): Promise<FastifyInstance> =>
     limits,
   );
   registerDaemonRoutes(app, deps.onShutdown);
-  registerSetupRoutes(app, deps.checkEnv);
+  registerSetupRoutes(app, {
+    ...(deps.checkEnv === undefined ? {} : { checkEnv: deps.checkEnv }),
+    home: deps.home,
+    registry: deps.registry,
+    accounts: deps.accounts,
+    hasPasskey: () => deps.approvals.hasPasskey(),
+    telegram: deps.telegram,
+    providers: deps.providers,
+    clock: deps.clock ?? systemClock,
+    ...(deps.allowLocalRemotes === true ? { allowLocalRemotes: true } : {}),
+  });
   registerPasskeyPage(app, deps.tokens, deps.port);
   registerUiRoutes(app, { distDir: deps.uiDist ?? defaultUiDist(), port: deps.port });
   registerHookRoutes(app, deps.registry, {

@@ -54,6 +54,8 @@ export const SettingsJsonSchema = z.strictObject({
    * The Telegram chat paired with this machine's bot (ADR 0062, 0063): which bot account it was paired
    * through (a new bot needs pairing again) and the private chat. Never the token (SecretStore holds it).
    */
+  /** The setup wizard was finished on this machine (§1.17, ADR 0064); the UI stops offering it first. */
+  setup: z.strictObject({ finishedAt: z.iso.datetime() }).optional(),
   telegram: z
     .strictObject({
       accountId: z.string().min(1).max(64),

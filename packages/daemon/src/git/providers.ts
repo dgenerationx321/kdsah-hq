@@ -1,9 +1,13 @@
 import {
   createGithubClient,
   createGithubProvider,
+  createGithubRepository,
   createGitlabClient,
   createGitlabProvider,
+  createGitlabRepository,
   createRateBudget,
+  type CreatedRepository,
+  type CreateRepositoryInput,
   type FetchLike,
   type RateBudget,
 } from "@kdsah-hq/adapters-git";
@@ -47,7 +51,18 @@ const noAccount = (host: string): HqError =>
  * token connected later is picked up; the newest wins), its secret is read from the keychain per
  * request, and each account has one rate budget shared by all its projects.
  */
-export const createProviderFactory = (deps: { accounts: AccountRepository; fetch?: FetchLike }) => {
+/** Git providers per project, and repository creation for the setup wizard (ADR 0064). */
+export interface ProviderFactory {
+  /** The project's provider, or undefined when it has no https remote on GitHub or GitLab. */
+  forProject(projectId: string, project: ProjectSummary): GitProvider | undefined;
+  /** Creates an empty repository with this GitHub or GitLab account (nothing pushed). */
+  createRepository(accountId: string, input: CreateRepositoryInput): Promise<CreatedRepository>;
+}
+
+export const createProviderFactory = (deps: {
+  accounts: AccountRepository;
+  fetch?: FetchLike;
+}): ProviderFactory => {
   const budgets = new Map<string, RateBudget>();
   const budgetOf = (account: AccountSummary): RateBudget => {
     let budget = budgets.get(account.id);
@@ -81,8 +96,41 @@ export const createProviderFactory = (deps: { accounts: AccountRepository; fetch
   };
 
   return {
-    /** The project's provider, or undefined when it has no https remote on GitHub or GitLab. */
-    forProject(projectId: string, project: ProjectSummary): GitProvider | undefined {
+    async createRepository(accountId, input) {
+      const account = (await deps.accounts.list()).find((a) => a.id === accountId);
+      if (
+        account === undefined ||
+        (account.provider !== "github" && account.provider !== "gitlab")
+      ) {
+        throw new HqError("NOT_FOUND", "No GitHub or GitLab account with that id", {
+          fix: "Connect a GitHub or GitLab token first (Settings → Accounts, or the wizard's repo step).",
+        });
+      }
+      const token = async (): Promise<string> => {
+        const secret = await deps.accounts.secretOf(account.id);
+        if (secret === undefined)
+          throw noAccount(account.provider === "github" ? "GitHub" : "GitLab");
+        return secret;
+      };
+      const fetchOpt = deps.fetch === undefined ? {} : { fetch: deps.fetch };
+      if (account.provider === "github") {
+        return createGithubRepository(
+          createGithubClient({ token, budget: budgetOf(account), ...fetchOpt }),
+          input,
+        );
+      }
+      return createGitlabRepository(
+        createGitlabClient({
+          token,
+          budget: budgetOf(account),
+          baseUrl: account.baseUrl ?? "https://gitlab.com",
+          ...fetchOpt,
+        }),
+        input,
+      );
+    },
+
+    forProject(projectId, project) {
       const location = repoLocation(project);
       if (location === undefined) return undefined;
       if (location.kind === "github" && location.path.split("/").length !== 2) return undefined;
