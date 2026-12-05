@@ -1,4 +1,11 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { runGit } from "@kdsah-hq/adapters-git";
@@ -19,6 +26,9 @@ afterEach(async () => {
   await h.cleanup();
   h = createHarness();
 });
+
+/** The same folder however it is spelled (Windows short names such as RUNNER~1). */
+const real = (path: string): string => realpathSync.native(path);
 
 const AUTHOR = { name: "Asha", email: "asha@example.com" };
 
@@ -120,7 +130,7 @@ describe("POST /api/setup/clone", () => {
     expect(res.status).toBe(201);
     const { project } = res.body as RegisterProjectResult;
     expect(project.name).toBe("remote");
-    expect(project.repoRoot).toBe(join(home.projectDir(project.id), "main"));
+    expect(real(project.repoRoot)).toBe(real(join(home.projectDir(project.id), "main")));
     expect(readFileSync(join(project.repoRoot, "README.md"), "utf8")).toContain("# Test project");
     // Nothing is left in the staging area.
     expect(
@@ -173,7 +183,7 @@ describe("POST /api/setup/clone", () => {
     expect(fresh.status).toBe(201);
     const second = (fresh.body as RegisterProjectResult).project;
     expect(second.id).not.toBe(first.project.id);
-    expect(second.repoRoot).toBe(join(home.projectDir(second.id), "main"));
+    expect(real(second.repoRoot)).toBe(real(join(home.projectDir(second.id), "main")));
     expect(folders().sort()).toEqual([first.project.id, second.id].sort());
   });
 
