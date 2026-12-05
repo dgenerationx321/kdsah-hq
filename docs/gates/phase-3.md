@@ -19,30 +19,39 @@ the gate passed is the user's (CLAUDE.md).
 
 ## Performance budgets with 20 simulated agents (§1.16)
 
-The simulator (`packages/daemon/src/testing/simulator.ts`, test-only, ADR 0001) drives 20 agents through
-whole task lifecycles — assigned, working (tools, messages, tokens), PR opened, checks, gates, ready,
-merged, idle, the next task — with the events HQ records for real agents, one step every 50 ms (about 30
-events a second). No AI, no network.
+The simulator (`packages/daemon/src/testing/simulator.ts`, test-only, ADR 0001) runs a lead and 19
+workers through whole task lifecycles — the lead hands each task over (walking to the desk), the worker
+works (tools, messages, tokens), pauses on a rate limit (to the lounge and back), opens the PR, which goes
+through checks, gates, ready and merged, then idles and takes the next — with the task and agent events
+HQ records, one step every 50 ms (about 30 events a second). It runs no gates or terminals. No AI, no
+network.
 
-| Budget                      | Limit                        | Measured (Windows dev machine, Chromium) | Test                                                       |
-| --------------------------- | ---------------------------- | ---------------------------------------- | ---------------------------------------------------------- |
-| First load of the UI        | < 1.5 s                      | ~160 ms                                  | `tests/e2e/performance.e2e.ts`; bundle budget in the build |
-| Event → UI update           | < 100 ms                     | p50 ~25 ms, p95 ~66 ms                   | `tests/e2e/performance.e2e.ts`                             |
-| Office with 20 agents       | 60 fps active, ≤ 30 fps idle | median 58 fps active; idle capped at 30  | `tests/e2e/performance.e2e.ts`, `tests/e2e/office.e2e.ts`  |
-| Browser tab memory          | < 300 MB                     | JS heap ~30 MB after a minute            | `tests/e2e/performance.e2e.ts`                             |
-| Daemon idle CPU             | near zero between events     | ~0 % of one core over 5 s                | `packages/daemon/src/lifecycle/idle-cpu.test.ts`           |
-| Timeline with 10,000 events | smooth scroll                | only visible rows drawn; pages on scroll | `tests/e2e/timeline.e2e.ts`                                |
+| Budget                      | Limit                        | Measured (Windows dev machine, Chromium)                                                                                              | Test                                                       |
+| --------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| First load of the UI        | < 1.5 s                      | Lobby with its projects ~170 ms; a project's Home with its figures ~140 ms                                                            | `tests/e2e/performance.e2e.ts`; bundle budget in the build |
+| Event → UI update           | < 100 ms                     | p95 ~67 ms of 60 samples (timed at the next frame)                                                                                    | `tests/e2e/performance.e2e.ts`                             |
+| Office with 20 agents       | 60 fps active, ≤ 30 fps idle | active median ~56 fps; idle capped at 30                                                                                              | `tests/e2e/performance.e2e.ts`, `tests/e2e/office.e2e.ts`  |
+| Browser tab memory          | < 300 MB                     | JS heap ~27 MB, ~430 DOM nodes after a minute of in-app navigation                                                                    | `tests/e2e/performance.e2e.ts`                             |
+| Daemon idle CPU             | near zero between events     | ~1.6 % of one core, wired at production intervals with a browser connected (~0.7 % without agents; both include the idle test runner) | `packages/daemon/src/lifecycle/idle-cpu.test.ts`           |
+| Timeline with 10,000 events | smooth scroll                | only visible rows drawn; pages on scroll                                                                                              | `tests/e2e/timeline.e2e.ts`                                |
 
-CI runners render with a software GPU, so CI holds the office to a floor of 24 fps; the 60 fps target is
-checked on a real GPU: the macOS workflow (`macos`, run by hand at the gate, ADR 0013) and the usability
-sessions below.
+The memory figure is the JS heap and DOM; canvas and GPU memory are not in it. CI and hosted macOS
+runners render with software GPUs, so there the office only has to keep going (median ≥ 24 fps while it
+runs at its active rate). **The 60 fps budget is a by-hand check on a real GPU**:
+`KDSAH_PERF_REAL_GPU=1 pnpm test:e2e -- performance` on a Mac (and a Windows or Linux machine) with a real
+GPU, recorded below.
+
+| Date | Machine, GPU | Office median fps (active) | By  |
+| ---- | ------------ | -------------------------- | --- |
+|      |              |                            |     |
 
 ## Setup wizard on each OS (Playwright)
 
 `tests/e2e/setup.e2e.ts` runs the wizard on a fresh daemon with the runner's **real** OS detection and
-prerequisite checks — Ubuntu and Windows in CI on every PR, macOS on the `macos` workflow — and fakes only
-accounts (in-memory), the repository (local) and the passkey (Chrome's virtual authenticator). The test
-run's full loop runs in `tests/scenario/setup-test-run.test.ts`.
+prerequisite checks, and fakes only accounts (in-memory), the repository (local) and the passkey
+(Chrome's virtual authenticator). It runs on Ubuntu and Windows in CI on every pull request, and on macOS
+in the `macos` workflow (run by hand at this gate, ADR 0013; it now includes the Playwright suite). The
+test run's full loop is `tests/scenario/setup-test-run.test.ts`.
 
 ## Usability tests — runbook (first-time users, one session per OS)
 

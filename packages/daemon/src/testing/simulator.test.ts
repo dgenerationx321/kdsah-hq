@@ -12,28 +12,24 @@ afterEach(async () => {
 });
 
 describe("simulator", () => {
-  it("drives 20 agents through whole task lifecycles with events the projections accept", async () => {
+  it("a lead and 19 workers: every worker finishes two whole task lifecycles, events all accepted", async () => {
     const daemon = await h.daemon(h.home());
     const reg = await h.api(daemon, "/api/projects", { body: { path: await h.repo("sim") } });
     const id = ((await reg.json()) as RegisterProjectResult).project.id;
     const runtime = daemon.registry.runtime(id);
-    const sim = createSimulator(runtime, { agents: 20, intervalMs: 1 });
-    expect(Object.keys(runtime.engine.state("agents"))).toHaveLength(20);
-    sim.start();
-    // Each agent finishes two tasks: 20 agents × 10 steps × 2.
-    await new Promise<void>((resolve) => {
-      const check = setInterval(() => {
-        if (sim.steps() >= 400) {
-          clearInterval(check);
-          resolve();
-        }
-      }, 10);
-    });
-    sim.stop();
+    const sim = createSimulator(runtime, { agents: 20 });
+    const agents = runtime.engine.state("agents");
+    expect(Object.keys(agents)).toHaveLength(20);
+    expect(Object.values(agents).filter((a) => a.role === "lead")).toHaveLength(1);
+    // Exactly: 19 workers × 12 steps × 2 lifecycles, taken by hand (no timer race).
+    for (let i = 0; i < 19 * 12 * 2; i += 1) sim.step();
     const tasks = Object.values(runtime.engine.state("tasks"));
-    expect(tasks.filter((t) => t.status === "done").length).toBeGreaterThanOrEqual(40);
+    expect(tasks).toHaveLength(38);
+    expect(tasks.every((t) => t.status === "done")).toBe(true);
     expect(Object.values(runtime.engine.state("agents")).every((a) => a.status === "idle")).toBe(
       true,
     );
+    sim.inboxItem(1);
+    expect(Object.values(runtime.engine.state("actions"))).toHaveLength(1);
   });
 });

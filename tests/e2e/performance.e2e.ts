@@ -4,20 +4,27 @@ import { expect, test, type Page } from "@playwright/test";
 /**
  * The Phase 3 gate's performance budgets (§1.16, phase-3.md P3-14) with 20 simulated agents: a daemon of
  * its own whose project is driven by the test-only simulator (no AI, no network) at a steady event rate,
- * the real UI build in Chromium. CI GPUs are software renderers, so the office is held to a frame-rate
- * floor here; a real-GPU 60 fps check runs on the macOS workflow and by hand (docs/gates/phase-3.md).
+ * the real UI build in Chromium.
+ *
+ * CI renders with software GPUs, so there the office is held to a floor of 24 fps while it runs at its
+ * active rate; the 60 fps budget itself is asserted only on a real GPU, with KDSAH_PERF_REAL_GPU=1
+ * (docs/gates/phase-3.md).
  */
 
 interface Fresh {
   url: string;
   token: string;
   projectId: string;
-  /** Appends one Inbox item to the project; returns when it was appended (ms since epoch). */
-  needsYou: (n: number) => number;
+  inboxItem: (n: number) => void;
+  simulatorError: () => Error | undefined;
   stop: () => Promise<void>;
 }
 
-let fresh: Fresh;
+let fresh: Fresh | undefined;
+const env = (): Fresh => {
+  if (fresh === undefined) throw new Error("the performance daemon did not start");
+  return fresh;
+};
 
 test.beforeAll(async () => {
   const uiDist = fileURLToPath(new URL("../../packages/ui/dist", import.meta.url));
@@ -28,27 +35,17 @@ test.beforeAll(async () => {
   await h.api(daemon, "/api/setup/finish", { body: {} });
   const reg = await h.api(daemon, "/api/projects", { body: { path: await h.repo("perf") } });
   const { project } = (await reg.json()) as { project: { id: string } };
-  const runtime = daemon.registry.runtime(project.id);
-  // 20 agents, one lifecycle step every 50 ms (20 steps and ~30 events a second).
-  const sim = createSimulator(runtime, { agents: 20, intervalMs: 50 });
+  // A lead and 19 workers, one lifecycle step every 50 ms (about 30 events a second).
+  const sim = createSimulator(daemon.registry.runtime(project.id), { agents: 20, intervalMs: 50 });
   sim.start();
   fresh = {
     url: `http://localhost:${String(daemon.port)}`,
     token: daemon.browserToken,
     projectId: project.id,
-    needsYou: (n) => {
-      const at = Date.now();
-      runtime.store.append(
-        {
-          type: "action.created",
-          actionId: `act_perf${String(n).padStart(4, "0")}` as never,
-          kind: "question",
-          title: `Latency probe ${String(n)}`,
-        } as never,
-        { actor: "hq" },
-      );
-      return at;
+    inboxItem: (n) => {
+      sim.inboxItem(n);
     },
+    simulatorError: () => sim.error(),
     stop: async () => {
       sim.stop();
       await h.cleanup();
@@ -57,111 +54,154 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
-  await fresh.stop();
+  await fresh?.stop();
+});
+
+test.afterEach(() => {
+  // Every measurement ran against a live stream: the simulator never stopped on a refused event.
+  expect(env().simulatorError()).toBeUndefined();
 });
 
 test.describe.configure({ mode: "serial" });
 
-const open = async (page: Page, path: string): Promise<void> => {
+const prefs = async (page: Page): Promise<void> => {
   await page.addInitScript(() => {
     localStorage.setItem("hq.theme", "dark");
     localStorage.setItem("hq.lang", "en");
   });
-  await page.goto(`${fresh.url}${path}#t=${fresh.token}`);
 };
 
-test("first load of the UI is under 1.5 s (§1.16)", async ({ page }) => {
-  await open(page, "/");
-  await page.locator("h1").first().waitFor();
-  const ms = await page.evaluate(() => performance.now());
-  console.log(`first load: ${ms.toFixed(0)} ms`);
-  expect(ms).toBeLessThan(1_500);
-});
+/** Navigates inside the page (no reload), as the app's own links do. */
+const goInApp = async (page: Page, path: string): Promise<void> => {
+  await page.evaluate((p) => {
+    window.history.pushState(null, "", p);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  }, path);
+};
 
-test("an event reaches the screen in under 100 ms (p95, §1.16) while 20 agents work", async ({
+test("first load is under 1.5 s (§1.16): the Lobby with its projects, and a project's Home", async ({
   page,
 }) => {
-  await open(page, `/p/${fresh.projectId}/home`);
+  const { url, token, projectId } = env();
+  await prefs(page);
+  await page.goto(`${url}/#t=${token}`);
+  // Loaded means the real page with its data: the Lobby's heading and the project's line.
+  await page.locator("[data-page-heading]").first().waitFor();
+  await page.getByTestId("lobby-row").first().waitFor();
+  const lobby = await page.evaluate(() => performance.now());
+  const project = await page.context().newPage();
+  await project.goto(`${url}/p/${projectId}/home#t=${token}`);
+  // A project's dashboard with its live figures (the snapshot loaded).
+  await project.getByTestId("hud-needs-you").waitFor();
+  await project.locator("[data-page-heading]").first().waitFor();
+  const home = await project.evaluate(() => performance.now());
+  console.log(`first load: Lobby ${lobby.toFixed(0)} ms, project Home ${home.toFixed(0)} ms`);
+  expect(lobby).toBeLessThan(1_500);
+  expect(home).toBeLessThan(1_500);
+});
+
+test("an event reaches the screen in under 100 ms (p95 of 60, §1.16) while 20 agents work", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const { url, token, projectId, inboxItem } = env();
+  await prefs(page);
+  await page.goto(`${url}/p/${projectId}/home#t=${token}`);
   const counter = page.getByTestId("hud-needs-you").locator(".num");
   await expect(counter).toBeVisible();
-  // The page notes when the count changes, by its own clock (the same machine's).
+  // The page notes when the count changes — at the next frame, when it is on screen — by the machine's
+  // clock (the daemon runs on the same machine).
   await page.evaluate(() => {
     const w = window as unknown as { __seen: { n: number; at: number }[] };
     w.__seen = [];
     const el = document.querySelector('[data-testid="hud-needs-you"] .num');
     if (el === null) throw new Error("no counter");
     new MutationObserver(() => {
-      w.__seen.push({ n: Number(el.textContent), at: Date.now() });
+      const n = Number(el.textContent);
+      requestAnimationFrame(() => {
+        w.__seen.push({ n, at: performance.timeOrigin + performance.now() });
+      });
     }).observe(el, { childList: true, characterData: true, subtree: true });
   });
+  const shownAt = (want: number) =>
+    page.evaluate(
+      (n) =>
+        (window as unknown as { __seen: { n: number; at: number }[] }).__seen.find((s) => s.n >= n)
+          ?.at ?? 0,
+      want,
+    );
   const base = Number(await counter.textContent());
   const latencies: number[] = [];
-  for (let i = 1; i <= 20; i += 1) {
-    const sent = fresh.needsYou(i);
-    await expect
-      .poll(() =>
-        page.evaluate(
-          (want) =>
-            (window as unknown as { __seen: { n: number; at: number }[] }).__seen.find(
-              (s) => s.n >= want,
-            )?.at ?? 0,
-          base + i,
-        ),
-      )
-      .toBeGreaterThan(0);
-    const shown = await page.evaluate(
-      (want) =>
-        (window as unknown as { __seen: { n: number; at: number }[] }).__seen.find(
-          (s) => s.n >= want,
-        )?.at ?? 0,
-      base + i,
-    );
-    latencies.push(shown - sent);
-    await page.waitForTimeout(150);
+  for (let i = 1; i <= 60; i += 1) {
+    const sent = performance.timeOrigin + performance.now();
+    inboxItem(i);
+    await expect.poll(() => shownAt(base + i)).toBeGreaterThan(0);
+    latencies.push((await shownAt(base + i)) - sent);
+    await page.waitForTimeout(100);
   }
   latencies.sort((a, b) => a - b);
-  const p95 = latencies[Math.floor(latencies.length * 0.95) - 1] ?? Infinity;
-  console.log(`event → UI: p50 ${String(latencies[9])} ms, p95 ${String(p95)} ms`);
-  expect(p95).toBeLessThan(100);
+  const pick = (q: number) => latencies[Math.ceil(q * latencies.length) - 1] ?? Infinity;
+  console.log(
+    `event → UI (60 samples): p50 ${pick(0.5).toFixed(0)} ms, p95 ${pick(0.95).toFixed(0)} ms, max ${pick(1).toFixed(0)} ms`,
+  );
+  expect(pick(0.95)).toBeLessThan(100);
 });
 
-test("the office draws 20 working agents at a steady frame rate", async ({ page }) => {
-  await open(page, `/p/${fresh.projectId}`);
+test("the office draws 20 agents at its active rate while they work", async ({ page }) => {
+  const { url, token, projectId } = env();
+  await prefs(page);
+  await page.goto(`${url}/p/${projectId}#t=${token}`);
   const office = page.getByTestId("office");
   await expect(office).toHaveAttribute("data-agents", "20", { timeout: 20_000 });
   await expect(office).toHaveAttribute("data-running", "true");
-  // Agents move as they work: the office runs at its active rate.
-  await expect(office).toHaveAttribute("data-max-fps", "60", { timeout: 10_000 });
+  // Samples taken while the office runs at its active rate (the lead walks to hand tasks over, agents go
+  // to the lounge on a rate limit and back); its counter covers the last second, so read once a second.
   const samples: number[] = [];
-  for (let i = 0; i < 10; i += 1) {
-    await page.waitForTimeout(500);
-    samples.push(Number(await office.getAttribute("data-fps")));
+  for (let i = 0; i < 20 && samples.length < 6; i += 1) {
+    await page.waitForTimeout(1_000);
+    const { fps, max } = await office.evaluate((el) => ({
+      fps: Number((el as HTMLElement).dataset.fps),
+      max: Number((el as HTMLElement).dataset.maxFps),
+    }));
+    if (max === 60) samples.push(fps);
   }
+  expect(samples.length, "the office never ran at its active rate").toBeGreaterThanOrEqual(6);
   samples.sort((a, b) => a - b);
   const median = samples[Math.floor(samples.length / 2)] ?? 0;
   console.log(
-    `office with 20 agents: median ${String(median)} fps (samples ${samples.join(", ")})`,
+    `office with 20 agents (active): median ${String(median)} fps (${samples.join(", ")})`,
   );
-  // Software GPUs on CI: a floor of 24 fps (frame time ≤ ~42 ms); 60 fps is checked on a real GPU.
-  expect(median).toBeGreaterThanOrEqual(24);
+  // A real GPU meets the budget; a software GPU (CI) only shows the office keeps going.
+  expect(median).toBeGreaterThanOrEqual(process.env.KDSAH_PERF_REAL_GPU === "1" ? 55 : 24);
 });
 
-test("the tab stays under 300 MB of memory (§1.16) after a minute of work", async ({ page }) => {
-  test.setTimeout(120_000);
-  await open(page, `/p/${fresh.projectId}`);
+test("the tab stays under 300 MB (§1.16) through a minute of work across screens", async ({
+  page,
+}) => {
+  test.setTimeout(150_000);
+  const { url, token, projectId } = env();
+  await prefs(page);
+  await page.goto(`${url}/p/${projectId}#t=${token}`);
   await expect(page.getByTestId("office")).toHaveAttribute("data-agents", "20", {
     timeout: 20_000,
   });
-  // Move between the office, Home and the Timeline while events stream in.
-  for (const screen of ["home", "timeline", "", "team", ""]) {
-    await page.goto(`${fresh.url}/p/${fresh.projectId}${screen === "" ? "" : `/${screen}`}`);
-    await page.locator("h1").first().waitFor();
-    await page.waitForTimeout(8_000);
+  // One document for the whole minute: the store, the stream and every screen live on.
+  const base = `/p/${projectId}`;
+  for (const screen of ["/home", "/timeline", "", "/team", "/plan", "", "/inbox", ""]) {
+    await goInApp(page, `${base}${screen}`);
+    await page.locator("[data-page-heading]").first().waitFor();
+    await page.waitForTimeout(7_500);
   }
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Performance.enable");
   const { metrics } = await cdp.send("Performance.getMetrics");
-  const heap = metrics.find((m) => m.name === "JSHeapTotalSize")?.value ?? Infinity;
-  console.log(`tab memory (JS heap): ${(heap / 1024 / 1024).toFixed(1)} MB`);
+  const metric = (name: string) => metrics.find((m) => m.name === name)?.value ?? Infinity;
+  const heap = metric("JSHeapTotalSize");
+  const nodes = metric("Nodes");
+  console.log(
+    `tab after a minute: JS heap ${(heap / 1024 / 1024).toFixed(1)} MB, ${String(nodes)} DOM nodes`,
+  );
   expect(heap).toBeLessThan(300 * 1024 * 1024);
+  // No runaway DOM (a leak across screens shows here first).
+  expect(nodes).toBeLessThan(50_000);
 });
