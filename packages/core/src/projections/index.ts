@@ -99,8 +99,8 @@ export const HQ_PROJECTIONS: {
   networkBlocked: ProjectionRegistration<NetworkBlockedState>;
   stackDomains: ProjectionRegistration<StackDomainsState>;
 } = {
-  // v2: rows carry implements and sizeReason (ADR 0036); v3: revertPr (ADR 0042).
-  tasks: { projection: tasksProjection, initial: {}, version: 3 },
+  // v2: rows carry implements and sizeReason (ADR 0036); v3: revertPr (ADR 0042); v4: origin (ADR 0067).
+  tasks: { projection: tasksProjection, initial: {}, version: 4 },
   agents: { projection: agentsProjection, initial: {}, version: 1 },
   // v2: rows carry checkedSha.
   pullRequests: { projection: pullRequestsProjection, initial: {}, version: 2 },

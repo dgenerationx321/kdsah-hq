@@ -179,6 +179,14 @@ test("in Hindi the steps read in Hindi; finishing opens the PRD screen", async (
   await expect(page).toHaveURL(`${fresh.url}/`);
 });
 
+test("the test run says when HQ runs no agents for the repository", async ({ page }) => {
+  await open(page, "/setup");
+  await step(page, /Test run/).click();
+  await expect(
+    page.getByText("HQ runs no agents for this repository yet", { exact: false }),
+  ).toBeVisible();
+});
+
 test("“Set up a project” starts a new repository, not the existing one", async ({ page }) => {
   await open(page, "/setup?new=1");
   await step(page, /Repository/).click();

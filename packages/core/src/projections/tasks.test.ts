@@ -140,3 +140,23 @@ describe("task lifecycle", () => {
     expect(tasksProjection.apply(state, stored("project.paused"))).toBe(state);
   });
 });
+
+describe("the setup test run task (OQ-32, ADR 0067)", () => {
+  it("is the lead's only task: a lead task without that origin is refused", () => {
+    expect(() => tasksProjection.apply({}, stored("task.created", { role: "lead" }))).toThrow();
+    const state = tasksProjection.apply(
+      {},
+      stored("task.created", {
+        taskId: "M0-T01",
+        milestoneId: "M0",
+        role: "lead",
+        origin: "setup-test-run",
+      }),
+    );
+    expect(state["M0-T01"]).toMatchObject({
+      role: "lead",
+      origin: "setup-test-run",
+      status: "todo",
+    });
+  });
+});

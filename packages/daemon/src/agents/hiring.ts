@@ -4,6 +4,7 @@ import { reconcileTeam, type Hire } from "@kdsah-hq/core";
 import { AgentIdSchema, parseSettingsJson, type HqEvent, type SandboxMode } from "@kdsah-hq/shared";
 import type { HqHome } from "../home.js";
 import type { ProjectRuntime } from "../projects/runtime.js";
+import { openTestRun } from "../setup/test-run.js";
 import { mintAgentToken } from "./tokens.js";
 
 /**
@@ -71,7 +72,10 @@ export const hiringStep = (
     milestones: engine.state("milestones"),
     gateRuns: engine.state("gateRuns"),
     accounts,
-    leadWanted: (engine.state("spec").current?.inputs.length ?? 0) > 0,
+    // An input for the spec, or the setup test run (OQ-32, ADR 0067), each needs the lead.
+    leadWanted:
+      (engine.state("spec").current?.inputs.length ?? 0) > 0 ||
+      openTestRun(engine.state("tasks")) !== undefined,
   });
   const events: HqEvent[] = plan.retire.map((agentId) => ({
     type: "agent.state",

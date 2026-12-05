@@ -205,7 +205,14 @@ export const decidePreToolUse = async (
     ),
     ...(task === undefined
       ? {}
-      : { task: { id: task.id, files: task.files, shared: task.shared } }),
+      : {
+          task: {
+            id: task.id,
+            files: task.files,
+            shared: task.shared,
+            ...(task.origin === undefined ? {} : { origin: task.origin }),
+          },
+        }),
     lockedByOthers: locksHeldByOthers(
       runtime.engine.state("tasks"),
       agent.id,

@@ -37,6 +37,21 @@ describe("writes (file scope, locks, lead, protected files)", () => {
     );
   });
 
+  it("lets the lead write only the setup test run's own file (OQ-32, ADR 0067)", () => {
+    const testRun = {
+      role: "lead" as const,
+      task: { id: "M0-T01", files: ["README.md"], shared: [], origin: "setup-test-run" as const },
+    };
+    expect(rule("Write", { file_path: "README.md" }, testRun)).toBe("allow");
+    expect(rule("Write", { file_path: "src/app.ts" }, testRun)).toBe("file-scope");
+    // Any other task of the lead's (there are none, but never): still no writes.
+    const other = {
+      role: "lead" as const,
+      task: { id: "M1-T01", files: ["README.md"], shared: [] },
+    };
+    expect(rule("Write", { file_path: "README.md" }, other)).toBe("lead-no-write");
+  });
+
   it("matches names case-insensitively where the file system does", () => {
     expect(rule("Write", { file_path: "SRC/lib/cart.ts" })).toBe("file-scope");
     expect(rule("Write", { file_path: "SRC/lib/cart.ts" }, win())).toBe("allow");

@@ -11,6 +11,7 @@ import {
 } from "@kdsah-hq/shared";
 import { leadPrompt } from "../agents/hiring.js";
 import { newOpaqueId } from "../crypto.js";
+import { openTestRun, TEST_RUN_PROMPT } from "../setup/test-run.js";
 import type { ProjectRuntime } from "../projects/runtime.js";
 
 export type MilestoneDecision = { decision: "approve" } | { decision: "deny"; comment: string };
@@ -40,6 +41,8 @@ export const summaryFor = (runtime: ProjectRuntime): string =>
  * after approval 4 still brings it; otherwise "carry on".
  */
 export const leadStartPrompt = (runtime: ProjectRuntime): string => {
+  // The setup test run comes first while it is open (OQ-32, ADR 0067).
+  if (openTestRun(runtime.engine.state("tasks")) !== undefined) return TEST_RUN_PROMPT;
   const spec = runtime.engine.state("spec").current;
   const status = spec?.status ?? "none";
   const hasInput = (spec?.inputs.length ?? 0) > 0;

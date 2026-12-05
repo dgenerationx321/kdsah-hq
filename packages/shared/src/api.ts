@@ -532,6 +532,27 @@ export const SetupNewBodySchema = z.strictObject({
 });
 export type SetupNewBody = z.infer<typeof SetupNewBodySchema>;
 
+/**
+ * `POST /api/projects/:id/setup/test-run` (§1.17, OQ-32, ADR 0067): the one line the lead adds to
+ * README.md through a pull request. One line of plain text.
+ */
+export const SetupTestRunBodySchema = z.strictObject({
+  line: z
+    .string()
+    .trim()
+    .min(1)
+    .max(200)
+    .refine((l) => !/[\r\n]/u.test(l), { error: "must be a single line" }),
+});
+export type SetupTestRunBody = z.infer<typeof SetupTestRunBodySchema>;
+
+/** The setup test run as the wizard shows it. */
+export interface SetupTestRunView {
+  taskId: string;
+  status: string;
+  prNumber?: number;
+}
+
 /** `POST /api/setup/projects/:id/access`: what the connected token may do in the repository. */
 export interface SetupAccessView {
   canPush: boolean;
@@ -562,6 +583,10 @@ export interface SetupStateView {
     provider?: "github" | "gitlab";
     /** Documents uploaded for the lead (the PRD step). */
     inputs: number;
+    /** Whether HQ runs agents for it (a GitHub or GitLab remote it can reach). */
+    runsAgents: boolean;
+    /** The newest setup test run (OQ-32), if one was started. */
+    testRun?: SetupTestRunView;
   };
 }
 

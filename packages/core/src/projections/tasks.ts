@@ -40,6 +40,10 @@ export const tasksProjection: Projection<TasksState> = {
     switch (e.type) {
       case "task.created": {
         if (state[e.taskId] !== undefined) throw illegal(`Task ${e.taskId} already exists`);
+        // The lead never writes code; its one task is the setup test run (OQ-32, ADR 0067).
+        if (e.role === "lead" && e.origin !== "setup-test-run") {
+          throw illegal(`Task ${e.taskId} is for the lead, which takes no plan tasks`);
+        }
         return put(state, {
           id: e.taskId,
           milestoneId: e.milestoneId,
@@ -55,6 +59,7 @@ export const tasksProjection: Projection<TasksState> = {
             ? {}
             : { implements: e.implements }),
           ...(e.sizeReason === undefined ? {} : { sizeReason: e.sizeReason }),
+          ...(e.origin === undefined ? {} : { origin: e.origin }),
           status: "todo",
           rounds: 0,
           createdAt: e.at,
