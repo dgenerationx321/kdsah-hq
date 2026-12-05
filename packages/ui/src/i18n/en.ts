@@ -765,6 +765,7 @@ export const en = {
   "telegram.pair": "Pair with my chat",
   "telegram.pair.code": "Send this code to {bot} in a private chat within ten minutes:",
   "telegram.pair.yourBot": "your bot",
+  "telegram.pair.announce": "Pairing code {code}. Send it to {bot} within ten minutes.",
   "telegram.pair.open": "Open the chat in Telegram",
   "telegram.pair.waiting": "Waiting for the code…",
   "telegram.pair.expired": "The code ran out. Ask for a new one.",

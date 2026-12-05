@@ -41,7 +41,7 @@ export interface AccountRepository {
   /** True if an account with this id exists. */
   exists(accountId: string): boolean;
   /**
-   * The newest account of a provider that has its secret stored (global.db only, no keychain read): the
+   * The newest machine-wide account of a provider with its secret stored (global.db only, no keychain read): the
    * one HQ uses when one is enough (the Telegram bot, ADR 0063).
    */
   latestWithSecret(provider: AccountProvider): string | undefined;
@@ -120,7 +120,8 @@ export const createAccountRepository = (deps: {
 
     latestWithSecret: (provider) =>
       rows()
-        .filter((r) => r.provider === provider && r.secretRef !== null)
+        // Machine-wide accounts only: one connected for a single project never serves every project.
+        .filter((r) => r.provider === provider && r.secretRef !== null && r.projectId === null)
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || (a.id < b.id ? 1 : -1))[0]?.id,
 
     async secretOf(accountId) {

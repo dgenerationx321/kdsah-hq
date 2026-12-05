@@ -54,7 +54,8 @@ test("a malformed token is refused in the page; the real one connects and leaves
   await token.fill(env("HQ_E2E_TELEGRAM_TOKEN"));
   await panel.getByRole("button", { name: "Connect the bot" }).click();
   await expect(panel.getByRole("status")).toHaveText("Bot connected. Pair it with your chat next.");
-  await expect(panel.getByRole("button", { name: "Pair with my chat" })).toBeVisible();
+  // Focus moves on to the next step.
+  await expect(panel.getByRole("button", { name: "Pair with my chat" })).toBeFocused();
   // The token is gone from the page.
   expect(await page.content()).not.toContain(env("HQ_E2E_TELEGRAM_TOKEN"));
   expect(await violations()).toEqual([]);
@@ -68,7 +69,9 @@ test("pairing shows a one-time code; sent from the chat, the panel says it is pa
   await panel.getByRole("button", { name: "Pair with my chat" }).click();
   const code = panel.getByTestId("telegram-code");
   await expect(code).toHaveText(/^[A-Z2-9]{6}$/u);
-  await expect(panel.getByText("@hq_test_bot", { exact: false })).toBeVisible();
+  await expect(code).toBeFocused();
+  await expect(panel.getByRole("status")).toContainText("Pairing code");
+  await expect(panel.getByText("Send this code to @hq_test_bot", { exact: false })).toBeVisible();
   await expect(panel.getByRole("link", { name: "Open the chat in Telegram" })).toHaveAttribute(
     "href",
     new RegExp(`^https://t\\.me/hq_test_bot\\?start=${(await code.textContent()) ?? ""}$`, "u"),
@@ -86,6 +89,7 @@ test("pairing shows a one-time code; sent from the chat, the panel says it is pa
     timeout: 10_000,
   });
   await expect(panel.getByRole("status")).toHaveText("Paired. HQ will message this chat.");
+  await expect(panel.getByRole("button", { name: "Unpair" })).toBeFocused();
 });
 
 test("paired in Hindi, then unpaired", async ({ page }) => {
@@ -94,5 +98,5 @@ test("paired in Hindi, then unpaired", async ({ page }) => {
   await expect(panel.getByText("@hq_test_bot से जुड़ा है", { exact: false })).toBeVisible();
   await panel.screenshot({ path: `${SHOTS}telegram-paired-dark-hi.png` });
   await panel.getByRole("button", { name: "जोड़ हटाएँ" }).click();
-  await expect(panel.getByRole("button", { name: "मेरी चैट से जोड़ें" })).toBeVisible();
+  await expect(panel.getByRole("button", { name: "मेरी चैट से जोड़ें" })).toBeFocused();
 });

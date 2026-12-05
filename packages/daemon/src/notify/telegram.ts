@@ -17,12 +17,16 @@ import {
   resumeProject,
 } from "../projects/control.js";
 import type { ProjectRegistry } from "../projects/registry.js";
+import type { ProjectRuntime } from "../projects/runtime.js";
 import {
   readMachineSettings,
   readTelegramPairing,
   updateMachineSettings,
 } from "../settings/machine.js";
-import { notificationFor } from "./map.js";
+import { notificationFor, SENT_TYPES } from "./map.js";
+
+/** How long a failed token read waits before it is tried again. */
+const TOKEN_RETRY_MS = 30_000;
 
 export interface TelegramService {
   /** Starts polling and watching every project's events; call once the daemon listens. */
@@ -50,8 +54,6 @@ export interface TelegramServiceOptions {
   baseUrl?: string;
   /** Seconds a long poll waits (tests use short ones). */
   pollSeconds?: number;
-  /** How often new projects are picked up (default 5 s). */
-  rescanMs?: number;
 }
 
 /**
@@ -62,37 +64,49 @@ export interface TelegramServiceOptions {
  */
 export const createTelegramService = (options: TelegramServiceOptions): TelegramService => {
   const { home, registry, supervisor, accounts, secrets, logger } = options;
-  /** The token of one account, read once (the keychain is slow and may prompt). */
-  let cached: { accountId: string; token: string | undefined } | undefined;
+  /**
+   * The token of one account, read once and kept (a keychain read is slow and may prompt). A failed read
+   * is not kept: it is tried again after a short wait, so a locked keychain does not turn Telegram off
+   * until a restart.
+   */
+  let cached: { accountId: string; token: string } | undefined;
+  let failed: { accountId: string; at: number } | undefined;
   let botUsername: string | undefined;
 
   const tokenOf = async (accountId: string): Promise<string | undefined> => {
     if (cached?.accountId === accountId) return cached.token;
+    const now = options.clock.now().getTime();
+    if (failed?.accountId === accountId && now - failed.at < TOKEN_RETRY_MS) return undefined;
     const token = await accounts.secretOf(accountId).catch((error: unknown) => {
-      logger.warn({ err: error }, "The Telegram bot token could not be read");
+      logger.warn({ err: error }, "The Telegram bot token could not be read; trying again soon");
       return undefined;
     });
-    if (token !== undefined) secrets.add(token);
+    if (token === undefined) {
+      failed = { accountId, at: now };
+      return undefined;
+    }
+    secrets.add(token);
     cached = { accountId, token };
+    failed = undefined;
     return token;
   };
 
-  const config = async (): Promise<TelegramConfig & { accountId?: string }> => {
+  const config = async (): Promise<TelegramConfig> => {
     const notifications = readMachineSettings(home).notifications;
     const accountId = accounts.latestWithSecret("telegram");
     if (accountId === undefined) return { token: undefined, chatId: undefined, notifications };
     const pairing = readTelegramPairing(home);
     // A chat paired through another bot does not count: a new bot is paired again.
     const chatId = pairing?.accountId === accountId ? pairing.chatId : undefined;
-    return { accountId, token: await tokenOf(accountId), chatId, notifications };
+    return { bot: accountId, token: await tokenOf(accountId), chatId, notifications };
   };
 
   const notifier: TelegramNotifier = createTelegramNotifier({
     config,
-    onPaired(chatId) {
-      const accountId = accounts.latestWithSecret("telegram");
+    // Saved for the bot whose chat sent the code (`bot` is the account the poll used).
+    onPaired(chatId, accountId) {
       if (accountId === undefined) {
-        return Promise.reject(new Error("The Telegram bot was removed while pairing"));
+        return Promise.reject(new Error("No Telegram bot account for this pairing"));
       }
       updateMachineSettings(home, {
         telegram: { accountId, chatId, ...(botUsername === undefined ? {} : { botUsername }) },
@@ -127,48 +141,48 @@ export const createTelegramService = (options: TelegramServiceOptions): Telegram
   };
   notifier.onAction(act);
 
-  /** One subscription per project, to live events only (history is never sent). */
+  /**
+   * One subscription per project, to live events only (history is never sent). Projects are watched as
+   * their runtime opens — a new one as it is registered — so none of their events is missed.
+   */
   const watched = new Map<string, () => void>();
-  const watch = (): void => {
-    for (const project of registry.list()) {
-      if (watched.has(project.id)) continue;
+  const watch = (projectId: string, runtime: ProjectRuntime): void => {
+    if (watched.has(projectId)) return;
+    const unsubscribe = runtime.store.subscribe((event) => {
+      if (!SENT_TYPES.has(event.type)) return;
+      // The project's name and status now: a pause shows Resume, an active one Pause.
+      let current;
       try {
-        const unsubscribe = registry.runtime(project.id).store.subscribe((event) => {
-          // The project's name and status now: a pause shows Resume, an active one Pause.
-          let current;
-          try {
-            current = registry.get(project.id);
-          } catch {
-            return;
-          }
-          const n = notificationFor(event, {
-            id: current.id,
-            name: current.name,
-            status: current.status === "paused" ? "paused" : "active",
-          });
-          if (n !== undefined) void notifier.send(n);
-        });
-        watched.set(project.id, unsubscribe);
-      } catch (error) {
-        logger.warn(
-          { err: error, projectId: project.id },
-          "Telegram cannot watch this project yet",
-        );
+        current = registry.get(projectId);
+      } catch {
+        return;
       }
-    }
+      const n = notificationFor(event, {
+        id: current.id,
+        name: current.name,
+        status: current.status === "paused" ? "paused" : "active",
+      });
+      if (n !== undefined) void notifier.send(n);
+    });
+    watched.set(projectId, unsubscribe);
   };
-  let rescan: ReturnType<typeof setInterval> | undefined;
+  let stopWatching: (() => void) | undefined;
 
   return {
     start() {
-      watch();
-      rescan ??= setInterval(watch, options.rescanMs ?? 5_000);
-      rescan.unref();
+      stopWatching ??= registry.onOpen(watch);
+      for (const project of registry.list()) {
+        try {
+          watch(project.id, registry.runtime(project.id));
+        } catch (error) {
+          logger.warn({ err: error, projectId: project.id }, "Telegram cannot watch this project");
+        }
+      }
       notifier.start();
     },
     async stop() {
-      if (rescan !== undefined) clearInterval(rescan);
-      rescan = undefined;
+      stopWatching?.();
+      stopWatching = undefined;
       for (const unsubscribe of watched.values()) unsubscribe();
       watched.clear();
       await notifier.stop();
@@ -179,7 +193,8 @@ export const createTelegramService = (options: TelegramServiceOptions): Telegram
       const paired = cfg.chatId !== undefined;
       const name = paired ? pairing?.botUsername : botUsername;
       return {
-        connected: cfg.token !== undefined,
+        // A bot is connected once its account exists, even while its token cannot be read for a moment.
+        connected: cfg.bot !== undefined,
         paired,
         pairingOpen: notifier.pairing(),
         ...(name === undefined ? {} : { botUsername: name }),
@@ -194,6 +209,8 @@ export const createTelegramService = (options: TelegramServiceOptions): Telegram
       if (readTelegramPairing(home) === undefined) return;
       updateMachineSettings(home, { telegram: undefined });
       logger.info("Telegram chat unpaired");
+      // A poll already waiting ends now (its taps are re-checked anyway).
+      notifier.start();
     },
   };
 };

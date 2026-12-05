@@ -29,7 +29,18 @@ export const TelegramSection = () => {
   const [pairing, setPairing] = useState<TelegramPairingView>();
   const [replacing, setReplacing] = useState(false);
   const [tokenError, setTokenError] = useState<MessageKey>();
-  const [note, setNote] = useState<MessageKey>();
+  const [note, setNoteState] = useState<{ key: MessageKey; params?: Record<string, string> }>();
+  const setNote = (key: MessageKey | undefined, params?: Record<string, string>): void => {
+    setNoteState(
+      key === undefined ? undefined : { key, ...(params === undefined ? {} : { params }) },
+    );
+  };
+  // Each step replaces the button just pressed: focus moves to what comes next, so keyboard and
+  // screen-reader users keep their place.
+  const [focus, setFocus] = useState<"pair" | "code" | "token" | "unpair">();
+  const pairButton = useRef<HTMLButtonElement>(null);
+  const unpairButton = useRef<HTMLButtonElement>(null);
+  const codeBox = useRef<HTMLParagraphElement>(null);
   const [error, setError] = useState<ErrorText>();
   const [busy, setBusy] = useState(false);
 
@@ -61,6 +72,14 @@ export const TelegramSection = () => {
     void refresh();
   }, [refresh]);
 
+  useEffect(() => {
+    if (focus === undefined) return;
+    const target = { pair: pairButton, code: codeBox, token, unpair: unpairButton }[focus].current;
+    if (target === null) return;
+    target.focus();
+    setFocus(undefined);
+  }, [focus, status, pairing, replacing]);
+
   // While a code waits, ask until the chat is paired or the code runs out.
   useEffect(() => {
     if (pairing === undefined) return;
@@ -74,9 +93,11 @@ export const TelegramSection = () => {
         if (next.paired) {
           setPairing(undefined);
           setNote("telegram.paired.done");
+          setFocus("unpair");
         } else if (!next.pairingOpen) {
           setPairing(undefined);
           setNote("telegram.pair.expired");
+          setFocus("pair");
         }
       })();
     }, PAIRING_POLL_MS);
@@ -110,6 +131,7 @@ export const TelegramSection = () => {
       setPairing(undefined);
       setNote("telegram.connected");
       await refresh();
+      setFocus("pair");
     }
     setBusy(false);
   };
@@ -118,7 +140,15 @@ export const TelegramSection = () => {
     setBusy(true);
     setNote(undefined);
     const code = await run((api) => api.send<TelegramPairingView>("POST", "/api/telegram/pairing"));
-    if (code !== undefined) setPairing(code);
+    if (code !== undefined) {
+      setPairing(code);
+      // Read out at once: the code and where to send it.
+      setNote("telegram.pair.announce", {
+        code: code.code.split("").join(" "),
+        bot: code.botUsername === undefined ? t("telegram.pair.yourBot") : `@${code.botUsername}`,
+      });
+      setFocus("code");
+    }
     setBusy(false);
   };
 
@@ -128,6 +158,7 @@ export const TelegramSection = () => {
     if (next !== undefined) {
       setStatus(next);
       setNote("telegram.unpaired");
+      setFocus("pair");
     }
     setBusy(false);
   };
@@ -166,6 +197,7 @@ export const TelegramSection = () => {
             variant="ghost"
             onClick={() => {
               setReplacing(false);
+              setFocus(status?.paired === true ? "unpair" : "pair");
             }}
           >
             {t("action.cancel")}
@@ -194,13 +226,14 @@ export const TelegramSection = () => {
           <div className="flex flex-col gap-3">
             <p className="text-sm">{t("telegram.paired", { bot: bot(status.botUsername) })}</p>
             <div className="flex flex-wrap gap-2">
-              <Button disabled={busy} onClick={() => void unpair()}>
+              <Button ref={unpairButton} disabled={busy} onClick={() => void unpair()}>
                 {t("telegram.unpair")}
               </Button>
               <Button
                 variant="ghost"
                 onClick={() => {
                   setReplacing(true);
+                  setFocus("token");
                   setNote(undefined);
                 }}
               >
@@ -212,13 +245,19 @@ export const TelegramSection = () => {
           <div className="flex flex-col gap-3">
             <p className="max-w-prose text-xs text-text-muted">{t("telegram.pair.body")}</p>
             <div className="flex flex-wrap gap-2">
-              <Button variant="primary" disabled={busy} onClick={() => void pair()}>
+              <Button
+                ref={pairButton}
+                variant="primary"
+                disabled={busy}
+                onClick={() => void pair()}
+              >
                 {t("telegram.pair")}
               </Button>
               <Button
                 variant="ghost"
                 onClick={() => {
                   setReplacing(true);
+                  setFocus("token");
                   setNote(undefined);
                 }}
               >
@@ -231,6 +270,8 @@ export const TelegramSection = () => {
             <p className="text-sm">{t("telegram.pair.code", { bot: bot(pairing.botUsername) })}</p>
             <p
               className="w-fit rounded-sm border-2 border-accent px-4 py-2 font-display text-2xl tracking-[0.3em]"
+              ref={codeBox}
+              tabIndex={-1}
               data-testid="telegram-code"
               lang="en"
             >
@@ -253,7 +294,7 @@ export const TelegramSection = () => {
         )}
         <p className="text-xs text-text-muted">{t("telegram.off")}</p>
         <p role="status" className="text-xs text-text-muted">
-          {note === undefined ? "" : t(note)}
+          {note === undefined ? "" : t(note.key, note.params)}
         </p>
         {error === undefined ? null : <ErrorNote error={error} alert />}
       </div>

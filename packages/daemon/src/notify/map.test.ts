@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parseEvent, type StoredEvent } from "@kdsah-hq/shared";
 import { EVENT_FIXTURES } from "@kdsah-hq/shared/testing";
-import { notificationFor, type NotifyProject } from "./map.js";
+import { notificationFor, SENT_TYPES, type NotifyProject } from "./map.js";
 
 /** Which events reach Telegram (§1.18 "Sent"; ADR 0063). */
 
@@ -61,5 +61,11 @@ describe("notificationFor", () => {
     expect(notificationFor(ev("action.created", { kind: "budget" }), PROJECT)).toBeUndefined();
     expect(notificationFor(ev("task.created"), PROJECT)).toBeUndefined();
     expect(notificationFor(ev("usage.recorded"), PROJECT)).toBeUndefined();
+  });
+
+  it("only the types in SENT_TYPES can become a notification (the daemon checks it first)", () => {
+    for (const type of Object.keys(EVENT_FIXTURES) as (keyof typeof EVENT_FIXTURES)[]) {
+      if (!SENT_TYPES.has(type)) expect(notificationFor(ev(type), PROJECT), type).toBeUndefined();
+    }
   });
 });

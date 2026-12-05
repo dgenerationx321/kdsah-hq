@@ -7,6 +7,14 @@ export interface NotifyProject {
   status: "active" | "paused";
 }
 
+/** The event types that can become a notification (checked before anything else is read). */
+export const SENT_TYPES: ReadonlySet<string> = new Set([
+  "action.created",
+  "milestone.completed",
+  "budget.warning",
+  "ratelimit.paused",
+]);
+
 const path = (projectId: string, screen: string): string =>
   `/p/${encodeURIComponent(projectId)}/${screen}`;
 

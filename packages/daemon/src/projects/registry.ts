@@ -45,6 +45,11 @@ export interface ProjectRegistry {
   /** Pauses the project; `reason` is recorded with `project.paused` (default: the user). */
   pause(id: string, reason?: "user" | "emergency" | "budget"): ProjectSummary;
   resume(id: string): ProjectSummary;
+  /**
+   * Calls `fn` with each project's runtime as it opens (a new project opens as it is registered), so a
+   * watcher misses none of its events. Returns the unsubscribe.
+   */
+  onOpen(fn: (projectId: string, runtime: ProjectRuntime) => void): () => void;
   closeAll(): void;
 }
 
@@ -87,6 +92,7 @@ export const createProjectRegistry = (deps: {
   const { home, globalDb, clock, logger } = deps;
   const db = globalDb.db;
   const runtimes = new Map<string, ProjectRuntime>();
+  const openListeners = new Set<(projectId: string, runtime: ProjectRuntime) => void>();
   /** `project.json` per project as last read: its text and what it parsed to (undefined: none/invalid). */
   const configs = new Map<string, { text: string | undefined; value: ProjectJson | undefined }>();
 
@@ -118,6 +124,13 @@ export const createProjectRegistry = (deps: {
       // A project registered before ADR 0043 gets its settings from its files once, when it opens; a
       // new one is seeded right after `project.created` (create()).
       if (open.lastEventId() > 0) ensureSettings(open, requireRow(id).repoRoot);
+      for (const fn of openListeners) {
+        try {
+          fn(id, open);
+        } catch (error) {
+          logger.warn({ err: error, projectId: id }, "a project watcher failed");
+        }
+      }
     }
     return open;
   };
@@ -331,6 +344,12 @@ export const createProjectRegistry = (deps: {
     pause: (id, reason) => setStatus(id, "paused", reason),
     resume: (id) => setStatus(id, "active"),
 
+    onOpen(fn) {
+      openListeners.add(fn);
+      return () => {
+        openListeners.delete(fn);
+      };
+    },
     closeAll() {
       for (const open of runtimes.values()) open.close();
       runtimes.clear();

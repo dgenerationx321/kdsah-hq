@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { Writable } from "node:stream";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { startFakeBotApi, type FakeBotApi } from "@kdsah-hq/notify-telegram/testing";
 import {
@@ -10,6 +11,7 @@ import {
   type TelegramStatus,
 } from "@kdsah-hq/shared";
 import { EVENT_FIXTURES } from "@kdsah-hq/shared/testing";
+import { createMemorySecretStore } from "../secrets/keychain.js";
 import { createHarness } from "../testing/harness.js";
 
 /** Telegram end to end in the daemon (§1.18; ADR 0063), against a fake Bot API only. */
@@ -26,9 +28,18 @@ const start = async () => {
   const bot: FakeBotApi = await startFakeBotApi();
   h.defer(() => bot.close());
   const home = h.home();
+  let logged = "";
   const daemon = await h.daemon(home, {
-    telegram: { baseUrl: bot.url, pollSeconds: 1, rescanMs: 50 },
+    telegram: { baseUrl: bot.url, pollSeconds: 1 },
+    logLevel: "debug",
+    logStream: new Writable({
+      write(chunk: unknown, _encoding, done) {
+        logged += String(chunk);
+        done();
+      },
+    }),
   });
+  const logs = (): string => logged;
   /** A call's status and body; each caller says what the body is. */
   const json = async (
     path: string,
@@ -63,7 +74,7 @@ const start = async () => {
     return (res.body as { project: ProjectSummary }).project;
   };
 
-  return { bot, home, daemon, json, status, connect, pair, project };
+  return { bot, home, daemon, json, status, connect, pair, project, logs };
 };
 
 let n = 0;
@@ -115,9 +126,9 @@ describe("Telegram in the daemon", () => {
     await connect();
     await pair();
     const p = await project();
-    // The new project is picked up by the rescan, then its live events are sent.
+    // Watched from the moment it was registered: its very first events are sent.
+    daemon.registry.runtime(p.id).store.append(inboxItem(), { actor: "hq" });
     await vi.waitFor(() => {
-      daemon.registry.runtime(p.id).store.append(inboxItem(), { actor: "hq" });
       expect(bot.sent.some((m) => m.text.includes("Merge PR #7"))).toBe(true);
     });
     const message = bot.sent.find((m) => m.text.includes("Merge PR #7"));
@@ -149,26 +160,94 @@ describe("Telegram in the daemon", () => {
     });
   });
 
-  it("unpairing stops the messages until the user pairs again", async () => {
+  it("unpairing stops the messages and the old chat's buttons until the user pairs again", async () => {
     const { bot, daemon, connect, pair, project, json, status } = await start();
     await connect();
     await pair();
     const p = await project();
+    // Watched and sent while paired.
+    daemon.registry.runtime(p.id).store.append(inboxItem(), { actor: "hq" });
+    await vi.waitFor(() => {
+      expect(bot.sent.filter((m) => m.text.includes("Merge PR #7"))).toHaveLength(1);
+    });
     const res = await json("/api/telegram/pairing", { method: "DELETE" });
     expect(res.body).toMatchObject({ connected: true, paired: false });
-    // Give the rescan time to watch the project, then nothing is sent.
-    await new Promise((resolve) => setTimeout(resolve, 200));
     daemon.registry.runtime(p.id).store.append(inboxItem(), { actor: "hq" });
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    expect(bot.sent.filter((m) => m.text.includes("Merge PR #7"))).toHaveLength(0);
+    // A tap on the old message (a lost phone) does nothing.
+    bot.userTaps(CHAT, `hq|p|${p.id}`);
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    expect(bot.sent.filter((m) => m.text.includes("Merge PR #7"))).toHaveLength(1);
+    expect(daemon.registry.get(p.id).status).toBe("active");
+    expect(bot.answered).toHaveLength(0);
     expect((await status()).paired).toBe(false);
   });
 
-  it("the bot token never reaches a request path other than the Bot API's own", async () => {
-    const { bot, connect, pair, json } = await start();
+  it("a Telegram bot serves the machine: it cannot be connected for one project only", async () => {
+    const { json, status, project } = await start();
+    const p = await project();
+    const res = await json("/api/accounts", {
+      body: {
+        provider: "telegram",
+        kind: "bot_token",
+        label: "Shop bot",
+        secret: "123456:TEST-token_abcdefghijklmnopqrstu",
+        projectId: p.id,
+      },
+    });
+    expect(res.status).toBe(400);
+    expect((await status()).connected).toBe(false);
+  });
+
+  it("the bot token is in no API answer and no log line", async () => {
+    const { bot, daemon, connect, pair, project, json, logs } = await start();
     await connect();
     await pair();
-    const res = await json("/api/accounts");
-    expect(JSON.stringify(res.body)).not.toContain(bot.token);
+    const p = await project();
+    bot.userTaps(CHAT, `hq|p|${p.id}`);
+    await vi.waitFor(() => {
+      expect(daemon.registry.get(p.id).status).toBe("paused");
+    });
+    for (const path of ["/api/accounts", "/api/telegram", "/api/settings"]) {
+      expect(JSON.stringify((await json(path)).body)).not.toContain(bot.token);
+    }
+    expect(logs()).toContain("Telegram chat paired");
+    expect(logs()).not.toContain(bot.token);
+  });
+
+  it("a keychain that fails once is tried again later; the bot stays connected meanwhile", async () => {
+    const bot = await startFakeBotApi();
+    h.defer(() => bot.close());
+    const memory = createMemorySecretStore();
+    let failures = 1;
+    let now = Date.parse("2026-12-05T10:00:00.000Z");
+    const daemon = await h.daemon(h.home(), {
+      telegram: { baseUrl: bot.url, pollSeconds: 1 },
+      clock: { now: () => new Date(now) },
+      secretStore: {
+        ...memory,
+        get(ref) {
+          if (failures > 0) {
+            failures -= 1;
+            return Promise.reject(new Error("The keychain is locked"));
+          }
+          return memory.get(ref);
+        },
+      },
+    });
+    const call = (path: string, method = "GET", body?: unknown) =>
+      h.api(daemon, path, { method, ...(body === undefined ? {} : { body }) });
+    const connected = await call("/api/accounts", "POST", {
+      provider: "telegram",
+      kind: "bot_token",
+      label: "My bot",
+      secret: bot.token,
+    });
+    expect(connected.status).toBe(201);
+    // The first read fails: no pairing yet, but the bot still shows as connected.
+    expect((await call("/api/telegram/pairing", "POST")).status).toBe(502);
+    expect(await (await call("/api/telegram")).json()).toMatchObject({ connected: true });
+    // Half a minute on, it is read again and works.
+    now += 31_000;
+    expect((await call("/api/telegram/pairing", "POST")).status).toBe(200);
   });
 });

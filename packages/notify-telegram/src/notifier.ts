@@ -18,12 +18,14 @@ export interface TelegramConfig {
   /** The paired chat; undefined until pairing. */
   chatId: number | undefined;
   notifications: NotificationSettings;
+  /** Which bot this is (an opaque id, e.g. the account), handed back to `onPaired`. */
+  bot?: string;
 }
 
 export interface TelegramNotifierOptions {
   config: () => Promise<TelegramConfig>;
   /** Persists the paired chat (this machine's settings); the code itself is never stored. */
-  onPaired: (chatId: number) => Promise<void>;
+  onPaired: (chatId: number, bot: string | undefined) => Promise<void>;
   /** The local UI's address, for links in messages (a function when the port is known only later). */
   uiBase: string | (() => string);
   clock: Clock;
@@ -76,7 +78,8 @@ export const createTelegramNotifier = (options: TelegramNotifierOptions): Telegr
   let generation = 0;
   let loop: Promise<void> | undefined;
   let abort: AbortController | undefined;
-  let code: { value: string; expires: number } | undefined;
+  /** The open pairing code, for the bot (token) it was opened with: another bot never accepts it. */
+  let code: { value: string; expires: number; token: string } | undefined;
   /** Where reading resumes, for the bot it belongs to (update ids are per bot). */
   let cursor: { token: string; offset: number } | undefined;
   let lastToken: string | undefined;
@@ -88,8 +91,9 @@ export const createTelegramNotifier = (options: TelegramNotifierOptions): Telegr
       ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
     });
 
-  const openCode = (): string | undefined => {
+  const openCode = (token?: string): string | undefined => {
     if (code === undefined) return undefined;
+    if (token !== undefined && code.token !== token) return undefined;
     if (code.expires <= clock.now().getTime()) {
       code = undefined;
       return undefined;
@@ -112,21 +116,28 @@ export const createTelegramNotifier = (options: TelegramNotifierOptions): Telegr
     cursor = { token, offset: id === undefined ? 0 : id + 1 };
   };
 
+  /** Still the same bot and the same paired chat (an unpair or a new bot may come during a long poll). */
+  const stillPaired = async (cfg: TelegramConfig): Promise<boolean> => {
+    const now = await options.config();
+    return now.token === cfg.token && now.chatId !== undefined && now.chatId === cfg.chatId;
+  };
+
   const handle = async (
     api: BotApi,
     raw: unknown[],
-    chatId: number | undefined,
+    cfg: TelegramConfig & { token: string },
     signal: AbortSignal,
   ): Promise<void> => {
+    const chatId = cfg.chatId;
     for (const item of raw) {
       const id = updateIdOf(item);
       // Every update read is acknowledged, odd ones too, so none is delivered again.
       if (id !== undefined && cursor !== undefined) cursor.offset = Math.max(cursor.offset, id + 1);
-      const update = readUpdate(item, chatId, openCode());
+      const update = readUpdate(item, chatId, openCode(cfg.token));
       if (update === undefined || update.kind === "skip") continue;
       if (update.kind === "pair") {
         try {
-          await options.onPaired(update.chatId);
+          await options.onPaired(update.chatId, cfg.bot);
         } catch (error) {
           // Not saved: the code stays open, so the user can send it again.
           warn("The paired chat could not be saved", error);
@@ -146,6 +157,9 @@ export const createTelegramNotifier = (options: TelegramNotifierOptions): Telegr
           });
         continue;
       }
+      // Unpaired (or another bot connected) while this poll waited: the tap is from a chat no longer
+      // paired, so it is dropped like any other chat's.
+      if (!(await stillPaired(cfg))) continue;
       let ok = true;
       for (const fn of listeners) {
         try {
@@ -173,11 +187,11 @@ export const createTelegramNotifier = (options: TelegramNotifierOptions): Telegr
     lastToken = cfg.token;
     const api = apiFor(cfg.token);
     // Nothing to listen for: no paired chat and no pairing open.
-    if (cfg.chatId === undefined && openCode() === undefined) return 5_000;
+    if (cfg.chatId === undefined && openCode(cfg.token) === undefined) return 5_000;
     try {
       if (cursor?.token !== cfg.token) await skipBacklog(api, cfg.token, signal);
       const raw = await api.getUpdates(cursor?.offset ?? 0, options.pollSeconds ?? 25, signal);
-      await handle(api, raw, cfg.chatId, signal);
+      await handle(api, raw, { ...cfg, token: cfg.token }, signal);
     } catch (error) {
       if (signal.aborted) return 0;
       warn("Telegram polling failed; trying again", error);
@@ -278,7 +292,7 @@ export const createTelegramNotifier = (options: TelegramNotifierOptions): Telegr
         value += CODE_LETTERS[Math.floor(options.random() * CODE_LETTERS.length)] ?? "A";
       }
       const expires = clock.now().getTime() + PAIRING_MS;
-      code = { value, expires };
+      code = { value, expires, token: cfg.token };
       // Wake the poller: it listens now even with no chat paired.
       abort?.abort();
       return {

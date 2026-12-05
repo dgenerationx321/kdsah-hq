@@ -159,7 +159,7 @@ export const Inbox = ({ projectId }: { projectId: string }) => {
   const [kinds, setKinds] = useState<ActionKind[]>([]);
   // The item the user opened (or a link named); until they choose, the newest open one.
   const [linked] = useState(linkedItem);
-  const [chosen, setChosen] = useState<string | null | undefined>(linked);
+  const [chosen, setChosen] = useState<string | null>();
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
   const [announce, setAnnounce] = useState("");
   // An item just decided: once it leaves the list, focus moves to the next item (or the list).
@@ -187,16 +187,26 @@ export const Inbox = ({ projectId }: { projectId: string }) => {
     (next ?? list.current)?.focus();
   }, [visibleIds]);
 
-  // A linked item that is already resolved is shown with the rest, then focused once, when it is there.
+  // A linked item, applied once when the project has loaded: it opens (shown with the resolved ones if it
+  // is already decided) and then takes focus. A link to an item this project does not have changes
+  // nothing: the newest open item opens as usual.
+  const link = useRef<"waiting" | "focus" | "done">(linked === undefined ? "done" : "waiting");
   const linkedStatus = linked === undefined ? undefined : state?.actions[linked]?.status;
+  const loaded = state !== undefined;
   useEffect(() => {
-    if (linkedStatus !== undefined && linkedStatus !== "open") setStatus("all");
-  }, [linkedStatus]);
-  const focusedLink = useRef(false);
-  useEffect(() => {
-    if (linked === undefined || focusedLink.current || !visibleIds.split(" ").includes(linked))
+    if (link.current !== "waiting" || !loaded || linked === undefined) return;
+    if (linkedStatus === undefined) {
+      link.current = "done";
       return;
-    focusedLink.current = true;
+    }
+    link.current = "focus";
+    setChosen(linked);
+    if (linkedStatus !== "open") setStatus("all");
+  }, [loaded, linked, linkedStatus]);
+  useEffect(() => {
+    if (link.current !== "focus" || linked === undefined || !visibleIds.split(" ").includes(linked))
+      return;
+    link.current = "done";
     const header = list.current?.querySelector<HTMLElement>(
       `[data-action-id="${CSS.escape(linked)}"]`,
     );

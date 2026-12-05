@@ -751,6 +751,7 @@ export const hi: Messages = {
   "telegram.pair": "मेरी चैट से जोड़ें",
   "telegram.pair.code": "यह कोड दस मिनट के अंदर {bot} को निजी चैट में भेजें:",
   "telegram.pair.yourBot": "अपने बॉट",
+  "telegram.pair.announce": "जोड़ने का कोड {code}। इसे दस मिनट के अंदर {bot} को भेजें।",
   "telegram.pair.open": "Telegram में चैट खोलें",
   "telegram.pair.waiting": "कोड का इंतज़ार है…",
   "telegram.pair.expired": "कोड का समय खत्म हो गया। नया कोड माँगें।",

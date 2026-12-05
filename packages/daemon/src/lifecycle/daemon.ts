@@ -62,7 +62,7 @@ export interface StartDaemonOptions {
   /** The web UI's built files (tests); the installed `@kdsah-hq/ui` package's by default. */
   uiDist?: string;
   /** Telegram's Bot API address and long-poll seconds (tests point it at a fake). */
-  telegram?: { baseUrl: string; pollSeconds?: number; rescanMs?: number };
+  telegram?: { baseUrl: string; pollSeconds?: number };
 }
 
 export interface RunningDaemon {
@@ -266,9 +266,6 @@ export const startDaemon = async (options: StartDaemonOptions): Promise<RunningD
             ...(options.telegram.pollSeconds === undefined
               ? {}
               : { pollSeconds: options.telegram.pollSeconds }),
-            ...(options.telegram.rescanMs === undefined
-              ? {}
-              : { rescanMs: options.telegram.rescanMs }),
           }),
     });
     undo.push(() => telegram.stop());
