@@ -1,4 +1,10 @@
-import type { ApprovalProof, JsonValue, ProjectSettings, ResolveDecision } from "@kdsah-hq/shared";
+import type {
+  ApprovalProof,
+  JsonValue,
+  ProjectSettings,
+  ResolveDecision,
+  StackDomainDecision,
+} from "@kdsah-hq/shared";
 import type { Api } from "./api.js";
 
 /**
@@ -19,7 +25,8 @@ export type ApprovalRequest =
       head?: string;
     }
   | { purpose: "add-passkey" }
-  | { projectId: string; purpose: "settings"; settings: ProjectSettings };
+  | { projectId: string; purpose: "settings"; settings: ProjectSettings }
+  | { projectId: string; purpose: "stack-domains"; decisions: StackDomainDecision[] };
 
 /** A passkey as `GET /api/passkeys` lists it. */
 export interface PasskeySummary {

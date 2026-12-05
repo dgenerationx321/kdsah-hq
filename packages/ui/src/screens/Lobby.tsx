@@ -1,9 +1,9 @@
 import { useEffect } from "react";
-import type { LobbySummary, ProjectListItem } from "@kdsah-hq/shared";
+import type { LobbySummary, ProjectListItem, SetupStateView } from "@kdsah-hq/shared";
 import { useFormat, useNow } from "../app/format.js";
 import { useT } from "../app/prefs.js";
 import { PrefsBar } from "../app/PrefsBar.js";
-import { Link, projectPath } from "../app/router.js";
+import { Link, navigate, projectPath } from "../app/router.js";
 import { RunAllToggle, RunBadge, RunToggle } from "../app/run.js";
 import { CommandButtons } from "../shell/CommandButtons.js";
 import { usePageTitle } from "../app/title.js";
@@ -114,6 +114,22 @@ export const Lobby = () => {
     }, 0),
   );
 
+  // A first run goes to the setup wizard (ADR 0064); a machine already set up stays here.
+  useEffect(() => {
+    const api = hq.api();
+    if (api === undefined) return;
+    let gone = false;
+    api
+      .get<SetupStateView>("/api/setup/state")
+      .then((state) => {
+        if (!gone && state.firstRun) navigate("/setup");
+      })
+      .catch(() => undefined);
+    return () => {
+      gone = true;
+    };
+  }, [hq]);
+
   // A project added from another terminal shows up when the user comes back to this window.
   useEffect(() => {
     const refresh = (): void => void hq.refreshProjects();
@@ -161,6 +177,13 @@ export const Lobby = () => {
         </div>
       </HudPanel>
       <div className="flex flex-wrap items-start justify-end gap-2">
+        <Link
+          href="/setup"
+          className="inline-flex h-10 items-center gap-2 rounded-sm px-3 text-sm text-text underline-offset-4 hover:underline"
+        >
+          <PixelIcon name="flag" />
+          <span>{t("setup.addProject")}</span>
+        </Link>
         <Link
           href="/passkeys"
           className="inline-flex h-10 items-center gap-2 rounded-sm px-3 text-sm text-text underline-offset-4 hover:underline"

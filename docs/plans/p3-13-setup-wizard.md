@@ -5,7 +5,7 @@ Spec: full-project.md §1.17 (wizard), §1.7 (stack domains confirmed at setup),
 Branch: `feat/p3-wizard` (part A1), `feat/p3-wizard-stack` (A2), `feat/p3-wizard-ui` (B),
 `feat/p3-wizard-test-run` (C)
 Status: In progress
-Stopped at / next step: A1 merged (#88); A2 (stack domains, ADR 0065) in review; then B (wizard UI).
+Stopped at / next step: A1 (#88) and A2 (#89) merged; B (wizard UI) in review; then C (test run).
 
 Steps (§1.17 with OQ-29 and OQ-32): machine check, prerequisites, sandbox mode, repo (local, URL or new;
 git credentials; branch protection offered), AI accounts, passkey, stack domains (OQ-20, needs the
@@ -52,3 +52,9 @@ checks and the ordinary merge item (passkey). Scenario test with the fake agent.
   the passkey bound to the decisions, then joins the stack layer and `approval.confirmed` scope `stack`;
   a proof for other decisions refused; only detected domains); event catalogue, snapshot seed and Timeline
   words (en + hi).
+- B: `screens/setup/model.test.ts` (ticks from real state, first open step, blocked steps, order);
+  router (`/setup`); i18n (every key in Hindi); `ApprovalProofSchema` takes post-quantum (ML-DSA)
+  signatures; `tests/e2e/setup.e2e.ts` on its own fresh daemon (first run redirect, this runner's real
+  checks, sandbox, local repository with a detected Next.js stack, AI account, a passkey made in Chrome's
+  virtual authenticator, the stack domain allowed with it, Hindi, finish opens the PRD screen, the Lobby
+  then stays); screenshots light/dark, en/hi.
