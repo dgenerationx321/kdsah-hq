@@ -52,16 +52,22 @@ const selectClass =
 export const ConnectAccount = ({
   projectId,
   onConnected,
+  providers = PROVIDERS,
 }: {
-  projectId: string;
+  /** The project a git token may be limited to; absent (the setup wizard): every project. */
+  projectId?: string;
   onConnected: () => void;
+  /** The providers offered (the wizard asks for AI accounts and git tokens in separate steps). */
+  providers?: readonly Provider[];
 }) => {
   const t = useT();
   const hq = useHq();
   const id = useId();
   const secret = useRef<HTMLInputElement>(null);
-  const [provider, setProvider] = useState<Provider>("anthropic");
-  const [kind, setKind] = useState<AccountKind>("subscription");
+  const [provider, setProvider] = useState<Provider>(providers[0] ?? "anthropic");
+  const [kind, setKind] = useState<AccountKind>(
+    ACCOUNT_KINDS[providers[0] ?? "anthropic"][0] ?? "api_key",
+  );
   const [label, setLabel] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
   const [thisProject, setThisProject] = useState(false);
@@ -83,7 +89,7 @@ export const ConnectAccount = ({
       label,
       secret: secret.current?.value ?? "",
       baseUrl,
-      ...(thisProject ? { projectId } : {}),
+      ...(thisProject && projectId !== undefined ? { projectId } : {}),
     });
     // Out of the page at once, whatever the answer.
     if (secret.current !== null) secret.current.value = "";
@@ -129,7 +135,7 @@ export const ConnectAccount = ({
               setDone(false);
             }}
           >
-            {PROVIDERS.map((value) => (
+            {providers.map((value) => (
               <option key={value} value={value}>
                 {t(`team.provider.${value}`)}
               </option>
@@ -207,7 +213,7 @@ export const ConnectAccount = ({
           }}
         />
       ) : null}
-      {git ? (
+      {git && projectId !== undefined ? (
         <label className="flex items-center gap-2 text-sm">
           <input
             type="checkbox"

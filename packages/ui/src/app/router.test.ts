@@ -19,8 +19,19 @@ describe("routes", () => {
     });
   });
 
+  it("/setup is the setup wizard (ADR 0064)", () => {
+    expect(parseRoute("/setup")).toEqual({ kind: "setup" });
+  });
+
   it("refuses unknown screens, extra parts, other prefixes and broken encodings", () => {
-    for (const path of ["/p", "/p/x/nope", "/p/x/home/more", "/q/x", "/p/%E0%A4/home", "/setup"]) {
+    for (const path of [
+      "/p",
+      "/p/x/nope",
+      "/p/x/home/more",
+      "/q/x",
+      "/p/%E0%A4/home",
+      "/setup/x",
+    ]) {
       expect(parseRoute(path), path).toEqual({ kind: "notFound" });
     }
   });

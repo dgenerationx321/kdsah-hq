@@ -28,6 +28,8 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     // The user's passkey (ADR 0011), registered before any agent exists. Its key goes to the tests,
     // which hand it to Chrome's virtual authenticator, so every approval runs the real ceremony.
     const passkey = await addPasskey(h, daemon);
+    // This machine counts as set up, so the Lobby opens as itself (the wizard has its own e2e daemon).
+    await h.api(daemon, "/api/setup/finish", { body: {} });
     process.env.HQ_E2E_PASSKEY = JSON.stringify(passkey.exportForBrowser());
     // One registered project, so the data layer has something to load and follow.
     const registered = await h.api(daemon, "/api/projects", {
