@@ -18,6 +18,11 @@ const Passkeys = lazy(() =>
   import("../screens/Passkeys.js").then((module) => ({ default: module.Passkeys })),
 );
 
+/** The setup wizard (its own chunk: most visits never open it). */
+const Setup = lazy(() =>
+  import("../screens/Setup.js").then((module) => ({ default: module.Setup })),
+);
+
 /** The component gallery (a separate chunk: it never weighs on the first load). */
 const Gallery = lazy(() =>
   import("../gallery/Gallery.js").then((module) => ({ default: module.Gallery })),
@@ -75,6 +80,12 @@ export const App = () => {
         <ChunkBoundary fallback={(reload) => <ChunkFailed reload={reload} />}>
           <Suspense fallback={null}>
             <Passkeys />
+          </Suspense>
+        </ChunkBoundary>
+      ) : route.kind === "setup" ? (
+        <ChunkBoundary fallback={(reload) => <ChunkFailed reload={reload} />}>
+          <Suspense fallback={null}>
+            <Setup />
           </Suspense>
         </ChunkBoundary>
       ) : route.kind === "project" ? (

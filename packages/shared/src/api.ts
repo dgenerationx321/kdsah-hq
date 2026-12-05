@@ -431,7 +431,9 @@ export const ApprovalProofSchema = z.strictObject({
     response: z.object({
       clientDataJSON: z.string().min(1).max(4096),
       authenticatorData: z.string().min(1).max(4096),
-      signature: z.string().min(1).max(1024),
+      // Post-quantum passkeys (ML-DSA, which browsers and authenticators now offer) sign with up to
+      // 4627 bytes: about 6200 characters in base64url.
+      signature: z.string().min(1).max(8192),
       userHandle: z.string().max(1024).optional(),
     }),
   }),

@@ -11,7 +11,18 @@ describe("strings", () => {
   it("no string is empty, and Hindi text is written in Devanagari", () => {
     for (const [key, text] of Object.entries(en)) expect(text.trim(), key).not.toBe("");
     // Brand names, paths and examples may stay Latin; every other Hindi string has Devanagari in it.
-    const latinOnly = new Set(["app.name", "gallery.repoPlaceholder"]);
+    // Product and system names stay in Latin script in Hindi too.
+    const latinOnly = new Set([
+      "app.name",
+      "gallery.repoPlaceholder",
+      "setup.os.macos",
+      "setup.os.windows",
+      "setup.os.linux",
+      "setup.check.node",
+      "setup.check.git",
+      "setup.check.tmux",
+      "setup.check.sbx",
+    ]);
     for (const [key, text] of Object.entries(hi)) {
       expect(text.trim(), key).not.toBe("");
       if (!latinOnly.has(key)) expect(text, key).toMatch(/[ऀ-ॿ]/u);

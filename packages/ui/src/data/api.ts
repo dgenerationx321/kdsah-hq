@@ -14,6 +14,8 @@ export class ApiError extends Error {
     readonly code: string,
     message: string,
     readonly fix?: string,
+    /** A registration conflict: the project that already has this repository (§1.4). */
+    readonly existingId?: string,
   ) {
     super(message);
     this.name = "ApiError";
@@ -22,12 +24,18 @@ export class ApiError extends Error {
 
 const parseError = async (res: Response): Promise<ApiError> => {
   try {
-    const body = (await res.json()) as { code?: unknown; message?: unknown; fix?: unknown };
+    const body = (await res.json()) as {
+      code?: unknown;
+      message?: unknown;
+      fix?: unknown;
+      existingId?: unknown;
+    };
     return new ApiError(
       res.status,
       typeof body.code === "string" ? body.code : "INTERNAL",
       typeof body.message === "string" ? body.message : res.statusText,
       typeof body.fix === "string" ? body.fix : undefined,
+      typeof body.existingId === "string" ? body.existingId : undefined,
     );
   } catch {
     return new ApiError(res.status, "INTERNAL", res.statusText);

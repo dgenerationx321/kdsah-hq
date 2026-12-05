@@ -18,19 +18,22 @@ export type Screen = (typeof SCREENS)[number];
 export type Route =
   | { kind: "lobby" }
   | { kind: "passkeys" }
+  | { kind: "setup" }
   | { kind: "project"; projectId: string; screen: Screen }
   | { kind: "notFound" };
 
 const isScreen = (value: string): value is Screen => (SCREENS as readonly string[]).includes(value);
 
 /**
- * Where a path leads (ADR 0049): `/` the Lobby, `/passkeys` the passkeys (ADR 0051), `/p/:id` the office,
+ * Where a path leads (ADR 0049): `/` the Lobby, `/passkeys` the passkeys (ADR 0051), `/setup` the setup
+ * wizard (ADR 0064), `/p/:id` the office,
  * `/p/:id/:screen` a screen.
  */
 export const parseRoute = (pathname: string): Route => {
   const parts = pathname.split("/").filter((part) => part !== "");
   if (parts.length === 0) return { kind: "lobby" };
   if (parts.length === 1 && parts[0] === "passkeys") return { kind: "passkeys" };
+  if (parts.length === 1 && parts[0] === "setup") return { kind: "setup" };
   if (parts[0] !== "p" || parts.length < 2 || parts.length > 3) return { kind: "notFound" };
   let projectId: string;
   try {
@@ -65,9 +68,10 @@ const subscribe = (listener: () => void): (() => void) => {
 let navigation = 0;
 
 /** Goes to `path` in this tab, keeping the history (Back returns). */
-export const navigate = (path: string): void => {
+export const navigate = (path: string, options: { replace?: boolean } = {}): void => {
   if (path === window.location.pathname) return;
-  window.history.pushState(null, "", path);
+  if (options.replace === true) window.history.replaceState(null, "", path);
+  else window.history.pushState(null, "", path);
   notify();
   // A new page in place: start at its top, and move focus to its heading so a screen reader announces
   // it (the clicked link may be gone). Back and Forward keep the browser's own scroll restoration.
