@@ -211,6 +211,18 @@ export const writeHandoff = z.object({
 });
 export type WriteHandoffInput = z.infer<typeof writeHandoff>;
 
+/**
+ * `open_pr` (ADR 0066): HQ opens the pull request (merge request on GitLab) for the caller's own task,
+ * from the task's branch, with the user's token — agents never hold one. The title gets the task id in
+ * front when it does not start with it (§1.11: HQ links a PR to its task by the title).
+ */
+export const openPr = z.object({
+  taskId: TaskIdSchema,
+  title: z.string().trim().min(1).max(200),
+  body: z.string().max(20_000).default(""),
+});
+export type OpenPrInput = z.infer<typeof openPr>;
+
 export const requestAccess = z.object({
   kind: z.enum(["domain", "secret", "account"]),
   value: z.string(),

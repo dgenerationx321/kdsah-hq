@@ -160,6 +160,12 @@ const lazyProvider = (
   protectDefaultBranch: async () => (await resolve()).protectDefaultBranch(),
   createPullRequest: async (input) => (await resolve()).createPullRequest(input),
   listPullRequests: async (since) => (await resolve()).listPullRequests(since),
+  pullRequestsForBranch: async (branch) => {
+    const provider = await resolve();
+    return provider.pullRequestsForBranch === undefined
+      ? (await provider.listPullRequests()).filter((pr) => pr.branch === branch)
+      : provider.pullRequestsForBranch(branch);
+  },
   getReviews: async (n) => (await resolve()).getReviews(n),
   getChecks: async (n) => (await resolve()).getChecks(n),
   merge: async (n, expectedHead) => (await resolve()).merge(n, expectedHead),

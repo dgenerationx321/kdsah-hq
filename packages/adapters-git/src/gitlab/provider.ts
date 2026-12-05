@@ -219,6 +219,25 @@ export const createGitlabProvider = (input: {
       return mrs.map((raw) => toPr(parse(MrSchema, raw, "an MR in the list")));
     },
 
+    async pullRequestsForBranch(branch) {
+      const mrs = await client.pages(
+        `${projectPath}/merge_requests?state=all&source_branch=${encodeURIComponent(branch)}&per_page=100`,
+        { maxPages: 1 },
+      );
+      return (
+        mrs
+          .map((raw) => parse(MrSchema, raw, "an MR of the branch"))
+          // This project's branch only, never a fork's of the same name.
+          .filter(
+            (mr) =>
+              mr.source_project_id === undefined ||
+              mr.project_id === undefined ||
+              mr.source_project_id === mr.project_id,
+          )
+          .map(toPr)
+      );
+    },
+
     async getReviews(n) {
       const approvals = parse(
         ApprovalsSchema,

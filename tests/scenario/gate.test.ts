@@ -1,6 +1,18 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { createLocalBareGitProvider } from "@kdsah-hq/adapters-git/testing";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { BRANCH, createGateWorld, waitFor, type GateWorld } from "./gate-world.js";
+
+/** The fake agent's own log (one JSON object per line). */
+const agentLog = (w: GateWorld): Record<string, unknown>[] => {
+  const file = join(w.workspace(), ".fake-agent", "output.log");
+  if (!existsSync(file)) return [];
+  return readFileSync(file, "utf8")
+    .split("\n")
+    .filter((line) => line.startsWith("{"))
+    .map((line) => JSON.parse(line) as Record<string, unknown>);
+};
 
 /**
  * THE PHASE 0 GATE (full-project.md §1.21): a fake agent takes a scripted task to a merged PR on a local
@@ -47,18 +59,29 @@ describe("Phase 0 gate", () => {
     await waitFor(() => w.paused("pushed"), "the agent to push its branch");
 
     await w.hardKillDaemon();
-    w.release("pushed"); // the agent opens its PR while HQ is down; its MCP call keeps retrying
+    // The agent goes on to open its PR, which HQ opens for it (open_pr, ADR 0066): while HQ is down the
+    // call keeps retrying and no PR exists — the agent never goes around HQ.
+    w.release("pushed");
+    await waitFor(
+      () => agentLog(w).some((l) => l.action === "mcp-retry" && l.tool === "open_pr"),
+      "the agent to be retrying open_pr while HQ is down",
+    );
+    expect(
+      (await createLocalBareGitProvider({ bare: w.bare }).listPullRequests()).some(
+        (p) => p.branch === BRANCH,
+      ),
+    ).toBe(false);
+    expect(await w.agentAlive()).toBe(true);
+
+    w.writeConfig({});
+    await w.startDaemon(); // the agent is alive, so recovery leaves it; its retried call opens the PR
     await waitFor(
       async () =>
         (await createLocalBareGitProvider({ bare: w.bare }).listPullRequests()).some(
           (p) => p.branch === BRANCH,
         ),
-      "the agent to open its PR while HQ is down",
+      "HQ to open the agent's PR once it is back",
     );
-    expect(await w.agentAlive()).toBe(true);
-
-    w.writeConfig({});
-    await w.startDaemon(); // the agent is alive, so recovery leaves it; the poller finds the PR
     await approveWhenReady(w);
     await w.assertResumedCorrectly();
     expect(w.restarts()).toBe(1); // never restarted: it survived the daemon crash

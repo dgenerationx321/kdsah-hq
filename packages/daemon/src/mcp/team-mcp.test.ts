@@ -26,6 +26,7 @@ const SPEC_TOOLS = [
   "check_inbox",
   "send_message",
   "write_handoff",
+  "open_pr",
   "ask_user",
   "request_access",
   "read_plan",

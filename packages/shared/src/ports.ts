@@ -347,6 +347,11 @@ export interface GitProvider {
   protectDefaultBranch(): Promise<void>;
   createPullRequest(i: { branch: string; title: string; body: string }): Promise<PR>;
   listPullRequests(since?: string): Promise<PR[]>;
+  /**
+   * PRs of any state whose head is `branch` in this repository (not a fork's branch of the same name);
+   * one cheap call (`open_pr`, ADR 0066). Absent: callers filter `listPullRequests()`.
+   */
+  pullRequestsForBranch?(branch: string): Promise<PR[]>;
   getReviews(n: number): Promise<Review[]>;
   getChecks(n: number): Promise<CheckStatus>;
   /** Merges the PR; `expectedHead`: refused if the PR's head is any other commit (ADR 0020). */

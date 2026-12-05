@@ -18,6 +18,7 @@ import {
 import { parseEvent, type Agent, type HqEvent, type RegisterProjectResult } from "@kdsah-hq/shared";
 import { EVENT_FIXTURES } from "@kdsah-hq/shared/testing";
 import { mintAgentToken } from "../agents/tokens.js";
+import type { ProviderFactory } from "../git/providers.js";
 import type { HqHome } from "../home.js";
 
 import { createHarness } from "../testing/harness.js";
@@ -76,9 +77,18 @@ const freePort = (): Promise<number> =>
 /** Daemon + bare remote + registered project + hired agent with an assigned task + its workspace. */
 const setup = async (options: { port?: number; script?: FakeScriptInput } = {}) => {
   const home: HqHome = h.home();
-  const daemon = await h.daemon(home, options.port === undefined ? {} : { port: options.port });
   const base = join(home.root, "..", `git-${String(Date.now())}`);
   const bare = await createBareRemote({ dir: base });
+  // HQ opens the agent's PR (open_pr, ADR 0066) with the project's provider: here the bare remote.
+  const provider = createLocalBareGitProvider({ bare, defaultBranch: "main" });
+  const providers: ProviderFactory = {
+    forProject: () => provider,
+    createRepository: () => Promise.reject(new Error("not in this test")),
+  };
+  const daemon = await h.daemon(home, {
+    providers,
+    ...(options.port === undefined ? {} : { port: options.port }),
+  });
   const repo = await cloneRemote(bare, join(base, "user repo"));
   const { project } = (await (
     await h.api(daemon, "/api/projects", { body: { path: repo } })
@@ -111,6 +121,7 @@ const setup = async (options: { port?: number; script?: FakeScriptInput } = {}) 
   return {
     home,
     daemon,
+    providers,
     bare,
     runtime,
     workspace,
@@ -155,7 +166,11 @@ describe("fake agent (in-process runner, real daemon, real git)", () => {
     const toolUses = events(runtime).flatMap((e) =>
       e.type === "tool.used" ? [`${e.tool}:${e.target ?? ""}`] : [],
     );
-    expect(toolUses).toEqual(["set_my_status:Adding the greeting", "Write:src/hello.txt"]);
+    expect(toolUses).toEqual([
+      "set_my_status:Adding the greeting",
+      "Write:src/hello.txt",
+      "open_pr:#1",
+    ]);
     expect(runtime.engine.state("agents").meera?.status).toBe("idle");
     expect(readFileSync(join(workspace, FAKE_DIR, "transcript.jsonl"), "utf8")).toContain(
       '"model":"fake-small"',
@@ -174,11 +189,11 @@ describe("fake agent (in-process runner, real daemon, real git)", () => {
 
   it("drops hooks while the daemon is down and retries MCP until it is back", async () => {
     const port = await freePort();
-    const { run, daemon, home, logs, projectId } = await setup({ port });
+    const { run, daemon, home, logs, projectId, providers } = await setup({ port });
     await daemon.stop();
     const running = run();
     await new Promise((resolve) => setTimeout(resolve, 1_500));
-    const again = await h.daemon(home, { port });
+    const again = await h.daemon(home, { port, providers });
     expect(await running).toBe(0);
     expect(logs.some((l) => l.action === "hook-dropped")).toBe(true);
     expect(logs.some((l) => l.action === "mcp-retry")).toBe(true);
@@ -236,9 +251,13 @@ describe("fake agent as a real detached process", () => {
 
 describe("review of PR #12", () => {
   it("a resumed agent whose PR was already merged opens no second PR and pushes nothing", async () => {
-    const { run, bare } = await setup();
+    const { run, bare, runtime } = await setup();
     expect(await run()).toBe(0);
     const provider = createLocalBareGitProvider({ bare });
+    // HQ links the PR to the task as its poller would (this test runs no poller)…
+    const pr = (await provider.listPullRequests())[0];
+    runtime.store.append(ev("pr.opened", { headSha: pr?.headSha }), { actor: "hq" });
+    // …then the user merges it.
     await provider.merge(1);
     const mainBefore = (await runGit(["rev-parse", "main"], { cwd: bare })).stdout;
     expect(await run()).toBe(0);

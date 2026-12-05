@@ -145,6 +145,15 @@ export const buildServer = async (deps: ServerDeps): Promise<FastifyInstance> =>
     },
     machineMax,
     deps.home,
+    {
+      // The agents' wiring has the project's provider; without one, the daemon's own factory.
+      provider: (projectId) =>
+        supervisor?.providerFor(projectId) ??
+        deps.providers?.forProject(projectId, deps.registry.get(projectId)),
+      reconcile: (projectId) => {
+        supervisor?.reconcile(projectId).catch(() => undefined);
+      },
+    },
   );
   registerActionRoutes(
     app,
