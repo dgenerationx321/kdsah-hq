@@ -532,7 +532,7 @@ The repo is connected first, before any agent exists, and code reaches the defau
 
 - Run inside an existing local repo: HQ reads `origin`.
 - Paste a URL: HQ clones it to `~/.kdsah-hq/projects/<id>/main`.
-- New project: HQ creates the repo with the user's permission (`gh repo create` / `glab repo create`).
+- New project: HQ creates the repo with the user's permission, through the GitHub or GitLab API with the user's token (ADR 0064; `gh`/`glab` stay optional, ADR 0020/0021), and pushes a first commit.
 
 **Provider interface**
 
@@ -729,13 +729,15 @@ The wizard detects the OS, shows only that OS's commands, verifies each step wit
 **Wizard steps**
 
 1. Machine check: OS, RAM, CPU → suggested max agents.
-2. Prerequisites: Node 22+, git, tmux 3.2+ (macOS/Linux), a working OS keychain, optional Docker sbx; `gh` or `glab` optional (HQ uses the GitHub and GitLab APIs itself, ADR 0020/0021).
+2. Prerequisites: Node 22+, git 2.31+, tmux 3.2+ (macOS/Linux), a working OS keychain, optional Docker sbx; `gh` or `glab` optional (HQ uses the GitHub and GitLab APIs itself, ADR 0020/0021).
 3. Sandbox mode: sbx or Lite (with plain-language trade-off).
 4. Connect repo (local, URL, or new) and git credentials; offer default-branch protection.
 5. Connect AI accounts (Claude subscription / API key, ChatGPT / OpenAI key).
-6. Optional Telegram pairing.
-7. Upload or paste the PRD.
-8. Test run: the lead adds one line to the README through a PR, proving the whole loop.
+6. Create your passkey: your fingerprint, face or device PIN approves every merge (agents start only after one exists, ADR 0011; OQ-29).
+7. Confirm the network domains of the detected stack (they are added only once confirmed, with the passkey; OQ-20, ADR 0064).
+8. Optional Telegram pairing.
+9. Optional test run: the lead adds one line (which the user can edit) to the README through a PR, proving the whole loop — the one task the lead may write, README only (OQ-32). It comes before the PRD so the lead is free.
+10. Upload or paste the PRD.
 
 **macOS**
 
@@ -844,7 +846,7 @@ kdsah-hq/
 │   ├── skills/            # core first-party skills shipped in the npm package
 │   ├── ui/                # Vite + React dashboard, HUD, drawers
 │   ├── office/            # PixiJS office, lazy-loaded
-│   ├── cli/               # `kdsah-hq` bin, setup wizard backend
+│   ├── cli/               # `kdsah-hq` bin (a client of the daemon; the wizard backend is in daemon/src/setup, ADR 0064)
 │   └── shared/            # types, zod schemas, event definitions
 ├── roles/                 # v1 role YAML files
 ├── registry/              # stack registry YAML
@@ -1134,6 +1136,10 @@ The daemon binds to 127.0.0.1 only; browser calls carry the per-start browser to
 | GET    | `/api/accounts`                          | UI                | List accounts (never secrets; ADR 0010)               |
 | GET    | `/api/projects/:id/signin-queue`         | UI                | Agents still to sign in to their CLI (ADR 0010)       |
 | GET    | `/api/setup/checks`                      | UI, CLI           | OS prerequisite checks with fix commands              |
+| GET    | `/api/setup/state`                       | UI                | What setup has done (each wizard step's tick, first run; ADR 0064) |
+| POST   | `/api/setup/finish`                      | UI                | The wizard is finished on this machine                |
+| POST   | `/api/setup/clone` / `new`               | UI                | Connect a repository by cloning its address, or create a new one (ADR 0064) |
+| POST   | `/api/setup/projects/:id/access` / `protect` | UI            | The token's access; protect the default branch in one click (§1.11) |
 | POST   | `/api/daemon/shutdown`                   | CLI (local token) | Graceful daemon stop for `kdsah-hq stop` (ADR 0004)   |
 | POST   | `/hooks/:agentId/:event`                 | Agent hooks       | Lifecycle hook payloads                               |
 | POST   | `/mcp`                                   | Agent CLIs        | Team MCP server (Streamable HTTP)                     |

@@ -15,7 +15,7 @@ import type { Agent, HqEvent, Logger, SandboxAdapter, SecretStore } from "@kdsah
 import type { AccountRepository } from "../accounts/repository.js";
 import { httpsCloneUrl } from "../accounts/select.js";
 import { createChecksRunner } from "../checks/runner.js";
-import { createProviderFactory } from "../git/providers.js";
+import { createProviderFactory, type ProviderFactory } from "../git/providers.js";
 import type { HqHome } from "../home.js";
 import type { NetworkService } from "../network/network.js";
 import type { ProjectRegistry } from "../projects/registry.js";
@@ -34,6 +34,8 @@ export interface WiringContext {
   /** The daemon's bound port (known once it listens; read on use). */
   port: () => number;
   logger: Logger;
+  /** The daemon's provider factory (shared with the setup routes, ADR 0064); built here when absent. */
+  providers?: ProviderFactory;
 }
 
 export interface RealWiringOptions {
@@ -72,10 +74,11 @@ export const createRealWiring = (
   ctx: WiringContext,
   options: RealWiringOptions = {},
 ): AgentWiring => {
-  const providers = createProviderFactory({
-    accounts: ctx.accounts,
-    ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
-  });
+  // An injected fetch (tests) builds its own factory; otherwise the daemon's shared one.
+  const providers =
+    options.fetch === undefined
+      ? (ctx.providers ?? createProviderFactory({ accounts: ctx.accounts }))
+      : createProviderFactory({ accounts: ctx.accounts, fetch: options.fetch });
   const sbxBinary = options.sbxBinary ?? "sbx";
   const sbxRunner = options.sbxRunner ?? runSbx(sbxBinary);
   const trustFolder =

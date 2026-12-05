@@ -9,6 +9,7 @@ import {
   ProjectJsonSchema,
   type Clock,
   type Logger,
+  type ProjectId,
   type ProjectJson,
   type ProjectSettings,
   type ProjectSummary,
@@ -17,7 +18,13 @@ import {
 import type { HqHome } from "../home.js";
 import type { GlobalDb } from "../storage/global/open-global-db.js";
 import { projects } from "../storage/global/schema.js";
-import { detectProvider, mintProjectId, remoteKey, stripCredentials } from "./identity.js";
+import {
+  detectProvider,
+  mintProjectId,
+  mintProjectIdNamed,
+  remoteKey,
+  stripCredentials,
+} from "./identity.js";
 import { openProjectRuntime, type ProjectRuntime } from "./runtime.js";
 import { ensureSettings } from "./settings.js";
 
@@ -27,6 +34,11 @@ export type RegisterOutcome =
   | { kind: "created"; project: ProjectSummary }
   | { kind: "existing"; project: ProjectSummary }
   | { kind: "conflict"; existing: ProjectSummary; reason: "same-id" | "same-remote" };
+
+export interface RegisterAs {
+  name: string;
+  id?: ProjectId;
+}
 
 export interface ProjectRegistry {
   list(): ProjectSummary[];
@@ -41,7 +53,12 @@ export interface ProjectRegistry {
   /** The project's settings (ADR 0043), seeded from its files on first use; undefined while unreadable. */
   settings(id: string): ProjectSettings | undefined;
   runtime(id: string): ProjectRuntime;
-  register(body: RegisterProjectBody): Promise<RegisterOutcome>;
+  /**
+   * Registers a repository folder. `as` names a project whose folder name means nothing (a clone kept
+   * in HQ's home at `projects/<id>/main`, ADR 0064): its name, and the id to use when the folder has no
+   * committed `project.json`.
+   */
+  register(body: RegisterProjectBody, as?: RegisterAs): Promise<RegisterOutcome>;
   /** Pauses the project; `reason` is recorded with `project.paused` (default: the user). */
   pause(id: string, reason?: "user" | "emergency" | "budget"): ProjectSummary;
   resume(id: string): ProjectSummary;
@@ -211,12 +228,13 @@ export const createProjectRegistry = (deps: {
     id: string,
     remote: string | undefined,
     branch: string,
+    name = basename(root),
   ): ProjectJson => {
     const provider = remote === undefined ? undefined : detectProvider(remote);
     return {
       version: 1,
       id: id as ProjectJson["id"],
-      name: basename(root),
+      name,
       ...(provider === undefined ? {} : { provider }),
       defaultBranch: branch,
       checks: {},
@@ -227,7 +245,12 @@ export const createProjectRegistry = (deps: {
 
   let queue: Promise<unknown> = Promise.resolve();
 
-  const registerNow = async (body: RegisterProjectBody): Promise<RegisterOutcome> => {
+  const registerNow = async (
+    body: RegisterProjectBody,
+    as: RegisterAs | undefined,
+  ): Promise<RegisterOutcome> => {
+    const mint = (root: string): ProjectId =>
+      as === undefined ? mintProjectId(root) : mintProjectIdNamed(as.name);
     // All git reads first; everything after them is synchronous, so nothing can interleave.
     const root = await repoRoot(body.path);
     const rawRemote = await originUrl(root);
@@ -270,7 +293,7 @@ export const createProjectRegistry = (deps: {
       if (body.onRemoteExists !== "create-new") {
         return { kind: "conflict", existing: summary(known), reason: "same-id" };
       }
-      const config = { ...existingConfig, id: mintProjectId(root) };
+      const config = { ...existingConfig, id: as?.id ?? mint(root) };
       return { kind: "created", project: create({ root, config, remote, writeFile: true }) };
     }
 
@@ -285,7 +308,7 @@ export const createProjectRegistry = (deps: {
       }
     }
 
-    const config = newConfig(root, mintProjectId(root), remote, branch);
+    const config = newConfig(root, as?.id ?? mint(root), remote, branch, as?.name);
     return { kind: "created", project: create({ root, config, remote, writeFile: true }) };
   };
 
@@ -333,10 +356,10 @@ export const createProjectRegistry = (deps: {
     settings: settingsOf,
     runtime,
 
-    register(body) {
+    register(body, as) {
       // One registration at a time: overlapping calls for the same folder (double click, CLI + UI)
       // must not both mint an id.
-      const run = queue.then(() => registerNow(body));
+      const run = queue.then(() => registerNow(body, as));
       queue = run.catch(() => undefined);
       return run;
     },

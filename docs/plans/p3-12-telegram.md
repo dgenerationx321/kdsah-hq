@@ -4,8 +4,8 @@ Spec: full-project.md §1.18 (Telegram), §2.2 (Notifier), §2.3 (`POST /api/acc
 from Telegram), ADR 0010 (SecretStore), ADR 0056 (notification choices), ADR 0011 (no approval outside
 the passkey); docs/plans/phase-3.md P3-12.
 Branch: `feat/p3-telegram` (part A), `feat/p3-telegram-wiring` (part B)
-Status: In progress
-Stopped at / next step: part A merged (#86); part B in review (ADR 0063).
+Status: Done
+Stopped at / next step: done — part A #86, part B #87 (ADR 0062, 0063).
 
 Two PRs:
 

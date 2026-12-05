@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { HQ_ERROR_CODES } from "./errors.js";
-import { AgentIdSchema, ProjectIdSchema, Sha256Schema } from "./ids.js";
+import { AgentIdSchema, OpaqueIdSchema, ProjectIdSchema, Sha256Schema } from "./ids.js";
 import { ProjectSettingsSchema, type ProjectSettings } from "./config/project-settings.js";
 import { NotificationSettingsSchema, type NotificationSettings } from "./config/settings-json.js";
 import { SandboxModeSchema, type SandboxMode } from "./states.js";
@@ -479,6 +479,86 @@ export const PutMachineSettingsBodySchema = z
     error: "send sandboxMode or notifications",
   });
 export type PutMachineSettingsBody = z.infer<typeof PutMachineSettingsBodySchema>;
+
+/**
+ * `POST /api/setup/clone` (§1.11, ADR 0064): clone a repository from its address into HQ's home
+ * (`projects/<id>/main`). https or SSH addresses (SSH is cloned over https); plain http is refused. The
+ * GitHub or GitLab token used is `accountId`, else the newest one for the host (a public repository needs
+ * none).
+ */
+export const SetupCloneBodySchema = z.strictObject({
+  url: z.string().trim().min(1).max(2048),
+  accountId: OpaqueIdSchema.optional(),
+  onRemoteExists: z.enum(["open-existing", "create-new"]).optional(),
+});
+export type SetupCloneBody = z.infer<typeof SetupCloneBodySchema>;
+
+/** A repository name as GitHub and GitLab accept it (also the new folder's name). */
+export const RepoNameSchema = z
+  .string()
+  .regex(/^[A-Za-z0-9._-]{1,100}$/u, { error: "use letters, digits, dot, dash or underscore" })
+  .refine((n) => n !== "." && n !== ".." && !n.endsWith(".git"), { error: "not a usable name" });
+
+/**
+ * `POST /api/setup/new` (§1.11, ADR 0064): a new repository in `<parentDir>/<name>` with a README and a
+ * first commit; with `remote`, also created on GitHub or GitLab through the account's API and pushed.
+ */
+export const SetupNewBodySchema = z.strictObject({
+  parentDir: AbsolutePathSchema,
+  name: RepoNameSchema,
+  /**
+   * Who the first commit is by, when git has no `user.name` / `user.email` yet (used for that commit
+   * only; nothing is written to the user's git config).
+   */
+  author: z
+    .strictObject({
+      name: z.string().trim().min(1).max(100),
+      email: z.email().max(254),
+    })
+    .optional(),
+  remote: z
+    .strictObject({
+      accountId: OpaqueIdSchema,
+      /** An organisation (GitHub) or group path (GitLab); absent: the token's own account. */
+      owner: z.string().trim().min(1).max(255).optional(),
+      visibility: z.enum(["private", "public"]),
+    })
+    .optional(),
+});
+export type SetupNewBody = z.infer<typeof SetupNewBodySchema>;
+
+/** `POST /api/setup/projects/:id/access`: what the connected token may do in the repository. */
+export interface SetupAccessView {
+  canPush: boolean;
+  canOpenPR: boolean;
+  defaultBranch: string;
+  protected: boolean;
+}
+
+/**
+ * `GET /api/setup/state[?project=]` (§1.17, ADR 0064): what is already done, read from real state (no
+ * probes). The wizard ticks each step from it; `firstRun` routes the UI to the wizard.
+ */
+export interface SetupStateView {
+  firstRun: boolean;
+  finishedAt?: string;
+  sandboxMode: SandboxMode | null;
+  projects: number;
+  /** Connected Claude Code or Codex accounts. */
+  aiAccounts: number;
+  /** Connected GitHub or GitLab tokens. */
+  repoAccounts: number;
+  passkey: boolean;
+  telegram: { connected: boolean; paired: boolean };
+  project?: {
+    id: string;
+    name: string;
+    remoteUrl?: string;
+    provider?: "github" | "gitlab";
+    /** Documents uploaded for the lead (the PRD step). */
+    inputs: number;
+  };
+}
 
 /** `GET /api/telegram` (ADR 0063): whether a bot is connected and a chat paired. Never the token. */
 export interface TelegramStatus {

@@ -20,7 +20,11 @@ export const slugify = (name: string): string => {
  * unique; the folder name is only a readable prefix (§1.4: the id never comes from the folder).
  */
 export const mintProjectId = (repoRoot: string, random = randomBytes): ProjectId =>
-  ProjectIdSchema.parse(`${slugify(basename(repoRoot))}-${random(3).toString("hex")}`);
+  mintProjectIdNamed(basename(repoRoot), random);
+
+/** A new project id from a name rather than a folder (a clone kept in HQ's home, ADR 0064). */
+export const mintProjectIdNamed = (name: string, random = randomBytes): ProjectId =>
+  ProjectIdSchema.parse(`${slugify(name)}-${random(3).toString("hex")}`);
 
 /** Removes `user:password@` from a remote URL before it is stored or shown. */
 export const stripCredentials = (url: string): string =>

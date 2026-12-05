@@ -61,6 +61,8 @@ export const SettingsJsonSchema = z.strictObject({
       botUsername: z.string().min(1).max(64).optional(),
     })
     .optional(),
+  /** The setup wizard was finished on this machine (§1.17, ADR 0064); the UI stops offering it first. */
+  setup: z.strictObject({ finishedAt: z.iso.datetime() }).optional(),
 });
 export type SettingsJson = z.infer<typeof SettingsJsonSchema>;
 
