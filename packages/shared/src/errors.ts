@@ -28,6 +28,7 @@ export const HQ_ERROR_CODES = [
   "PROVIDER_RATE_LIMITED",
   "GIT_FAILED",
   "PR_NOT_OPEN",
+  "NOTIFY_FAILED",
   "INTERNAL",
 ] as const;
 

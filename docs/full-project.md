@@ -1081,6 +1081,7 @@ export interface SessionHost {
 export interface Notifier {
   // telegram, later slack…
   send(n: Notification): Promise<void>;
+  // only pause / resume a project or emergency stop: never an approval (§1.18, ADR 0062)
   onAction(fn: (a: NotificationAction) => void): void;
 }
 

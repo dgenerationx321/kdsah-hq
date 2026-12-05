@@ -4,8 +4,8 @@ Spec: full-project.md §1.15 (office: event → animation table, HUD, hotkeys, j
 (agent states and their office looks), §1.16 (frame budget, reduced motion); ADR 0058, ADR 0059;
 docs/plans/phase-3.md P3-11.
 Branch: `feat/p3-office-life` (part A), `feat/p3-office-default` (part B)
-Status: In progress
-Stopped at / next step: part A merged (PR #84); part B (the main screen) in review.
+Status: Done
+Stopped at / next step: merged (part A PR #84, part B PR #85).
 
 Two PRs:
 
