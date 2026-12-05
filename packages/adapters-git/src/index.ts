@@ -1,7 +1,7 @@
 export const PACKAGE_NAME = "@kdsah-hq/adapters-git";
 
 export { defaultBranch, originUrl, repoRoot } from "./git/read.js";
-export { gitAuthEnv, NO_CREDENTIAL_HELPER, type GitAuth } from "./git/auth.js";
+export { gitAuthEnv, NO_CREDENTIAL_HELPER, noCredentialHelper, type GitAuth } from "./git/auth.js";
 export {
   createGithubRepository,
   type CreatedRepository,

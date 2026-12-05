@@ -157,6 +157,42 @@ describe("POST /api/setup/clone", () => {
     expect((open.body as RegisterProjectResult).project.id).toBe(first.project.id);
   });
 
+  it("answering open-existing for the same remote clones nothing; create-new keeps projects/<id>/main", async () => {
+    const { home, work, call } = await start();
+    const bare = await createBareRemote({ dir: join(work, "src") });
+    const first = (await call("/api/setup/clone", { url: bare })).body as RegisterProjectResult;
+    const again = await call("/api/setup/clone", { url: bare });
+    expect(again.status).toBe(409);
+    const open = await call("/api/setup/clone", { url: bare, onRemoteExists: "open-existing" });
+    expect(open.status).toBe(200);
+    expect((open.body as RegisterProjectResult).project.id).toBe(first.project.id);
+    const folders = () =>
+      readdirSync(dirname(home.projectDir("x"))).filter((n) => !n.startsWith("."));
+    expect(folders()).toEqual([first.project.id]);
+    const fresh = await call("/api/setup/clone", { url: bare, onRemoteExists: "create-new" });
+    expect(fresh.status).toBe(201);
+    const second = (fresh.body as RegisterProjectResult).project;
+    expect(second.id).not.toBe(first.project.id);
+    expect(second.repoRoot).toBe(join(home.projectDir(second.id), "main"));
+    expect(folders().sort()).toEqual([first.project.id, second.id].sort());
+  });
+
+  it("never sends a token to a host it is not for", async () => {
+    const { call } = await start();
+    const acct = await call("/api/accounts", {
+      provider: "gitlab",
+      kind: "pat",
+      label: "gl",
+      secret: "glpat-testtoken1234",
+    });
+    const res = await call("/api/setup/clone", {
+      url: "https://github.com/acme/shop.git",
+      accountId: (acct.body as { id: string }).id,
+    });
+    expect(res.status).toBe(400);
+    expect((res.body as { message: string }).message).toContain("not for github.com");
+  });
+
   it("refuses a plain http address (a token is never sent unencrypted)", async () => {
     const { call } = await start();
     const res = await call("/api/setup/clone", { url: "http://example.com/acme/shop.git" });
@@ -197,6 +233,33 @@ describe("POST /api/setup/new", () => {
     const bare = join(work, "shop.git");
     const heads = await runGit(["branch", "--list", "main"], { cwd: bare });
     expect(heads.stdout).toContain("main");
+  });
+
+  it("a remote the API reports over plain http is refused before any push, and nothing is left", async () => {
+    const home = h.home();
+    const work = h.home().root;
+    mkdirSync(work, { recursive: true });
+    const providers: ProviderFactory = {
+      forProject: () => undefined,
+      createRepository: () =>
+        Promise.resolve({ httpsUrl: "http://gitlab.corp/me/shop.git", defaultBranch: "main" }),
+    };
+    const daemon = await h.daemon(home, { providers });
+    const acct = await h.api(daemon, "/api/accounts", {
+      body: { provider: "gitlab", kind: "pat", label: "gl", secret: "glpat-testtoken1234" },
+    });
+    const accountId = ((await acct.json()) as { id: string }).id;
+    const res = await h.api(daemon, "/api/setup/new", {
+      body: {
+        parentDir: work,
+        name: "shop",
+        author: AUTHOR,
+        remote: { accountId, visibility: "private" },
+      },
+    });
+    expect(res.status).not.toBe(201);
+    expect(((await res.json()) as { message: string }).message).toContain("not https");
+    expect(existsSync(join(work, "shop"))).toBe(false);
   });
 
   it("refuses a folder that is not empty, and a bad name", async () => {

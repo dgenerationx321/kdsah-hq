@@ -293,7 +293,7 @@ export const createProjectRegistry = (deps: {
       if (body.onRemoteExists !== "create-new") {
         return { kind: "conflict", existing: summary(known), reason: "same-id" };
       }
-      const config = { ...existingConfig, id: mint(root) };
+      const config = { ...existingConfig, id: as?.id ?? mint(root) };
       return { kind: "created", project: create({ root, config, remote, writeFile: true }) };
     }
 

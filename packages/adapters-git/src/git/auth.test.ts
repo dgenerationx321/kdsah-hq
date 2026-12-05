@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { gitAuthEnv, NO_CREDENTIAL_HELPER } from "./auth.js";
+import { gitAuthEnv, noCredentialHelper } from "./auth.js";
 import { runGit } from "./run.js";
 
 /** HQ's own git authentication (ADR 0064): the token travels only as a header, through the environment. */
@@ -16,7 +16,7 @@ afterEach(async () => {
 });
 
 describe("gitAuthEnv", () => {
-  it("sends the token as a Basic header to that origin only, never in the arguments", async () => {
+  it("sends the token as a Basic header, never in the arguments or the error", async () => {
     const seen: (string | undefined)[] = [];
     const server = createServer((req, res) => {
       seen.push(req.headers.authorization);
@@ -38,16 +38,17 @@ describe("gitAuthEnv", () => {
     cleanups.push(() => {
       rmSync(dir, { recursive: true, force: true });
     });
-    const args = [...NO_CREDENTIAL_HELPER, "ls-remote", "--", `${origin}/acme/shop.git`];
+    const args = [...noCredentialHelper(origin), "ls-remote", "--", `${origin}/acme/shop.git`];
     const error = await runGit(args, {
       cwd: dir,
-      env: gitAuthEnv({ origin, provider: "github", token: TOKEN }),
+      env: gitAuthEnv({ origin, provider: "github", token: TOKEN, insecureForTests: true }),
     }).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(Error);
     const expected = `Basic ${Buffer.from(`x-access-token:${TOKEN}`).toString("base64")}`;
     expect(seen[0]).toBe(expected);
     expect(args.join(" ")).not.toContain(TOKEN);
     expect((error as Error).message).not.toContain(TOKEN);
+    expect(JSON.stringify(error)).not.toContain(expected.slice("Basic ".length));
   });
 
   it("uses oauth2 for GitLab and refuses anything but an http(s) origin without credentials", () => {
@@ -60,6 +61,9 @@ describe("gitAuthEnv", () => {
     expect(env.GIT_CONFIG_VALUE_0).toBe(
       `Authorization: Basic ${Buffer.from("oauth2:t").toString("base64")}`,
     );
+    expect(() =>
+      gitAuthEnv({ origin: "http://gitlab.corp", provider: "gitlab", token: "t" }),
+    ).toThrow();
     expect(() =>
       gitAuthEnv({ origin: "ssh://github.com", provider: "github", token: "t" }),
     ).toThrow();

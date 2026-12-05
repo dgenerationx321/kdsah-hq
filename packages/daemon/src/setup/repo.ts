@@ -8,8 +8,8 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
-import { gitAuthEnv, NO_CREDENTIAL_HELPER, runGit } from "@kdsah-hq/adapters-git";
+import { dirname, join, resolve } from "node:path";
+import { gitAuthEnv, noCredentialHelper, runGit } from "@kdsah-hq/adapters-git";
 import {
   HqError,
   parseProjectJson,
@@ -20,7 +20,7 @@ import {
   type SetupNewBody,
 } from "@kdsah-hq/shared";
 import type { AccountRepository } from "../accounts/repository.js";
-import { accountFor, httpsCloneUrl } from "../accounts/select.js";
+import { accountFor, hostOf, httpsCloneUrl } from "../accounts/select.js";
 import type { ProviderFactory } from "../git/providers.js";
 import type { HqHome } from "../home.js";
 import { mintProjectIdNamed, remoteKey } from "../projects/identity.js";
@@ -40,6 +40,42 @@ export interface RepoSetupDeps {
    */
   allowLocalRemotes?: boolean;
 }
+
+/** The https host an account's token is for: github.com, or the GitLab instance's. */
+const hostOfAccount = (account: AccountSummary): string | undefined =>
+  account.provider === "github"
+    ? "github.com"
+    : account.provider === "gitlab"
+      ? hostOf(account.baseUrl, "gitlab.com")
+      : undefined;
+
+/** A token never goes to a host it is not for. */
+const requireHost = (account: AccountSummary, host: string): void => {
+  if (hostOfAccount(account) !== host.toLowerCase()) {
+    throw new HqError("VALIDATION_FAILED", `That token is not for ${host}`, {
+      fix: `Pick a token connected for ${host}, or paste an address on the token's own host.`,
+    });
+  }
+};
+
+/** A GitHub or GitLab token connected for every project (a project's own token stays its own). */
+const sharedToken = (all: AccountSummary[], accountId: string): AccountSummary => {
+  const account = all.find((a) => a.id === accountId);
+  if (
+    account?.kind !== "pat" ||
+    account.projectId !== undefined ||
+    (account.provider !== "github" && account.provider !== "gitlab")
+  ) {
+    throw new HqError(
+      "NOT_FOUND",
+      "That account is not a GitHub or GitLab token for every project",
+      {
+        fix: "Pick a token connected for every project, or connect one in the wizard's repo step.",
+      },
+    );
+  }
+  return account;
+};
 
 /** The token environment for one host's account, or none (a public repository). */
 const authFor = async (
@@ -66,12 +102,27 @@ const repoNameOf = (path: string): string =>
     .filter((p) => p !== "")
     .at(-1) ?? "project";
 
+/** Windows may hold a fresh `.git` folder for a moment (antivirus, indexer): try the move again. */
+const moveWithRetry = async (from: string, to: string): Promise<void> => {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      renameSync(from, to);
+      return;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (attempt >= 5 || (code !== "EPERM" && code !== "EBUSY" && code !== "EACCES")) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 100 * 2 ** attempt));
+    }
+  }
+};
+
 /**
  * Clones a repository into HQ's home and registers it (§1.11 "Paste a URL: HQ clones it to
  * `~/.kdsah-hq/projects/<id>/main`", ADR 0064). The token goes to git through the environment only
- * (never the arguments, `.git/config` or a log line), and the clone's `origin` stays the clean https
- * address. A repository whose committed `project.json` or remote is already a project here is the same
- * conflict as registering a second local copy (§1.4).
+ * (never the arguments, `.git/config` or a log line), only to its own host over https, and the clone's
+ * `origin` stays the clean https address. A repository whose committed `project.json` or remote is
+ * already a project here is the same conflict as registering a second local copy (§1.4); answering
+ * "open the existing one" never leaves a second copy behind.
  */
 export const cloneRepository = async (
   deps: RepoSetupDeps,
@@ -88,29 +139,26 @@ export const cloneRepository = async (
   const url = target?.url ?? body.url;
   const name = repoNameOf(target?.path ?? body.url.replace(/\\/gu, "/"));
 
-  // The same remote as a project here: the same question as a second local copy (§1.4).
-  if (target !== undefined && body.onRemoteExists === undefined) {
+  // The same remote as a project here: the same question as a second local copy (§1.4), asked (or
+  // answered with the existing project) before anything is cloned.
+  if (body.onRemoteExists !== "create-new") {
     const key = remoteKey(url);
     const same = registry
       .list()
       .find((p) => p.remoteUrl !== undefined && remoteKey(p.remoteUrl) === key);
-    if (same !== undefined) return { kind: "conflict", existing: same, reason: "same-remote" };
+    if (same !== undefined) {
+      return body.onRemoteExists === "open-existing"
+        ? { kind: "existing", project: same }
+        : { kind: "conflict", existing: same, reason: "same-remote" };
+    }
   }
 
   let account: AccountSummary | undefined;
   if (target !== undefined) {
     const all = await accounts.list();
     if (body.accountId !== undefined) {
-      account = all.find((a) => a.id === body.accountId);
-      if (account?.kind !== "pat" || account.projectId !== undefined) {
-        throw new HqError(
-          "NOT_FOUND",
-          "That account is not a GitHub or GitLab token for any project",
-          {
-            fix: "Pick a token connected for every project, or connect one in the wizard's repo step.",
-          },
-        );
-      }
+      account = sharedToken(all, body.accountId);
+      requireHost(account, target.host);
     } else {
       account = accountFor(
         all.filter((a) => a.projectId === undefined),
@@ -123,10 +171,11 @@ export const cloneRepository = async (
   const projectsDir = dirname(home.projectDir("x"));
   mkdirSync(projectsDir, { recursive: true });
   const staging = join(projectsDir, `.clone-${randomBytes(6).toString("hex")}`);
+  const origin = target === undefined ? undefined : `https://${target.host}`;
   try {
-    await runGit([...NO_CREDENTIAL_HELPER, "clone", "--quiet", "--", url, staging], {
+    await runGit([...noCredentialHelper(origin), "clone", "--quiet", "--", url, staging], {
       cwd: projectsDir,
-      env: target === undefined ? {} : await authFor(accounts, account, `https://${target.host}`),
+      env: origin === undefined ? {} : await authFor(accounts, account, origin),
       timeoutMs: CLONE_TIMEOUT_MS,
     });
     // Which project this is: its committed id when this machine has not seen it, else a new one.
@@ -151,16 +200,22 @@ export const cloneRepository = async (
     }
     const id =
       known === undefined && committedId !== undefined ? committedId : mintProjectIdNamed(name);
-    const dest = join(home.projectDir(id), "main");
+    const projectDir = home.projectDir(id);
+    const dest = join(projectDir, "main");
     if (existsSync(dest)) {
       throw new HqError("CONFLICT", `HQ already keeps a clone at ${dest}`, {
         fix: "Register that folder instead (POST /api/projects with its path), or remove it first.",
       });
     }
-    mkdirSync(dirname(dest), { recursive: true });
-    renameSync(staging, dest);
+    const madeProjectDir = !existsSync(projectDir);
+    mkdirSync(projectDir, { recursive: true });
+    const removeCopy = (): void => {
+      rmSync(madeProjectDir ? projectDir : dest, { recursive: true, force: true });
+    };
+    await moveWithRetry(staging, dest);
+    let outcome: RegisterOutcome;
     try {
-      return await registry.register(
+      outcome = await registry.register(
         {
           path: dest,
           ...(body.onRemoteExists === undefined ? {} : { onRemoteExists: body.onRemoteExists }),
@@ -168,9 +223,12 @@ export const cloneRepository = async (
         { name: committedName ?? name, id },
       );
     } catch (error) {
-      rmSync(dest, { recursive: true, force: true });
+      removeCopy();
       throw error;
     }
+    // Another registration of the same repository won meanwhile: this copy is not a project.
+    if (outcome.kind !== "created") removeCopy();
+    return outcome;
   } finally {
     rmSync(staging, { recursive: true, force: true });
   }
@@ -197,6 +255,27 @@ export const newRepository = async (
   deps: RepoSetupDeps,
   body: SetupNewBody,
 ): Promise<RegisterOutcome> => {
+  // One creation per folder at a time: two quick calls must not both pass the empty-folder check.
+  const key = resolve(body.parentDir, body.name).toLowerCase();
+  if (creating.has(key)) {
+    throw new HqError("CONFLICT", "That repository is already being created", {
+      fix: "Wait for it to finish.",
+    });
+  }
+  creating.add(key);
+  try {
+    return await newRepositoryNow(deps, body);
+  } finally {
+    creating.delete(key);
+  }
+};
+
+const creating = new Set<string>();
+
+const newRepositoryNow = async (
+  deps: RepoSetupDeps,
+  body: SetupNewBody,
+): Promise<RegisterOutcome> => {
   const { registry, accounts, providers } = deps;
   const dir = join(body.parentDir, body.name);
   if (existsSync(dir) && readdirSync(dir).length > 0) {
@@ -210,15 +289,8 @@ export const newRepository = async (
     });
   }
   let account: AccountSummary | undefined;
-  if (body.remote !== undefined) {
-    const remote = body.remote;
-    account = (await accounts.list()).find((a) => a.id === remote.accountId);
-    if (account?.kind !== "pat") {
-      throw new HqError("NOT_FOUND", "No GitHub or GitLab token with that id", {
-        fix: "Connect a GitHub or GitLab token first, then try again.",
-      });
-    }
-  }
+  if (body.remote !== undefined)
+    account = sharedToken(await accounts.list(), body.remote.accountId);
   if (body.author === undefined) await requireIdentity(body.parentDir);
   const identity =
     body.author === undefined
@@ -237,15 +309,32 @@ export const newRepository = async (
         name: body.name,
         visibility: body.remote.visibility,
       });
+      // The token goes only to the account's own host, over https, whatever the API answered.
+      let pushOrigin: string | undefined;
+      if (!isLocal(deps, repo.httpsUrl)) {
+        const address = new URL(repo.httpsUrl);
+        if (address.protocol !== "https:" || account === undefined) {
+          throw new HqError(
+            "GIT_FAILED",
+            `The repository was created at ${repo.httpsUrl}, which is not https`,
+            {
+              fix: "Set the GitLab instance's external address to https, then clone the repository with “Paste a URL”.",
+            },
+          );
+        }
+        requireHost(account, address.host);
+        pushOrigin = address.origin;
+      }
       await runGit(["remote", "add", "origin", repo.httpsUrl], { cwd: dir });
       try {
-        await runGit([...NO_CREDENTIAL_HELPER, "push", "--quiet", "-u", "origin", "main"], {
-          cwd: dir,
-          env: isLocal(deps, repo.httpsUrl)
-            ? {}
-            : await authFor(accounts, account, new URL(repo.httpsUrl).origin),
-          timeoutMs: CLONE_TIMEOUT_MS,
-        });
+        await runGit(
+          [...noCredentialHelper(pushOrigin), "push", "--quiet", "-u", "origin", "main"],
+          {
+            cwd: dir,
+            env: pushOrigin === undefined ? {} : await authFor(accounts, account, pushOrigin),
+            timeoutMs: CLONE_TIMEOUT_MS,
+          },
+        );
       } catch (error) {
         throw new HqError(
           "GIT_FAILED",

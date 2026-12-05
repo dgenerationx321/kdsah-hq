@@ -25,17 +25,22 @@ a first run, and where the code lives.
    a passkey and a project), which is never sent into the wizard.
 3. **HQ's own git authentication.** The user's GitHub or GitLab token reaches git only through
    environment-scoped config (`GIT_CONFIG_COUNT`, `http.<origin>/.extraHeader: Authorization: Basic …`,
-   user `x-access-token` / `oauth2` as for the agents' helper), with `-c credential.helper=` so the user's
-   own helpers stay out of it (`gitAuthEnv`, `NO_CREDENTIAL_HELPER` in adapters-git). The token is never in
-   the arguments (other processes can read those), never in `.git/config`, and `origin` stays the clean
-   https address. This needs git 2.31: the setup check now requires it (§1.17 step 2).
+   user `x-access-token` / `oauth2` as for the agents' helper), over https only, and only to the token's
+   own host (github.com, or the GitLab account's instance) — a pasted address or an API answer on another
+   host, or over http, is refused. The user's own credential helpers are switched off for the call, the
+   host-scoped one too (`credential.<origin>.helper=`, what `gh auth setup-git` writes), and redirects
+   are not followed (`http.followRedirects=false`), so the header goes nowhere else
+   (`gitAuthEnv`, `noCredentialHelper` in adapters-git). The token is never in the arguments, never in
+   `.git/config`, and `origin` stays the clean https address. This needs git 2.31: the setup check now
+   requires it (§1.17 step 2).
 4. **Clone.** `POST /api/setup/clone { url, accountId?, onRemoteExists? }`: https or SSH addresses (SSH is
    cloned over https), plain http refused. The token is `accountId` (a token for every project) or the
    newest one for the host; a public repository needs none. The clone is made in a staging folder under
    `~/.kdsah-hq/projects/`, then moved to `projects/<id>/main` — `<id>` is the committed `project.json`'s
    id when this machine has not seen it, else a new one named after the repository (the registry now
    takes a name and id for such folders, whose name `main` means nothing). A remote or committed id that
-   is already a project here is the same 409 as a second local copy (§1.4). HQ does not pull this clone
+   is already a project here is the same 409 as a second local copy (§1.4); the same remote is answered
+   before anything is cloned, and a copy that does not become a project is removed. HQ does not pull this clone
    after merges; like a local repository, it is the user's working copy.
 5. **New repository.** `POST /api/setup/new { parentDir, name, author?, remote? }`: `<parentDir>/<name>`
    (new or empty), `git init` on `main`, a README and a first commit; `author` is used for that commit only

@@ -1,7 +1,9 @@
 import type { FastifyInstance, FastifyReply } from "fastify";
+import { z } from "zod";
 import {
   HqError,
   hqErrorFromZod,
+  ProjectIdSchema,
   SetupCloneBodySchema,
   SetupNewBodySchema,
   type Clock,
@@ -31,6 +33,8 @@ export interface SetupRouteDeps {
   /** Tests only: clone from a local bare repository (see `RepoSetupDeps.allowLocalRemotes`). */
   allowLocalRemotes?: boolean;
 }
+
+const SetupStateQuerySchema = z.strictObject({ project: ProjectIdSchema.optional() });
 
 interface IdParams {
   id: string;
@@ -80,10 +84,13 @@ export const registerSetupRoutes = (app: FastifyInstance, deps: SetupRouteDeps):
 
   app.get("/api/setup/checks", async () => runSetupChecks(deps.checkEnv?.()));
 
-  app.get<{ Querystring: { project?: string } }>(
-    "/api/setup/state",
-    (request): Promise<SetupStateView> => setupState(deps, request.query.project),
-  );
+  app.get("/api/setup/state", (request): Promise<SetupStateView> => {
+    const query = SetupStateQuerySchema.safeParse(request.query);
+    if (!query.success) {
+      throw hqErrorFromZod("VALIDATION_FAILED", "The setup state query is not valid", query.error);
+    }
+    return setupState(deps, query.data.project);
+  });
 
   app.post("/api/setup/finish", () => ({ finishedAt: finishSetup(deps.home, deps.clock.now()) }));
 
