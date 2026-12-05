@@ -111,9 +111,10 @@ test("a question is answered with the passkey", async ({ page }) => {
   await item.getByRole("button", { name: "Send answer" }).click();
   await expect(item).toHaveCount(0);
   await expect(page.getByText("Decided: Should out-of-stock")).toBeAttached();
-  expect(await page.evaluate(() => document.activeElement?.hasAttribute("data-inbox-header"))).toBe(
-    true,
-  );
+  // Focus lands on the next item (on the next frame when the item left before the answer came back).
+  await expect
+    .poll(() => page.evaluate(() => document.activeElement?.hasAttribute("data-inbox-header")))
+    .toBe(true);
   expect(await key.signCount()).toBeGreaterThan(before);
   await page.getByText("Decided", { exact: true }).click();
   await expect(

@@ -162,30 +162,40 @@ export const Inbox = ({ projectId }: { projectId: string }) => {
   const [chosen, setChosen] = useState<string | null>();
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
   const [announce, setAnnounce] = useState("");
-  // An item just decided: once it leaves the list, focus moves to the next item (or the list).
+  // An item just decided: once it leaves the list, focus moves to the next item (or the list). The
+  // decision's answer and the event that removes the item can come in either order.
   const leaving = useRef<string | undefined>(undefined);
   const list = useRef<HTMLDivElement>(null);
-  const onDecided = useCallback(
-    (action: ActionRow) => {
-      setAnnounce(t("inbox.decided", { title: action.title }));
-      leaving.current = action.id;
-    },
-    [t],
-  );
-
   const visibleIds =
     state === undefined
       ? ""
       : inboxItems(state, { status, kinds })
           .map((a) => a.id)
           .join(" ");
+  const visible = useRef(visibleIds);
+  visible.current = visibleIds;
+  const focusNext = useCallback(() => {
+    const next = list.current?.querySelector<HTMLElement>("[data-inbox-header]");
+    (next ?? list.current)?.focus();
+  }, []);
+  const onDecided = useCallback(
+    (action: ActionRow) => {
+      setAnnounce(t("inbox.decided", { title: action.title }));
+      if (visible.current.split(" ").includes(action.id)) {
+        leaving.current = action.id;
+      } else {
+        // Already gone (the event came first): move on once this render is on screen.
+        requestAnimationFrame(focusNext);
+      }
+    },
+    [t, focusNext],
+  );
   useEffect(() => {
     const id = leaving.current;
     if (id === undefined || visibleIds.split(" ").includes(id)) return;
     leaving.current = undefined;
-    const next = list.current?.querySelector<HTMLElement>("[data-inbox-header]");
-    (next ?? list.current)?.focus();
-  }, [visibleIds]);
+    focusNext();
+  }, [visibleIds, focusNext]);
 
   // A linked item, applied once when the project has loaded: it opens (shown with the resolved ones if it
   // is already decided) and then takes focus. A link to an item this project does not have changes

@@ -163,8 +163,21 @@ export const registerWsHub = async (
       let replaying = false;
       let replays: Promise<void> = Promise.resolve();
 
+      /** When the last `events` message went out (the batch window starts there). */
+      let flushedAt = 0;
+      /**
+       * Sends what is pending at the window's end: right away (next tick, so events appended together
+       * go together) when the last message is older than `batchMs`, else when its window closes. A
+       * quiet stream's events show at once; a busy one still sends at most one message per ~batchMs
+       * (§2.3).
+       */
+      const schedule = (): void => {
+        timer ??= setTimeout(flush, Math.max(0, flushedAt + batchMs - Date.now()));
+      };
+
       const flush = (): void => {
         timer = undefined;
+        flushedAt = Date.now();
         if (replaying) return;
         const batch = pending;
         pending = [];
@@ -250,7 +263,7 @@ export const registerWsHub = async (
           socket.close(CLOSE_TRY_AGAIN, "Send resume-from after connecting");
           return;
         }
-        if (lastSentId !== undefined && !replaying) timer ??= setTimeout(flush, batchMs);
+        if (lastSentId !== undefined && !replaying) schedule();
       });
 
       /**
@@ -277,7 +290,7 @@ export const registerWsHub = async (
           replaying = false;
         }
         pending = pending.filter((event) => event.id > (lastSentId ?? 0));
-        if (pending.length > 0) timer ??= setTimeout(flush, batchMs);
+        if (pending.length > 0) schedule();
       };
 
       socket.on("message", (raw) => {
