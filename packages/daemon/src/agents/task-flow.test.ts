@@ -798,19 +798,25 @@ describe("rate limits and revert (P2-14)", () => {
       (a) => a.kind === "merge" && a.status === "open" && a.prNumber === revertPrNumber,
     );
     const pr = s2.runtime.engine.state("pullRequests")[String(revertPrNumber)];
-    // HQ sees a new push to the revert PR: its head is no longer the one the revert was opened with.
+    // Someone really pushes to the revert PR's branch (on the remote, so the PR poller agrees), and HQ
+    // records the new head: it is no longer the one the revert was opened with.
+    const branch = pr?.branch ?? "revert";
+    const pusher = await cloneRemote(s2.bare, join(s2.bare, "..", `pusher-${String(Date.now())}`));
+    await runGit(["checkout", "--quiet", branch], { cwd: pusher });
+    const pushed = await commitFile(pusher, "late.txt", "pushed after the revert was opened\n");
+    await runGit(["push", "--quiet", "origin", branch], { cwd: pusher });
     s2.runtime.store.append(
       {
         type: "pr.opened",
         prNumber: revertPrNumber,
-        branch: pr?.branch ?? "revert",
+        branch,
         title: pr?.title ?? "Revert",
-        headSha: "7".repeat(40),
+        headSha: pushed,
       },
       { actor: "hq" },
     );
-    // Refused either way: by the head check (409), or by the passkey when a reconcile moved the head
-    // back between the challenge and the decision (403). Nothing is merged.
+    // Refused: by the head check (409), or by the passkey when the head moved between the challenge and
+    // the decision (403). Nothing is merged.
     const refused = await resolve(s2, revertItem?.id ?? "", "approve");
     expect([403, 409]).toContain(refused.status);
     if (refused.status === 409) {
