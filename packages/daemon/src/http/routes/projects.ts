@@ -122,6 +122,7 @@ export const registerProjectRoutes = (
       accessRequests: { ...runtime.engine.state("accessRequests") },
       grants: { ...runtime.engine.state("grants") },
       networkBlocked: { ...state("networkBlocked") },
+      stackDomains: { ...state("stackDomains") },
       sessions: sessionsOf(project.id),
       allowlists: allowlistsOf(project.id),
       networkConfigError: networkErrorOf(project.id),

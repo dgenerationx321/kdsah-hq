@@ -557,6 +557,7 @@ export const en = {
   "ev.milestone.ready": "Milestone {milestoneId} is ready for review",
   "ev.milestone.review.submitted": "Milestone {milestoneId}'s review sent (version {version})",
   "ev.network.blocked": "{agentId} was blocked from {host}",
+  "ev.stack.domains.decided": "Stack domains decided: {allowed} allowed, {denied} denied",
   "ev.plan.cancel.drafted": "The lead proposed cancelling {taskId}",
   "ev.plan.change.discarded": "A proposed change to {taskId} was withdrawn",
   "ev.plan.change.drafted": "The lead proposed a change to {taskId}",

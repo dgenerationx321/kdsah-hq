@@ -10,6 +10,7 @@ import { buildServer } from "../http/server.js";
 import { createTerminalMirrors } from "../terminals/mirrors.js";
 import { createNetworkService, type NetworkService } from "../network/network.js";
 import { createSkillContext } from "../skills/context.js";
+import { createStackService } from "../setup/stack.js";
 import { createTelegramService } from "../notify/telegram.js";
 import { createProviderFactory, type ProviderFactory } from "../git/providers.js";
 import type { TerminalStreams } from "../ws/hub.js";
@@ -206,7 +207,14 @@ export const startDaemon = async (options: StartDaemonOptions): Promise<RunningD
     // Skill delivery (§1.10): one context per daemon, so package files are read once per change
     // and one third-party skill is fetched at a time.
     const skills = createSkillContext({ cacheDir: home.skillsCacheDir });
-    const network = createNetworkService({ registry, clock, logger: logger.port });
+    // Detected stack domains join the network only once the user allows them (OQ-20, ADR 0065).
+    const stack = createStackService({ registry, skills });
+    const network = createNetworkService({
+      registry,
+      clock,
+      logger: logger.port,
+      stackDomainsOf: (id) => stack.allowed(id),
+    });
     // §1.7: one-hour grants end on time even while nobody is looking.
     const sweeper = setInterval(() => {
       network.sweepExpired();
@@ -306,6 +314,7 @@ export const startDaemon = async (options: StartDaemonOptions): Promise<RunningD
       clock,
       telegram,
       providers,
+      stack,
       ...(options.allowLocalRemotes === true ? { allowLocalRemotes: true } : {}),
     });
     undo.push(() => app.close());

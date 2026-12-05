@@ -38,6 +38,7 @@ import { planChangesProjection, type PlanChangesState } from "./plan-changes.js"
 import { specProjection, type SpecState } from "./spec.js";
 import { milestoneReviewsProjection, type MilestoneReviewsState } from "./milestone-reviews.js";
 import { settingsProjection, type SettingsState } from "./settings.js";
+import { stackDomainsProjection, type StackDomainsState } from "./stack-domains.js";
 import { projectStatusProjection, type ProjectStatusState } from "./project-status.js";
 import { tasksProjection, type TasksState } from "./tasks.js";
 
@@ -58,6 +59,7 @@ export * from "./plan-changes.js";
 export * from "./spec.js";
 export * from "./milestone-reviews.js";
 export * from "./settings.js";
+export * from "./stack-domains.js";
 export * from "./project-status.js";
 export * from "./costs.js";
 export * from "./plan-draft.js";
@@ -95,6 +97,7 @@ export const HQ_PROJECTIONS: {
   settings: ProjectionRegistration<SettingsState>;
   projectStatus: ProjectionRegistration<ProjectStatusState>;
   networkBlocked: ProjectionRegistration<NetworkBlockedState>;
+  stackDomains: ProjectionRegistration<StackDomainsState>;
 } = {
   // v2: rows carry implements and sizeReason (ADR 0036); v3: revertPr (ADR 0042).
   tasks: { projection: tasksProjection, initial: {}, version: 3 },
@@ -149,6 +152,8 @@ export const HQ_PROJECTIONS: {
   projectStatus: { projection: projectStatusProjection, initial: {}, version: 1 },
   // The newest blocked requests, for Settings → Network (ADR 0057).
   networkBlocked: { projection: networkBlockedProjection, initial: {}, version: 1 },
+  // Detected stack domains the user allowed or denied (OQ-20, ADR 0065).
+  stackDomains: { projection: stackDomainsProjection, initial: {}, version: 1 },
 };
 
 export type HqProjections = typeof HQ_PROJECTIONS;

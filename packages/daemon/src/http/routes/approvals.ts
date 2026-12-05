@@ -9,11 +9,13 @@ import {
   hqErrorFromZod,
   JsonValueSchema,
   ResolveDecisionSchema,
+  StackDomainDecisionSchema,
 } from "@kdsah-hq/shared";
 import type { ApprovalService } from "../../approvals/approval-service.js";
 import { actionBinding, openAction } from "../../approvals/binding.js";
 import type { AgentSupervisor } from "../../agents/supervisor.js";
 import type { ProjectRegistry } from "../../projects/registry.js";
+import type { StackService } from "../../setup/stack.js";
 import { currentSettings, settingsBinding } from "./settings.js";
 
 const PasskeyOptionsBody = z.strictObject({ approval: ApprovalProofSchema.optional() });
@@ -65,6 +67,12 @@ const ApprovalOptionsBody = z.union([
     purpose: z.literal("settings"),
     settings: ProjectSettingsSchema,
   }),
+  // Allowing detected stack domains (OQ-20, ADR 0065).
+  z.strictObject({
+    projectId: z.string().min(1).max(100),
+    purpose: z.literal("stack-domains"),
+    decisions: z.array(StackDomainDecisionSchema).min(1).max(200),
+  }),
 ]);
 
 const parse = <T>(schema: z.ZodType<T>, body: unknown, what: string): T => {
@@ -84,9 +92,10 @@ export const registerApprovalRoutes = (
     approvals: ApprovalService;
     registry: ProjectRegistry;
     supervisor: AgentSupervisor | undefined;
+    stack?: StackService;
   },
 ): void => {
-  const { approvals, registry, supervisor } = deps;
+  const { approvals, registry, supervisor, stack } = deps;
   // Asked of the session hosts, not the projections: a crashed hook can leave a stale state.
   const agentsAlive = async (): Promise<boolean> => (await supervisor?.agentsAlive()) ?? false;
 
@@ -117,6 +126,15 @@ export const registerApprovalRoutes = (
     const body = parse(ApprovalOptionsBody, request.body, "The approval request");
     if ("purpose" in body && body.purpose === "add-passkey") {
       return approvals.approvalOptions({ kind: "add-passkey" });
+    }
+    if ("purpose" in body && body.purpose === "stack-domains") {
+      const project = registry.get(body.projectId);
+      if (stack?.check(project.id, body.decisions).widens !== true) {
+        throw new HqError("CONFLICT", "These decisions need no passkey", {
+          fix: "Save them without a confirmation.",
+        });
+      }
+      return approvals.approvalOptions(stack.binding(project.id, body.decisions));
     }
     if ("purpose" in body) {
       const project = registry.get(body.projectId);

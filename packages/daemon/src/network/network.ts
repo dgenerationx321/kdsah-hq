@@ -51,8 +51,19 @@ export const createNetworkService = (deps: {
   registry: ProjectRegistry;
   clock: Clock;
   logger?: Logger;
+  /** The project's detected stack domains the user allowed (OQ-20, ADR 0065). */
+  stackDomainsOf?: (projectId: string) => readonly string[];
 }): NetworkService => {
   const { registry, clock, logger } = deps;
+  const stackOf = (projectId: string): readonly string[] => {
+    try {
+      return deps.stackDomainsOf?.(projectId) ?? [];
+    } catch (error) {
+      // Detection failing never widens access: the stack layer is empty until it reads again.
+      logger?.warn({ err: error, projectId }, "stack domains could not be read");
+      return [];
+    }
+  };
   /** Parsed per file content: the file is tiny, and content (not mtime) can never miss an edit. */
   const cache = new Map<string, Loaded>();
 
@@ -108,6 +119,7 @@ export const createNetworkService = (deps: {
       role: agent.role,
       base: baseAllowlist(agent.cli, registry.get(projectId).remoteUrl),
       network: effective(projectId),
+      stackDomains: stackOf(projectId),
       grants: runtime.engine.state("grants"),
       now: clock.now().toISOString(),
     });

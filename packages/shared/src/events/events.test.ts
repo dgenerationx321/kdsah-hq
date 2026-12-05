@@ -53,6 +53,8 @@ const ADR_0007_EVENT_TYPES = [
   "credential.issued",
   "account.signin",
 ];
+/** Stack domains decided at setup (OQ-20, ADR 0065). */
+const ADR_0065_EVENT_TYPES = ["stack.domains.decided"];
 
 /** The lead's draft plan (ADR 0025). */
 const ADR_0025_EVENT_TYPES = [
@@ -91,6 +93,7 @@ describe("event catalogue", () => {
         ...SPEC_EVENT_TYPES,
         ...ADR_0002_EVENT_TYPES,
         ...ADR_0007_EVENT_TYPES,
+        ...ADR_0065_EVENT_TYPES,
         ...ADR_0025_EVENT_TYPES,
       ].sort(),
     );
