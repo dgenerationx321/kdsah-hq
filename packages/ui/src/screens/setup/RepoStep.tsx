@@ -70,13 +70,25 @@ const TokenSelect = ({
   );
 };
 
+/** The host of a remote address, for the sentence asking for its token. */
+const hostOf = (remote: string): string => {
+  try {
+    return new URL(remote).host;
+  } catch {
+    return /@([^:/]+)[:/]/u.exec(remote)?.[1] ?? remote;
+  }
+};
+
 /** The connected repository: its token's access, one-click protection, and its detected stack. */
 const Connected = ({
   project,
   onChanged,
+  onToken,
 }: {
   project: NonNullable<SetupStateView["project"]>;
   onChanged: () => void;
+  /** A token was connected: the wizard reads its state again. */
+  onToken: () => void;
 }) => {
   const t = useT();
   const hq = useHq();
@@ -144,6 +156,18 @@ const Connected = ({
       </p>
       {project.remoteUrl === undefined ? (
         <p className="max-w-prose text-xs text-accent">{t("setup.repo.noRemote")}</p>
+      ) : !project.gitToken ? (
+        // Registered from a folder or the CLI: no token was asked for yet (ADR 0070).
+        <div className="flex flex-col gap-3" data-testid="setup-repo-needs-token">
+          <p className="max-w-prose text-sm text-accent" role="status">
+            {t("setup.repo.needsToken", { host: hostOf(project.remoteUrl) })}
+          </p>
+          <ConnectAccount
+            providers={project.provider === "gitlab" ? ["gitlab"] : ["github"]}
+            projectId={project.id}
+            onConnected={onToken}
+          />
+        </div>
       ) : (
         <div className="flex flex-col gap-3">
           <div className="flex flex-wrap gap-2">
@@ -189,10 +213,13 @@ const Connected = ({
 export const RepoStep = ({
   state,
   onProject,
+  onChanged,
   onNext,
 }: {
   state: SetupStateView | undefined;
   onProject: (projectId: string | undefined) => void;
+  /** Something the wizard reads changed (a token was connected). */
+  onChanged: () => void;
   onNext: () => void;
 }) => {
   const t = useT();
@@ -286,7 +313,7 @@ export const RepoStep = ({
     <StepFrame
       titleKey="setup.step.repo"
       leadKey="setup.repo.lead"
-      done={project !== undefined}
+      done={project?.gitToken === true}
       onNext={onNext}
     >
       {project !== undefined ? (
@@ -295,6 +322,7 @@ export const RepoStep = ({
           onChanged={() => {
             onProject(undefined);
           }}
+          onToken={onChanged}
         />
       ) : (
         <div className="flex flex-col gap-4">

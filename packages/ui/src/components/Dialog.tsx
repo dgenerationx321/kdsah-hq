@@ -24,9 +24,9 @@ export const Dialog = ({
 }) => (
   <Radix.Root open={open} onOpenChange={onOpenChange}>
     <Radix.Portal>
-      <Radix.Overlay className="fixed inset-0 bg-shadow/70" />
+      <Radix.Overlay className="fixed inset-0 z-50 bg-shadow/70" />
       <Radix.Content
-        className="hud-panel fixed top-1/2 left-1/2 max-h-[90vh] w-[min(92vw,480px)] -translate-x-1/2 -translate-y-1/2"
+        className="hud-panel fixed top-1/2 z-50 left-1/2 max-h-[90vh] w-[min(92vw,480px)] -translate-x-1/2 -translate-y-1/2"
         onOpenAutoFocus={(event) => {
           if (initialFocus?.current == null) return;
           event.preventDefault();

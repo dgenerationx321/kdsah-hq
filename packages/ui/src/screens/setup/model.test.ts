@@ -21,7 +21,13 @@ const state = (over: Partial<SetupStateView> = {}): SetupStateView => ({
   ...over,
 });
 
-const project = { id: "shop-7f3a2c", name: "shop", inputs: 0, runsAgents: true };
+const project = {
+  id: "shop-7f3a2c",
+  name: "shop",
+  inputs: 0,
+  runsAgents: true,
+  gitToken: true,
+};
 const noStack: StackView = { stacks: [], domains: [] };
 
 describe("setup wizard model", () => {
@@ -56,6 +62,13 @@ describe("setup wizard model", () => {
     expect(isDone("stack", facts)).toBe(false);
     expect(isDone("passkey", facts)).toBe(false);
     expect(allRequiredDone(facts)).toBe(false);
+  });
+
+  it("a repository on GitHub or GitLab is not connected until a token for it is (ADR 0070)", () => {
+    const noToken = state({ project: { ...project, gitToken: false } });
+    expect(isDone("repo", { state: noToken })).toBe(false);
+    expect(blockedBy("prd", { state: noToken })).toBe("repo");
+    expect(isDone("repo", { state: state({ project }) })).toBe(true);
   });
 
   it("the stack and PRD steps need a project; the stack step also needs the passkey", () => {

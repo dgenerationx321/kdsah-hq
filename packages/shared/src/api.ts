@@ -586,6 +586,13 @@ export interface SetupStateView {
     inputs: number;
     /** Whether HQ runs agents for it (a GitHub or GitLab remote it can reach). */
     runsAgents: boolean;
+    /**
+     * Whether a GitHub or GitLab token this project may use is connected for its remote's host (the
+     * repo step is not done without one, ADR 0070). Always true for a project with no such remote.
+     */
+    gitToken: boolean;
+    /** Why HQ cannot run the project's agents right now (its last recovery error), if it cannot. */
+    blocked?: string;
     /** The newest setup test run (OQ-32), if one was started. */
     testRun?: SetupTestRunView;
   };

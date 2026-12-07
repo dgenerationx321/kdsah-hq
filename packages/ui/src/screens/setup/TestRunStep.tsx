@@ -109,6 +109,23 @@ export const TestRunStep = ({
           <p className="text-sm" role="status">
             {t(STATUS_TEXT[run.status], { pr: run.prNumber ?? "" })}
           </p>
+          {project?.blocked === undefined ? null : (
+            // Why nothing moves (ADR 0070): the supervisor's last recovery error, in HQ's own words.
+            <p className="max-w-prose text-sm text-accent" data-testid="setup-testrun-blocked">
+              {t("setup.testrun.blockedBy", { reason: project.blocked })}
+            </p>
+          )}
+          {(run.status === "todo" || run.status === "assigned") && project !== undefined ? (
+            <p className="max-w-prose text-xs text-text-muted">
+              {t("setup.testrun.signInHint")}{" "}
+              <Link
+                href={projectPath(project.id, "team")}
+                className="text-accent underline underline-offset-2"
+              >
+                {t("setup.testrun.openTeam")}
+              </Link>
+            </p>
+          ) : null}
           {run.status === "ready_to_merge" && project !== undefined ? (
             <Link
               href={projectPath(project.id, "inbox")}

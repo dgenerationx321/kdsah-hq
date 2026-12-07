@@ -15,10 +15,12 @@ import {
   createLocalBareGitProvider,
 } from "@kdsah-hq/adapters-git/testing";
 import {
+  HqError,
   parseEvent,
   type ActionRow,
   type HqEvent,
   type RegisterProjectResult,
+  type SetupStateView,
 } from "@kdsah-hq/shared";
 import { EVENT_FIXTURES } from "@kdsah-hq/shared/testing";
 import { loadRole } from "@kdsah-hq/skills";
@@ -1015,6 +1017,47 @@ describe("recovery retry", () => {
       (e) => e.type === "agent.state" && e.restarted === true,
     );
     expect(restarts).toHaveLength(1);
+  });
+  it("says why a project waits while its recovery keeps failing, and stops once it works (ADR 0070)", async () => {
+    const s = await setup();
+    await s.daemon.stop();
+    let failing = true;
+    const wiring: AgentWiring = {
+      ...s.wiring,
+      forProject: (projectId, tokens) => {
+        const runtime = s.wiring.forProject(projectId, tokens);
+        if (runtime === undefined) return undefined;
+        const listPullRequests = runtime.provider.listPullRequests.bind(runtime.provider);
+        return {
+          ...runtime,
+          provider: {
+            ...runtime.provider,
+            listPullRequests: () =>
+              failing
+                ? Promise.reject(
+                    new HqError("NOT_FOUND", "No github.com token is connected for this project"),
+                  )
+                : listPullRequests(),
+          },
+        };
+      },
+    };
+    const again = await h.daemon(s.home, { port: s.port, agents: wiring });
+    // The first request may meet a keep-alive socket of the stopped daemon on the same port: ask again.
+    const blocked = async (): Promise<string | undefined | null> => {
+      try {
+        const res = await h.api(again, `/api/setup/state?project=${s.projectId}`);
+        return ((await res.json()) as SetupStateView).project?.blocked;
+      } catch {
+        return null;
+      }
+    };
+    await until(
+      async () => (await blocked()) === "No github.com token is connected for this project",
+      "the state to say why the project waits",
+    );
+    failing = false;
+    await until(async () => (await blocked()) === undefined, "the reason to clear after recovery");
   });
 });
 
