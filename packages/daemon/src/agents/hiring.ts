@@ -72,6 +72,8 @@ export const hiringStep = (
     milestones: engine.state("milestones"),
     gateRuns: engine.state("gateRuns"),
     accounts,
+    // Each project's team gets its own names (ADR 0071).
+    nameSeed: project.projectId,
     // An input for the spec, or the setup test run (OQ-32, ADR 0067), each needs the lead.
     leadWanted:
       (engine.state("spec").current?.inputs.length ?? 0) > 0 ||
