@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AgentRow, ApprovedTeamRow, MilestoneRow, TaskRow } from "@kdsah-hq/shared";
-import { reconcileTeam } from "./hiring.js";
+import { AGENT_NAMES, LEAD_NAME, namesFor, reconcileTeam } from "./hiring.js";
 
 /** P2-09: hiring and retiring to match the approved team (§1.9; ADR 0037). */
 
@@ -230,7 +230,7 @@ describe("reconcileTeam", () => {
       accounts: [{ id: "acc_o", cli: "codex" }],
     });
     expect(plan.hires).toEqual([
-      { agentId: "leela", name: "Leela", role: "lead", cli: "codex", accountId: "acc_o" },
+      { agentId: "deepak", name: "Deepak", role: "lead", cli: "codex", accountId: "acc_o" },
     ]);
     // Never a second lead, and a lead whose start failed is started again.
     const again = reconcileTeam({
@@ -240,5 +240,38 @@ describe("reconcileTeam", () => {
       leadWanted: true,
     });
     expect(again).toMatchObject({ hires: [], restart: ["leela"] });
+  });
+});
+
+describe("agent names (ADR 0071)", () => {
+  it("the lead is always Deepak", () => {
+    expect(LEAD_NAME).toBe("Deepak");
+    expect(AGENT_NAMES).not.toContain(LEAD_NAME);
+  });
+
+  it("each project gives HQ's names in its own order, the same on every pass", () => {
+    const a = namesFor("shop-7f3a2c");
+    expect(namesFor("shop-7f3a2c")).toEqual(a);
+    expect([...a].sort()).toEqual([...AGENT_NAMES].sort());
+    expect(namesFor("blog-1b2c3d")).not.toEqual(a);
+    expect(namesFor(undefined)).toEqual(AGENT_NAMES);
+    // Across many projects the first hire is not always the same name.
+    const firsts = new Set(Array.from({ length: 40 }, (_, i) => namesFor(`p-${String(i)}`)[0]));
+    expect(firsts.size).toBeGreaterThan(10);
+  });
+
+  it("a team hired with a seed takes the first free names in the project's order", () => {
+    const order = namesFor("shop-7f3a2c");
+    const plan = reconcileTeam({
+      ...base,
+      team: team([{ role: "backend-dev", count: 3 }]),
+      nameSeed: "shop-7f3a2c",
+      leadWanted: true,
+      agents: {},
+    });
+    const names = plan.hires.map((h) => h.name);
+    expect(names).toHaveLength(4);
+    expect(names[0]).toBe("Deepak");
+    expect(names.slice(1)).toEqual(order.slice(0, names.length - 1));
   });
 });

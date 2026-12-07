@@ -32,6 +32,11 @@ export interface HiringInput {
   accounts?: readonly { id: string; cli: "claude-code" | "codex" }[];
   /** The project has an input (ADR 0039): it needs a lead, hired before any team. */
   leadWanted?: boolean;
+  /**
+   * Varies the order HQ's names are given in (ADR 0071): the project id, so each project's team has
+   * its own names while staying the same on every pass. Absent: the list's own order.
+   */
+  nameSeed?: string;
 }
 
 export interface HiringPlan {
@@ -44,9 +49,13 @@ export interface HiringPlan {
   restart: string[];
 }
 
+/** The lead's name in every project (ADR 0071, the user's choice); its id is `deepak`. */
+export const LEAD_NAME = "Deepak";
+
 /**
  * Names HQ gives agents the user did not name (ADR 0037): short, distinct, easy to tell apart in the
- * office and in messages. The first unused one is taken; past the list, a number is added.
+ * office and in messages. The first unused one in the project's order (`nameSeed`, ADR 0071) is taken;
+ * past the list, a number is added.
  */
 export const AGENT_NAMES: readonly string[] = [
   "Meera",
@@ -80,6 +89,40 @@ export const AGENT_NAMES: readonly string[] = [
   "Farhan",
   "Pooja",
 ];
+
+/** FNV-1a of a string: a small, stable number for seeding (pure, no crypto needed). */
+const hash = (text: string): number => {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i += 1) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h;
+};
+
+/**
+ * HQ's names in a project's own order (ADR 0071): a Fisher–Yates shuffle driven by a small PRNG
+ * (mulberry32) seeded from the project id — the same order on every pass, a different one per project.
+ */
+export const namesFor = (seed: string | undefined): readonly string[] => {
+  if (seed === undefined) return AGENT_NAMES;
+  let state = hash(seed);
+  const next = (): number => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296;
+  };
+  const names = [...AGENT_NAMES];
+  for (let i = names.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(next() * (i + 1));
+    const a = names[i] ?? "";
+    names[i] = names[j] ?? "";
+    names[j] = a;
+  }
+  return names;
+};
 
 /**
  * `Meera Shah` → `meera-shah`, `Renée` → `renee`: the id HQ would like for a name, or undefined when the
@@ -155,14 +198,15 @@ export const reconcileTeam = (input: HiringInput): HiringPlan => {
       if (!takenIds.has(id)) return id;
     }
   };
-  /** The user's name when it is free (any script), else the first free name of HQ's list. */
+  const pool = namesFor(input.nameSeed);
+  /** The user's name when it is free (any script), else the first free name in the project's order. */
   const nextName = (wanted: string | undefined): string => {
     if (wanted !== undefined && !takenNames.has(wanted.toLowerCase())) return wanted;
-    for (const name of AGENT_NAMES) {
+    for (const name of pool) {
       if (!takenNames.has(name.toLowerCase())) return name;
     }
     for (let i = 2; ; i += 1) {
-      const name = `${AGENT_NAMES[0] ?? "Agent"} ${String(i)}`;
+      const name = `${pool[0] ?? "Agent"} ${String(i)}`;
       if (!takenNames.has(name.toLowerCase())) return name;
     }
   };
@@ -181,7 +225,7 @@ export const reconcileTeam = (input: HiringInput): HiringPlan => {
   const lead = all.find((a) => a.role === "lead" && ACTIVE(a));
   if (lead === undefined && input.leadWanted === true) {
     const cli = input.accounts?.[0]?.cli ?? "claude-code";
-    const name = nextName("Leela");
+    const name = nextName(LEAD_NAME);
     const agentId = idFor(name);
     takenNames.add(name.toLowerCase());
     takenIds.add(agentId);
