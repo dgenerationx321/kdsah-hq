@@ -20,6 +20,7 @@ import json
 import os
 import re
 import sys
+import threading
 import urllib.error
 import urllib.request
 
@@ -29,9 +30,8 @@ AGENT_ID = re.compile(r"^[a-z][a-z0-9-]{1,31}$")
 
 
 def emit(value):
-    sys.stdout.buffer.write(
-        (json.dumps(value, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
-    )
+    # ASCII-escaped JSON: a lone surrogate in a tool input can never make encoding fail.
+    sys.stdout.buffer.write((json.dumps(value, separators=(",", ":")) + "\n").encode("utf-8"))
     sys.stdout.flush()
 
 
@@ -65,7 +65,7 @@ def read_token(path):
 
 def read_stdin():
     try:
-        return sys.stdin.buffer.read().decode("utf-8")
+        return sys.stdin.buffer.read().decode("utf-8", errors="replace")
     except Exception:
         return ""
 
@@ -73,14 +73,21 @@ def read_stdin():
 def session_context(token_file):
     parts = []
     role = os.path.join(os.path.dirname(token_file), "..", "..", ROLE_FILE)
-    if os.path.exists(role):
-        with open(role, encoding="utf-8") as handle:
+    try:
+        with open(role, encoding="utf-8", errors="replace") as handle:
             parts.append(handle.read())
+    except OSError:
+        pass
     resume = os.environ.get("HQ_RESUME_PROMPT")
     if resume is None:
         encoded = os.environ.get("HQ_RESUME_PROMPT_B64")
         if encoded is not None:
-            resume = base64.b64decode(encoded).decode("utf-8")
+            # Lenient like Node's Buffer.from: bad padding never costs the agent its role.
+            try:
+                padded = encoded + "=" * (-len(encoded) % 4)
+                resume = base64.b64decode(padded).decode("utf-8", errors="replace")
+            except Exception:
+                resume = None
     if resume:
         parts.append("## Where you left off\n\n" + resume)
     return "\n\n".join(parts) if parts else None
@@ -98,9 +105,14 @@ def with_session_context(decision, context):
     return result
 
 
+def reject_constant(name):
+    raise ValueError(name)
+
+
 def parse_json(raw):
     try:
-        return json.loads(raw)
+        # NaN and Infinity are not JSON (Node refuses them too).
+        return json.loads(raw, parse_constant=reject_constant)
     except Exception:
         return None
 
@@ -113,7 +125,7 @@ def run():
     base = re.sub(r"/+$", "", hq_url)
     if (
         token is None
-        or not AGENT_ID.match(agent_id)
+        or not AGENT_ID.fullmatch(agent_id)
         or not re.match(r"^https?://", base)
         or hook == ""
     ):
@@ -124,13 +136,14 @@ def run():
     payload.pop("tool_response", None)
     request = urllib.request.Request(
         base + "/hooks/" + agent_id + "/" + hook,
-        data=json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"),
+        data=json.dumps(payload, separators=(",", ":")).encode("utf-8"),
         headers={"authorization": "Bearer " + token, "content-type": "application/json"},
         method="POST",
     )
     try:
         with urllib.request.urlopen(request, timeout=TIMEOUT_S) as response:
-            body = parse_json(response.read().decode("utf-8"))
+            status = response.status
+            body = parse_json(response.read().decode("utf-8", errors="replace"))
     except urllib.error.HTTPError as error:
         if hook == "PreToolUse":
             try:
@@ -146,7 +159,7 @@ def run():
         return
     if body is None:
         if hook == "PreToolUse":
-            deny("KDSah-HQ refused the hook (200)")
+            deny("KDSah-HQ refused the hook (" + str(status) + ")")
         return
     decision = as_record(body)
     if hook == "SessionStart":
@@ -157,4 +170,15 @@ def run():
         emit(decision)
 
 
+def deadline():
+    # A total deadline like Node's AbortSignal.timeout: urllib's timeout is per socket operation, and the
+    # CLI kills a hook after 60 s and then runs the tool unguarded, so give up first, failing closed.
+    if len(sys.argv) > 4 and sys.argv[4] == "PreToolUse":
+        deny("KDSah-HQ cannot be reached, so no tool may run; wait for it to come back.")
+    os._exit(0)
+
+
+timer = threading.Timer(TIMEOUT_S, deadline)
+timer.daemon = True
+timer.start()
 run()

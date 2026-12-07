@@ -17,7 +17,14 @@ export {
   type ClaudeCodeAdapterOptions,
 } from "./claude-code/adapter.js";
 export { claudeConfigPath, setClaudeFolderTrust, trustKey } from "./claude-code/trust.js";
-export { bridgeCommand, hookBridgeBin, tokenFilePath, writeTokenFile } from "./bridge/config.js";
+export {
+  bridgeCommand,
+  hookBridgeBin,
+  hostPathFromVm,
+  tokenFilePath,
+  vmPath,
+  writeTokenFile,
+} from "./bridge/config.js";
 export {
   CODEX_FIRST_PROMPT,
   CODEX_HOOKS,

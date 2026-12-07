@@ -359,8 +359,10 @@ const BRIDGES: { name: string; command: () => string[] }[] = [
     : [
         {
           name: "python3",
+          // Isolated mode, as the VM launcher runs it.
           command: () => [
             python3,
+            "-I",
             fileURLToPath(new URL("../../vm/hook-bridge.py", import.meta.url)),
           ],
         },
@@ -482,6 +484,14 @@ describe.each(BRIDGES)("hook bridge ($name)", ({ command }) => {
       { HQ_RESUME_PROMPT_B64: Buffer.from("Line one\nLine two").toString("base64") },
     );
     expect(encoded.stdout).toContain("Line one\\nLine two");
+    // A damaged value never costs the agent its role.
+    const damaged = await runBridge(
+      { hqUrl: hq.url, tokenFile },
+      "SessionStart",
+      payloads.SessionStart,
+      { HQ_RESUME_PROMPT_B64: "%%%not base64" },
+    );
+    expect(damaged.stdout).toContain("the role");
   });
 
   it("refuses tool use when its token file is damaged or the agent id is not valid", async () => {

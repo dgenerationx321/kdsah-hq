@@ -30,8 +30,26 @@ HQ is reached from the VM through the sandbox's HTTP proxy (`HTTP_PROXY`, `NO_PR
    skipped only where no Python 3 exists, the bare-Linux CI image).
 3. Paths given to the VM go through `vmPath()`: on a Windows host `D:\a\b` becomes `/d/a/b`; elsewhere
    unchanged. The bridge, the launcher and the token file in both adapters (Claude Code and Codex) use it.
-4. The files live in `packages/adapters-agent/vm/` (shipped with the package) and are copied into the
+4. The guard judges an sbx agent's paths where they lead on the host: `hostPathFromVm()` (the inverse,
+   `/d/a/b` → `D:`) is applied to the hook's `cwd` and to the files a Read/Write names before they
+   are resolved; VM-only paths (`/tmp`) and relative ones are left as they are. Checked: a write in the
+   agent's task is allowed, outside its files or in HQ's home is refused.
+5. The Python bridge runs isolated (`python3 -I`: no script folder, user site or `PYTHON*` variables on
+   its path), has a total 30 s deadline (a timer that denies and exits, as Node's `AbortSignal.timeout`),
+   escapes non-ASCII JSON, and never loses the role to a damaged resume value. The copies written into
+   the workspace are always LF (a CRLF launcher is a syntax error in the VM's `sh`).
+6. The files live in `packages/adapters-agent/vm/` (shipped with the package) and are copied into the
    clone's git dir when the agent's config is written, as the Node copy was.
+
+## Not solved here (follow-ups)
+
+- **Git hooks in the VM.** HQ's git hooks (`core.hooksPath`) point at host paths and run with Node: on a
+  Windows host the folder does not exist in the VM, so git runs no hooks; on macOS and Linux the shims
+  fail (no Node), which blocks commits. The guard and the server-side checks still apply, but the git
+  layer needs the same treatment (VM paths and a runner without Node). Until then sbx agents are not
+  ready for real work; Lite is.
+- **A Node without the proxy.** The launcher prefers Node when the image has one; a Node that does not
+  honour the proxy variables would fail closed on every tool. No current template has Node.
 
 ## Consequences
 

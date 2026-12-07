@@ -1,4 +1,4 @@
-import { chmodSync, copyFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -108,6 +108,21 @@ export const vmPath = (hostPath: string, platform: NodeJS.Platform = process.pla
 };
 
 /**
+ * The inverse of `vmPath` (ADR 0069): a path an sbx agent reports (its cwd, a file it names) as the
+ * Windows host sees it — `/d/a/b` becomes `D:\a\b`. Anything else (a VM-only path such as `/tmp`, a
+ * relative path) is returned as it is; on macOS and Linux every path is the same.
+ */
+export const hostPathFromVm = (
+  path: string,
+  platform: NodeJS.Platform = process.platform,
+): string => {
+  if (platform !== "win32") return path;
+  const drive = /^\/([A-Za-z])(\/.*)?$/u.exec(path);
+  if (drive === null) return path;
+  return `${(drive[1] ?? "").toUpperCase()}:${(drive[2] ?? "/").replaceAll("/", "\\")}`;
+};
+
+/**
  * For an agent that runs inside an sbx VM (ADR 0019, ADR 0069): HQ's install paths do not exist there,
  * so the dependency-free hook bridge (its Node and Python 3 copies) and a launcher are copied into the
  * clone's git dir. Returns how the hook command runs it, with paths as the VM sees them.
@@ -120,7 +135,11 @@ export const copyBridgeInto = (
   const target = join(workspace, VM_BRIDGE);
   mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
   copyFileSync(bridgePath, target);
-  copyFileSync(vmFile("hook-bridge.py"), join(workspace, VM_BRIDGE_PY));
-  copyFileSync(vmFile("hook-bridge.sh"), join(workspace, VM_LAUNCHER));
+  // Always LF: the VM's sh refuses a launcher with CRLF line ends (a Windows checkout could have them).
+  const lf = (name: string, to: string): void => {
+    writeFileSync(to, readFileSync(vmFile(name), "utf8").replaceAll("\r\n", "\n"));
+  };
+  lf("hook-bridge.py", join(workspace, VM_BRIDGE_PY));
+  lf("hook-bridge.sh", join(workspace, VM_LAUNCHER));
   return { nodePath: "sh", bridgePath: vmPath(join(workspace, VM_LAUNCHER), platform) };
 };

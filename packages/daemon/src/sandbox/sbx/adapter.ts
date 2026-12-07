@@ -181,7 +181,7 @@ const SBX_AGENT: Readonly<Record<Agent["cli"], string>> = {
 
 /**
  * sbx mode (§1.6, §1.7, ADR 0019): each agent runs in its own Docker Sandbox (a microVM), the hard
- * boundary. The workspace is mounted at the same path; the network policy is deny-by-default (the
+ * boundary. The workspace is mounted at the same path (on a Windows host at `/d/…`, ADR 0069); the network policy is deny-by-default (the
  * global `deny-all` preset) with the agent's merged allowlist plus HQ itself (`localhost:<port>`,
  * reached as `host.docker.internal`); secrets live in sbx's store and its proxy injects them, so the
  * agent never holds them.

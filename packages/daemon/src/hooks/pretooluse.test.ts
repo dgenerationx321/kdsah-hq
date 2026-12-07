@@ -1,6 +1,7 @@
 import { mkdirSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { vmPath } from "@kdsah-hq/adapters-agent";
 import { mintAgentToken } from "../agents/tokens.js";
 import { createAgentWorld, fixtureEvent } from "../testing/agent-world.js";
 import { createHarness } from "../testing/harness.js";
@@ -55,6 +56,42 @@ describe("PreToolUse hook (§1.8)", () => {
         taskId: "M1-T01",
       }),
     ]);
+  });
+
+  it("judges an sbx agent's paths where they lead on the host (ADR 0069)", async () => {
+    const w = await createAgentWorld(h);
+    // An sbx agent with its own task; it names paths as its VM sees them.
+    const { token, tokenHash } = mintAgentToken();
+    w.runtime.store.appendMany(
+      [
+        fixtureEvent("agent.hired", {
+          agentId: "zoya",
+          name: "Zoya",
+          role: "frontend-dev",
+          sandboxMode: "sbx",
+          tokenHash,
+        }),
+        fixtureEvent("task.created", { taskId: "M1-T02", files: ["src/zoya.txt"] }),
+        fixtureEvent("task.assigned", { taskId: "M1-T02", agentId: "zoya" }),
+      ],
+      { actor: "hq" },
+    );
+    const ws = w.workspaceOf("zoya");
+    mkdirSync(join(ws, "src"), { recursive: true });
+    const inVm = vmPath(ws);
+    const write = async (file: string): Promise<string | undefined> => {
+      const res = await w.hook("zoya", "PreToolUse", token, {
+        tool_name: "Write",
+        cwd: inVm,
+        tool_input: { file_path: file },
+      });
+      return ((await res.json()) as Deny).hookSpecificOutput?.permissionDecision;
+    };
+    expect(await write(`${inVm}/src/zoya.txt`)).toBe("allow");
+    expect(await write("src/zoya.txt")).toBe("allow");
+    // Outside its task's files, or outside its workspace: still refused.
+    expect(await write(`${inVm}/src/other.txt`)).toBe("deny");
+    expect(await write(`${vmPath(w.home.root)}/settings.json`)).toBe("deny");
   });
 
   it("checks a Codex apply_patch and keeps the lead from writing code", async () => {
