@@ -33,6 +33,7 @@ const run = (home: string, cwd: string, args: string[]): Promise<Run> =>
           ...process.env,
           KDSAH_HQ_HOME: home,
           KDSAH_HQ_KEYCHAIN_CHECK: "skip",
+          KDSAH_HQ_BROWSER: "none",
           // Never the developer's real Claude Code config (OQ-14 writes folder trust there).
           CLAUDE_CONFIG_DIR: join(home, "claude-config"),
         },

@@ -180,7 +180,7 @@ export const createGateWorld = async (name: string) => {
   const startDaemonOnce = async (): Promise<void> => {
     const out = openSync(daemonLog, "a");
     const child = spawn(process.execPath, [DAEMON, configPath], {
-      env: { ...process.env, KDSAH_HQ_HOME: home },
+      env: { ...process.env, KDSAH_HQ_HOME: home, KDSAH_HQ_BROWSER: "none" },
       stdio: ["ignore", out, out],
       windowsHide: true,
     });
@@ -279,7 +279,7 @@ export const createGateWorld = async (name: string) => {
           [CLI, ...args],
           {
             cwd: repo,
-            env: { ...process.env, KDSAH_HQ_HOME: home },
+            env: { ...process.env, KDSAH_HQ_HOME: home, KDSAH_HQ_BROWSER: "none" },
             timeout: 60_000,
             windowsHide: true,
           },

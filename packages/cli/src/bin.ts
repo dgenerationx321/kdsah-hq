@@ -9,4 +9,5 @@ process.exitCode = await runCli(process.argv.slice(2), {
   home: resolveHome(),
   cwd: process.cwd(),
   cliVersion: CLI_VERSION,
+  noBrowser: process.env.KDSAH_HQ_BROWSER === "none",
 });

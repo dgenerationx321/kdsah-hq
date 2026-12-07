@@ -13,7 +13,23 @@ import type { CliIo } from "./io.js";
 
 /** `POST /api/emergency-stop` and `/api/projects/:id/emergency-stop` (ADR 0031). */
 const EmergencyStopSchema = z.object({ stopped: z.array(z.string()), failed: z.array(z.string()) });
-const BrowserLinkSchema = z.object({ url: z.string().startsWith("http://localhost:") });
+const BrowserLinkSchema = z.object({
+  url: z.string().startsWith("http://localhost:"),
+  appUrl: z.string().startsWith("http://localhost:"),
+});
+const SetupFirstRunSchema = z.object({ firstRun: z.boolean() });
+
+/**
+ * Where `kdsah-hq` opens the browser (§1.4 step 2, ADR 0068): the setup wizard for this project on a
+ * first run, otherwise the project itself. The browser token stays in the fragment.
+ */
+export const projectLink = (appUrl: string, projectId: string, firstRun: boolean): string => {
+  const link = new URL(appUrl);
+  const id = encodeURIComponent(projectId);
+  link.pathname = firstRun ? "/setup" : `/p/${id}`;
+  link.search = firstRun ? `?project=${id}` : "";
+  return link.toString();
+};
 
 const PasskeyResetSchema = z.object({
   reset: z.literal(true),
@@ -31,6 +47,8 @@ export interface CliDeps {
   checkEnv?: CheckEnv;
   /** Opens a URL in the browser (tests inject one); default: the OS opener, no shell. */
   openUrl?: (url: string) => Promise<boolean>;
+  /** `KDSAH_HQ_BROWSER=none`: `open` never starts a browser (scripts, CI, a machine with no screen). */
+  noBrowser?: boolean;
 }
 
 const DEFAULT_PORT = 7420;
@@ -79,6 +97,21 @@ export const runCli = async (argv: readonly string[], deps: CliDeps): Promise<nu
         const { project, created } = await openProject(io, info, deps.cwd, args.onRemoteExists);
         io.out(`${created ? "Registered" : "Opened"} project ${project.id} (${project.name})`);
         io.out(`${started ? "Started daemon" : "Daemon"}: http://127.0.0.1:${String(info.port)}`);
+        if (deps.noBrowser === true) return 0;
+        const { appUrl } = await callOk(BrowserLinkSchema, info, "/api/browser-link");
+        const { firstRun } = await callOk(SetupFirstRunSchema, info, "/api/setup/state");
+        const link = projectLink(appUrl, project.id, firstRun);
+        if (await (deps.openUrl ?? openInBrowser)(link)) {
+          io.out(
+            firstRun ? "Opened the setup wizard in your browser." : "Opened HQ in your browser.",
+          );
+          return 0;
+        }
+        // The link holds this session's browser token: shown only on the user's own terminal.
+        io.out(
+          "Could not open a browser. Open this link yourself (keep it private, it works until HQ restarts):",
+        );
+        io.out(link);
         return 0;
       }
       case "list": {
