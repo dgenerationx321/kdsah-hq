@@ -159,7 +159,10 @@ export const registerSetupRoutes = (app: FastifyInstance, deps: SetupRouteDeps):
       ) === undefined
     ) {
       throw new HqError("CONFLICT", `Connect a ${location.host} token for this repository first`, {
-        fix: "Open the Repository step and connect a token with Contents and Pull requests (read and write).",
+        fix:
+          location.kind === "gitlab"
+            ? "Open the Repository step and connect a project access token with the api and write_repository scopes."
+            : "Open the Repository step and connect a fine-grained token with Contents and Pull requests (read and write).",
       });
     }
     if (!deps.hasPasskey()) {

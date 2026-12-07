@@ -866,6 +866,8 @@ export const hi: Messages = {
     "इस रिपॉज़िटरी का अभी कोई GitHub या GitLab पता नहीं है। पता जुड़ने पर एजेंट शुरू होंगे (https origin जोड़ें)।",
   "setup.repo.needsToken":
     "टोकन के बिना HQ {host} तक नहीं पहुँच सकता, इसलिए एजेंट शुरू नहीं होंगे। इस रिपॉज़िटरी के लिए एक टोकन जोड़ें: सिर्फ़ इसी रिपॉज़िटरी का fine-grained टोकन, जिसमें Contents और Pull requests को Read and write दिया हो।",
+  "setup.repo.needsTokenGitlab":
+    "टोकन के बिना HQ {host} तक नहीं पहुँच सकता, इसलिए एजेंट शुरू नहीं होंगे। इस रिपॉज़िटरी के लिए एक टोकन जोड़ें: api और write_repository स्कोप वाला project access token।",
   "setup.repo.checkAccess": "टोकन की पहुँच जाँचें",
   "setup.repo.protect": "{branch} को सुरक्षित करें",
   "setup.repo.canPush": "ब्रांच पुश कर सकता है",

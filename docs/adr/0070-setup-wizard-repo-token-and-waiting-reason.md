@@ -20,11 +20,14 @@ order, so the Office HUD (`z-10`) covered the agent sheet.
    remote. The repository step is done only with it, so the steps after it (stack, test run, PRD) say the
    repository step comes first.
 2. The connected-repository view, when the token is missing, says so and shows the connect form for that
-   provider, limited to this project by default.
+   provider, with "this project only" ticked and, for a self-hosted GitLab, the instance address filled in
+   from the remote; the wording names GitHub's fine-grained token or GitLab's project access token.
 3. `POST …/setup/test-run` refuses without that token, before its other checks (the repository step comes
    first in the wizard).
 4. `AgentSupervisor.recoveryError(projectId)`: the last recovery error while recovery keeps failing (HQ's
-   own message for an `HqError`, a generic sentence otherwise, so nothing from a provider is echoed).
+   own message for an `HqError` — which may quote a git host's own error text, never a credential, as HTTP
+   errors already do — and a generic sentence otherwise). Only recovery errors are kept; a reconcile
+   failure of a project registered while the daemon runs is not shown (a known limit).
    `SetupStateView.project.blocked` carries it; the test-run step shows "HQ is waiting: …".
 5. While the test run waits for the lead, the step says a subscription lead signs in once on the Team
    screen (Sign in agents), with a link. The AI-accounts step lists the connected accounts (name,

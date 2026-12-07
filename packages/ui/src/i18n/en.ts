@@ -882,6 +882,8 @@ export const en = {
     "This repository has no GitHub or GitLab address yet. Agents start once it has one (add an https origin).",
   "setup.repo.needsToken":
     "HQ cannot reach {host} without a token, so agents cannot start. Connect one for this repository: a fine-grained token for this repository only, with Contents and Pull requests set to Read and write.",
+  "setup.repo.needsTokenGitlab":
+    "HQ cannot reach {host} without a token, so agents cannot start. Connect one for this repository: a project access token with the api and write_repository scopes.",
   "setup.repo.checkAccess": "Check the token's access",
   "setup.repo.protect": "Protect {branch}",
   "setup.repo.canPush": "Can push branches",

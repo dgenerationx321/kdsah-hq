@@ -53,12 +53,18 @@ export const ConnectAccount = ({
   projectId,
   onConnected,
   providers = PROVIDERS,
+  defaultThisProject = false,
+  defaultBaseUrl = "",
 }: {
   /** The project a git token may be limited to; absent (the setup wizard): every project. */
   projectId?: string;
   onConnected: () => void;
   /** The providers offered (the wizard asks for AI accounts and git tokens in separate steps). */
   providers?: readonly Provider[];
+  /** Start with "this project only" ticked (a token asked for one repository, ADR 0070). */
+  defaultThisProject?: boolean;
+  /** A self-hosted GitLab address to start with (from the repository's remote). */
+  defaultBaseUrl?: string;
 }) => {
   const t = useT();
   const hq = useHq();
@@ -69,8 +75,8 @@ export const ConnectAccount = ({
     ACCOUNT_KINDS[providers[0] ?? "anthropic"][0] ?? "api_key",
   );
   const [label, setLabel] = useState("");
-  const [baseUrl, setBaseUrl] = useState("");
-  const [thisProject, setThisProject] = useState(false);
+  const [baseUrl, setBaseUrl] = useState(defaultBaseUrl);
+  const [thisProject, setThisProject] = useState(defaultThisProject);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState<ErrorText>();

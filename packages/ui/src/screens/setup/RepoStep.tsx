@@ -73,7 +73,7 @@ const TokenSelect = ({
 /** The host of a remote address, for the sentence asking for its token. */
 const hostOf = (remote: string): string => {
   try {
-    return new URL(remote).host;
+    return new URL(remote).hostname;
   } catch {
     return /@([^:/]+)[:/]/u.exec(remote)?.[1] ?? remote;
   }
@@ -160,11 +160,25 @@ const Connected = ({
         // Registered from a folder or the CLI: no token was asked for yet (ADR 0070).
         <div className="flex flex-col gap-3" data-testid="setup-repo-needs-token">
           <p className="max-w-prose text-sm text-accent" role="status">
-            {t("setup.repo.needsToken", { host: hostOf(project.remoteUrl) })}
+            {t(
+              project.provider === "gitlab"
+                ? "setup.repo.needsTokenGitlab"
+                : "setup.repo.needsToken",
+              {
+                host: hostOf(project.remoteUrl),
+              },
+            )}
           </p>
           <ConnectAccount
             providers={project.provider === "gitlab" ? ["gitlab"] : ["github"]}
             projectId={project.id}
+            defaultThisProject
+            // A self-hosted GitLab: the token is for that instance, not gitlab.com.
+            defaultBaseUrl={
+              project.provider === "gitlab" && hostOf(project.remoteUrl) !== "gitlab.com"
+                ? `https://${hostOf(project.remoteUrl)}`
+                : ""
+            }
             onConnected={onToken}
           />
         </div>

@@ -111,7 +111,12 @@ export const TestRunStep = ({
           </p>
           {project?.blocked === undefined ? null : (
             // Why nothing moves (ADR 0070): the supervisor's last recovery error, in HQ's own words.
-            <p className="max-w-prose text-sm text-accent" data-testid="setup-testrun-blocked">
+            <p
+              className="max-w-prose text-sm text-accent"
+              role="status"
+              aria-live="polite"
+              data-testid="setup-testrun-blocked"
+            >
               {t("setup.testrun.blockedBy", { reason: project.blocked })}
             </p>
           )}

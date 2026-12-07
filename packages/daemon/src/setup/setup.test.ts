@@ -318,6 +318,49 @@ describe("a repository registered without a token (ADR 0070)", () => {
     });
     expect((await state(id)).project?.gitToken).toBe(true);
   });
+  it("counts a token limited to this project, not one limited to another; a self-hosted GitLab needs its own", async () => {
+    const { call, state } = await start();
+    const shop = await h.repo("shop", "https://github.com/acme/shop.git");
+    const blog = await h.repo("blog", "https://github.com/acme/blog.git");
+    const shopId = ((await call("/api/projects", { path: shop })).body as RegisterProjectResult)
+      .project.id;
+    const blogId = ((await call("/api/projects", { path: blog })).body as RegisterProjectResult)
+      .project.id;
+    await call("/api/accounts", {
+      provider: "github",
+      kind: "pat",
+      label: "blog only",
+      secret: "ghp_testtoken1234",
+      projectId: blogId,
+    });
+    expect((await state(shopId)).project?.gitToken).toBe(false);
+    expect((await state(blogId)).project?.gitToken).toBe(true);
+
+    const own = await h.repo("own", "https://git.example.com/team/own.git");
+    const ownId = ((await call("/api/projects", { path: own })).body as RegisterProjectResult)
+      .project.id;
+    const provider = (await state(ownId)).project?.provider;
+    if (provider === "gitlab") {
+      await call("/api/accounts", {
+        provider: "gitlab",
+        kind: "pat",
+        label: "gitlab.com",
+        secret: "glpat-testtoken1234",
+      });
+      expect((await state(ownId)).project?.gitToken).toBe(false);
+      await call("/api/accounts", {
+        provider: "gitlab",
+        kind: "pat",
+        label: "ours",
+        secret: "glpat-testtoken5678",
+        baseUrl: "https://git.example.com",
+      });
+      expect((await state(ownId)).project?.gitToken).toBe(true);
+    } else {
+      // A host HQ cannot tell is GitLab is not a git provider: nothing to connect.
+      expect((await state(ownId)).project?.gitToken).toBe(true);
+    }
+  });
 });
 
 describe("access and branch protection", () => {
