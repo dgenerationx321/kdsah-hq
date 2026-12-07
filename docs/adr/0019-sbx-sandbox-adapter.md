@@ -38,7 +38,7 @@ proven at the real-account gate run. Open points the docs settle or leave open:
    `HQ_RESUME_PROMPT_B64` and the hook bridge decodes it.
 4. Agents in sbx reach HQ at `http://host.docker.internal:<port>` (adapters take `hqUrl(agent)`); their
    hooks run a copy of the dependency-free bridge (`.git/kdsah-hq/bin/hook-bridge.mjs`) with the VM's
-   `node`; Codex uses HTTP MCP with `bearer_token_env_var = "HQ_AGENT_TOKEN"`, the token arriving in the
+   `node` (amended by ADR 0069: a launcher runs Node or a Python 3 port, on the VM's paths); Codex uses HTTP MCP with `bearer_token_env_var = "HQ_AGENT_TOKEN"`, the token arriving in the
    env file (the VM cannot start HQ's stdio proxy). Inside the VM the agent's own token is readable by
    the agent — it carries only that agent's powers. Only Codex agents get it in the env file; Claude Code
    reads it from its MCP config.

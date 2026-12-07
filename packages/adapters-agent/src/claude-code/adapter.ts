@@ -3,6 +3,7 @@ import { HOOK_NAMES, type Agent, type AgentAdapter, type ModelTier } from "@kdsa
 import {
   bridgeCommand,
   copyBridgeInto,
+  vmPath,
   hookBridgeBin,
   writePrivate,
   writeTokenFile,
@@ -100,13 +101,16 @@ export const createClaudeCodeAdapter = (options: ClaudeCodeAdapterOptions): Agen
     const token = options.tokenFor(agent.id);
     const hqUrl = options.hqUrl(agent);
     const tokenFile = writeTokenFile(workspace, token);
-    // Inside an sbx VM, HQ's install paths do not exist: a copy of the bridge runs with the VM's node.
+    // Inside an sbx VM, HQ's install paths do not exist: a copy of the bridge runs there, with the VM's
+    // Node or Python 3, and every path as the VM sees it (ADR 0069).
     const sbx = agent.sandboxMode === "sbx";
-    const nodePath = sbx ? "node" : (options.nodePath ?? process.execPath);
     const hostBridge = options.bridgePath ?? hookBridgeBin();
-    const bridgePath = sbx ? copyBridgeInto(workspace, hostBridge) : hostBridge;
+    const runner = sbx
+      ? copyBridgeInto(workspace, hostBridge)
+      : { nodePath: options.nodePath ?? process.execPath, bridgePath: hostBridge };
+    const hookTokenFile = sbx ? vmPath(tokenFile) : tokenFile;
     const settings = claudeSettings((hook) =>
-      bridgeCommand({ nodePath, bridgePath, hqUrl, agentId: agent.id, tokenFile, hook }),
+      bridgeCommand({ ...runner, hqUrl, agentId: agent.id, tokenFile: hookTokenFile, hook }),
     );
     writePrivate(join(workspace, CLAUDE_SETTINGS), `${JSON.stringify(settings, null, 2)}\n`);
     writePrivate(
