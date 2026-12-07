@@ -16,6 +16,7 @@ import { parseEvent, type RegisterProjectResult } from "@kdsah-hq/shared";
 import { passThroughGateRunner } from "../flow/pass-through-gates.js";
 import { addPasskey } from "../testing/approvals-kit.js";
 import { createHarness } from "../testing/harness.js";
+import { namesFor } from "@kdsah-hq/core";
 import { hiringStep } from "./hiring.js";
 import type { AgentWiring } from "./supervisor.js";
 
@@ -96,7 +97,10 @@ const setup = async () => {
     // No more hiring or starts, then end every session and let Windows release the folders.
     if (daemon.registry.get(project.id).status === "active") daemon.registry.pause(project.id);
     for (const host of hosts) {
-      for (const id of ["asha", "kabir", "meera"]) await host.kill(id).catch(() => undefined);
+      // Every hired agent: unnamed ones take this project's names (ADR 0071), not a fixed list.
+      for (const id of Object.keys(runtime.engine.state("agents"))) {
+        await host.kill(id).catch(() => undefined);
+      }
     }
     await new Promise((resolve) => setTimeout(resolve, 1000));
   });
@@ -134,7 +138,12 @@ describe("hiring (ADR 0037)", () => {
     );
     const agents = s.runtime.engine.state("agents");
     expect(agents.asha).toMatchObject({ name: "Asha", role: "frontend-dev", sandboxMode: "lite" });
-    expect(agents.meera).toMatchObject({ name: "Meera", role: "frontend-dev" });
+    // The unnamed one gets the first free name in this project's order (ADR 0071).
+    const second = namesFor(s.runtime.projectId).find((n) => n !== "Asha") ?? "";
+    expect(Object.values(agents).find((a) => a.id !== "asha")).toMatchObject({
+      name: second,
+      role: "frontend-dev",
+    });
   });
 
   it("retires an idle agent the approved team no longer needs", async () => {
