@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { updateMachineSettings } from "@kdsah-hq/daemon";
 import { createHarness } from "@kdsah-hq/daemon/testing";
 import type { CliIo } from "./io.js";
 import { projectLink, runCli } from "./main.js";
@@ -105,6 +106,48 @@ describe("kdsah-hq in a project folder", () => {
     });
     expect(code).toBe(0);
     expect(opened).toBe(false);
+    expect(t.out.join("\n")).toMatch(/Browser not opened \(KDSAH_HQ_BROWSER=none\)/u);
+    expect(t.out.join("\n")).not.toContain(daemon.browserToken);
+  });
+
+  it("opens the project itself once the machine has finished setup", async () => {
+    const home = h.home();
+    const daemon = await h.daemon(home);
+    updateMachineSettings(home, { setup: { finishedAt: "2026-12-07T00:00:00.000Z" } });
+    const opened: string[] = [];
+    const t = io();
+    const code = await runCli([], {
+      io: t.value,
+      home,
+      cwd: repo(home.root),
+      cliVersion: "0.1.0",
+      openUrl: (url) => {
+        opened.push(url);
+        return Promise.resolve(true);
+      },
+    });
+    expect(code).toBe(0);
+    const link = new URL(opened[0] ?? "");
+    expect(link.pathname).toMatch(/^\/p\/shop-[0-9a-f]{6}$/u);
+    expect(link.search).toBe("");
+    expect(link.hash).toBe(`#t=${daemon.browserToken}`);
+    expect(t.out.join("\n")).toMatch(/Opened HQ in your browser/u);
+  });
+
+  it("still succeeds for a registered project when opening the browser fails", async () => {
+    const home = h.home();
+    const daemon = await h.daemon(home);
+    const t = io();
+    const code = await runCli([], {
+      io: t.value,
+      home,
+      cwd: repo(home.root),
+      cliVersion: "0.1.0",
+      openUrl: () => Promise.reject(new Error("opener crashed")),
+    });
+    expect(code).toBe(0);
+    expect(t.out.join("\n")).toMatch(/Registered project/u);
+    expect(t.out.join("\n")).toMatch(/Could not open the browser \(opener crashed\)/u);
     expect(t.out.join("\n")).not.toContain(daemon.browserToken);
   });
 });

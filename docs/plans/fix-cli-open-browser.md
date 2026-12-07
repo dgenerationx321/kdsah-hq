@@ -1,6 +1,6 @@
 # Fix: `kdsah-hq` opens the browser (ADR 0068)
 
-Status: Done · Branch: `fix/cli-open-browser`
+Status: In review (PR #99) · Branch: `fix/cli-open-browser`
 
 Found in the user's first local run (Windows): `kdsah-hq` started the daemon and printed
 `http://127.0.0.1:7420`, but opened no browser, and that address has no token ("This tab has no access

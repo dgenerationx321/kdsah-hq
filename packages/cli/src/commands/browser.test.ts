@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { openerFor } from "./browser.js";
+import { hasDisplay, openInBrowser, openerFor } from "./browser.js";
 
 describe("browser opener (P1-18)", () => {
   const url = "http://localhost:7420/passkeys#t=abc_-123";
@@ -16,5 +16,14 @@ describe("browser opener (P1-18)", () => {
     expect(openerFor("darwin").args(url)).toEqual([url]);
     expect(openerFor("linux")).toMatchObject({ command: "xdg-open" });
     expect(openerFor("linux").args(url)).toEqual([url]);
+  });
+
+  it("does not start xdg-open on Linux with no display, so the caller prints the link (ADR 0068)", async () => {
+    expect(hasDisplay("linux", {})).toBe(false);
+    expect(hasDisplay("linux", { DISPLAY: ":0" })).toBe(true);
+    expect(hasDisplay("linux", { WAYLAND_DISPLAY: "wayland-0" })).toBe(true);
+    expect(hasDisplay("win32", {})).toBe(true);
+    expect(hasDisplay("darwin", {})).toBe(true);
+    expect(await openInBrowser(url, "linux", {})).toBe(false);
   });
 });

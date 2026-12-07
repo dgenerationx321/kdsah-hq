@@ -1,6 +1,6 @@
 import { runSetupChecks, type CheckEnv, type HqHome } from "@kdsah-hq/daemon";
 import { z } from "zod";
-import { HqError, isHqError, ProjectSummarySchema } from "@kdsah-hq/shared";
+import { HqError, isHqError, ProjectSummarySchema, type DaemonJson } from "@kdsah-hq/shared";
 import { parseCli, USAGE, UsageError } from "./args.js";
 import { callOk } from "./client.js";
 import { openInBrowser } from "./commands/browser.js";
@@ -13,10 +13,8 @@ import type { CliIo } from "./io.js";
 
 /** `POST /api/emergency-stop` and `/api/projects/:id/emergency-stop` (ADR 0031). */
 const EmergencyStopSchema = z.object({ stopped: z.array(z.string()), failed: z.array(z.string()) });
-const BrowserLinkSchema = z.object({
-  url: z.string().startsWith("http://localhost:"),
-  appUrl: z.string().startsWith("http://localhost:"),
-});
+const BrowserLinkSchema = z.object({ url: z.string().startsWith("http://localhost:") });
+const AppLinkSchema = z.object({ appUrl: z.string().startsWith("http://localhost:") });
 const SetupFirstRunSchema = z.object({ firstRun: z.boolean() });
 
 /**
@@ -64,6 +62,39 @@ const parsePort = (raw: string | undefined): number => {
 
 const NO_DAEMON = "No KDSah-HQ daemon is running";
 
+/**
+ * Opens the project (or the setup wizard on a first run) in the browser (ADR 0068). The project is
+ * already registered, so nothing here fails the command: a setup state that cannot be read opens the
+ * project, and any other failure says how to get in instead.
+ */
+const openProjectInBrowser = async (
+  io: CliIo,
+  info: DaemonJson,
+  projectId: string,
+  openUrl: (url: string) => Promise<boolean>,
+): Promise<void> => {
+  try {
+    const { appUrl } = await callOk(AppLinkSchema, info, "/api/browser-link");
+    const firstRun = await callOk(SetupFirstRunSchema, info, "/api/setup/state").then(
+      (state) => state.firstRun,
+      () => false,
+    );
+    const link = projectLink(appUrl, projectId, firstRun);
+    if (await openUrl(link)) {
+      io.out(firstRun ? "Opened the setup wizard in your browser." : "Opened HQ in your browser.");
+      return;
+    }
+    // The link holds this session's browser token: shown only on the user's own terminal.
+    io.out(
+      "Could not open a browser. Open this link yourself (keep it private, it works until HQ restarts):",
+    );
+    io.out(link);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    io.out(`Could not open the browser (${message}). Run npx kdsah-hq again to retry.`);
+  }
+};
+
 /** Runs one CLI invocation (§1.17) and returns its exit code: 0 ok, 1 failure, 2 usage. */
 export const runCli = async (argv: readonly string[], deps: CliDeps): Promise<number> => {
   const { io } = deps;
@@ -97,21 +128,11 @@ export const runCli = async (argv: readonly string[], deps: CliDeps): Promise<nu
         const { project, created } = await openProject(io, info, deps.cwd, args.onRemoteExists);
         io.out(`${created ? "Registered" : "Opened"} project ${project.id} (${project.name})`);
         io.out(`${started ? "Started daemon" : "Daemon"}: http://127.0.0.1:${String(info.port)}`);
-        if (deps.noBrowser === true) return 0;
-        const { appUrl } = await callOk(BrowserLinkSchema, info, "/api/browser-link");
-        const { firstRun } = await callOk(SetupFirstRunSchema, info, "/api/setup/state");
-        const link = projectLink(appUrl, project.id, firstRun);
-        if (await (deps.openUrl ?? openInBrowser)(link)) {
-          io.out(
-            firstRun ? "Opened the setup wizard in your browser." : "Opened HQ in your browser.",
-          );
+        if (deps.noBrowser === true) {
+          io.out("Browser not opened (KDSAH_HQ_BROWSER=none).");
           return 0;
         }
-        // The link holds this session's browser token: shown only on the user's own terminal.
-        io.out(
-          "Could not open a browser. Open this link yourself (keep it private, it works until HQ restarts):",
-        );
-        io.out(link);
+        await openProjectInBrowser(io, info, project.id, deps.openUrl ?? openInBrowser);
         return 0;
       }
       case "list": {

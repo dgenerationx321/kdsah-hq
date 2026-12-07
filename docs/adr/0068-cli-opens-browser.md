@@ -15,10 +15,16 @@ link with the token existed already (`GET /api/browser-link`, local CLI only, us
    (`GET /api/setup/state`), and opens `http://localhost:<port>/setup?project=<id>#t=<token>` on a first
    run, otherwise `http://localhost:<port>/p/<id>#t=<token>`. localhost, as for passkeys (WebAuthn needs a
    domain, ADR 0011); the token stays in the fragment, which the browser never sends.
-2. Same opener as `passkeys add`: no shell, full path of `rundll32.exe` on Windows. When no browser can be
-   started, the link is printed on the user's own terminal with the "keep it private" note.
-3. `KDSAH_HQ_BROWSER=none` turns the browser off (scripts, CI, a machine with no screen): nothing is
-   opened and no link is printed. The scenario tests set it.
+2. The project is already registered, so opening the browser never fails the command: a setup state that
+   cannot be read opens the project; any other failure prints a one-line hint and exits 0.
+3. Same opener as `passkeys add`: no shell, full path of `rundll32.exe` on Windows. When no browser can be
+   started, the link is printed on the user's own terminal with the "keep it private" note. On Linux with
+   neither `DISPLAY` nor `WAYLAND_DISPLAY` (SSH, WSL without a desktop) the opener counts as not started,
+   since `xdg-open` would start and show nothing.
+4. `KDSAH_HQ_BROWSER=none` turns the browser off (scripts, CI): nothing is opened, no link is printed, and
+   one line says so. The scenario tests set it.
+5. The choice is the machine's `firstRun`. Where a second project on a set-up machine should land (the
+   office or the wizard's project steps) is a product question: OQ-34.
 
 ## Consequences
 
