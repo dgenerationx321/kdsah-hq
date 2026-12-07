@@ -33,7 +33,7 @@ export const Sheet = ({
   return (
     <Radix.Root open={open} onOpenChange={onOpenChange}>
       <Radix.Portal>
-        <Radix.Overlay className="fixed inset-0 bg-shadow/60" />
+        <Radix.Overlay className="fixed inset-0 z-40 bg-shadow/60" />
         <Radix.Content
           onCloseAutoFocus={(event) => {
             // Opened from a row or a key, not a Radix trigger: return focus ourselves.
@@ -45,7 +45,7 @@ export const Sheet = ({
               document.querySelector<HTMLElement>("[data-page-heading]")?.focus();
             }
           }}
-          className="fixed inset-y-0 right-0 flex w-[min(100vw,560px)] flex-col border-l-2 border-hud-edge bg-hud-bg shadow-[-4px_0_0_var(--hud-shadow)]"
+          className="fixed inset-y-0 right-0 z-40 flex w-[min(100vw,560px)] flex-col border-l-2 border-hud-edge bg-hud-bg shadow-[-4px_0_0_var(--hud-shadow)]"
         >
           <div className="flex items-start justify-between gap-3 border-b border-border p-4">
             <div className="flex min-w-0 flex-col gap-1">

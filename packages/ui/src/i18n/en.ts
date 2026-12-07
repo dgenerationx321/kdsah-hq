@@ -880,6 +880,10 @@ export const en = {
   "setup.repo.connected": "Connected: {name}.",
   "setup.repo.noRemote":
     "This repository has no GitHub or GitLab address yet. Agents start once it has one (add an https origin).",
+  "setup.repo.needsToken":
+    "HQ cannot reach {host} without a token, so agents cannot start. Connect one for this repository: a fine-grained token for this repository only, with Contents and Pull requests set to Read and write.",
+  "setup.repo.needsTokenGitlab":
+    "HQ cannot reach {host} without a token, so agents cannot start. Connect one for this repository: a project access token with the api and write_repository scopes.",
   "setup.repo.checkAccess": "Check the token's access",
   "setup.repo.protect": "Protect {branch}",
   "setup.repo.canPush": "Can push branches",
@@ -892,6 +896,9 @@ export const en = {
   "setup.accounts.lead":
     "The AI accounts agents work with: a Claude subscription or API key, ChatGPT or an OpenAI key. Keys go to this computer's keychain.",
   "setup.accounts.count": "Connected so far: {n}",
+  "setup.accounts.listLabel": "Connected AI accounts",
+  "setup.accounts.subscriptionNote":
+    "A subscription has no key: each agent signs in once, in its own terminal, when it first starts. You will find it on the Team screen under Sign in agents.",
   "setup.passkey.lead":
     "Your fingerprint, face or device PIN approves every merge. Agents start only once you have one.",
   "setup.passkey.create": "Create my passkey",
@@ -931,6 +938,10 @@ export const en = {
   "setup.testrun.status.cancelled":
     "The test run was cancelled. Its pull request, if one was opened, stays on GitHub or GitLab for you to close.",
   "setup.testrun.cancel": "Cancel the test run",
+  "setup.testrun.blockedBy": "HQ is waiting: {reason}",
+  "setup.testrun.signInHint":
+    "With a subscription, the lead signs in once before it starts: open Sign in agents on the Team screen and use its terminal.",
+  "setup.testrun.openTeam": "Open the Team screen",
   "setup.testrun.openInbox": "Open the Inbox",
   "setup.telegram.lead": "Optional: follow HQ from your phone. You can pair later in Settings.",
   "setup.prd.lead":

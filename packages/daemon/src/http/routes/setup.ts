@@ -14,7 +14,8 @@ import {
   type SetupStateView,
 } from "@kdsah-hq/shared";
 import type { AccountRepository } from "../../accounts/repository.js";
-import type { ProviderFactory } from "../../git/providers.js";
+import { accountFor } from "../../accounts/select.js";
+import { repoLocation, type ProviderFactory } from "../../git/providers.js";
 import type { HqHome } from "../../home.js";
 import type { TelegramService } from "../../notify/telegram.js";
 import type { ProjectRegistry, RegisterOutcome } from "../../projects/registry.js";
@@ -37,6 +38,8 @@ export interface SetupRouteDeps {
   allowLocalRemotes?: boolean;
   /** Whether HQ runs the project's agents (absent: none run here). */
   runsAgents: (projectId: string) => boolean;
+  /** Why the project's agents cannot run right now (ADR 0070). */
+  blockedReason?: (projectId: string) => string | undefined;
 }
 
 const SetupStateQuerySchema = z.strictObject({ project: ProjectIdSchema.optional() });
@@ -132,7 +135,7 @@ export const registerSetupRoutes = (app: FastifyInstance, deps: SetupRouteDeps):
   };
 
   // The setup test run (§1.17, OQ-32, ADR 0067): one task for the lead, before the PRD.
-  app.post<{ Params: IdParams }>("/api/projects/:id/setup/test-run", (request, reply) => {
+  app.post<{ Params: IdParams }>("/api/projects/:id/setup/test-run", async (request, reply) => {
     const project = registry.get(request.params.id);
     const parsed = SetupTestRunBodySchema.safeParse(request.body);
     if (!parsed.success) {
@@ -142,6 +145,24 @@ export const registerSetupRoutes = (app: FastifyInstance, deps: SetupRouteDeps):
     if ((runtime.engine.state("spec").current?.inputs.length ?? 0) > 0) {
       throw new HqError("CONFLICT", "The PRD is already given: the lead is working on the spec", {
         fix: "The test run comes before the PRD; this project goes straight on to its spec.",
+      });
+    }
+    // Without a token HQ cannot reach the repository, so the lead would never start (ADR 0070); the
+    // repository step comes first in the wizard, so this is said first.
+    const location = repoLocation(project);
+    if (
+      location !== undefined &&
+      accountFor(
+        (await deps.accounts.list()).filter((a) => a.provider === location.kind),
+        project.id,
+        location.host,
+      ) === undefined
+    ) {
+      throw new HqError("CONFLICT", `Connect a ${location.host} token for this repository first`, {
+        fix:
+          location.kind === "gitlab"
+            ? "Open the Repository step and connect a project access token with the api and write_repository scopes."
+            : "Open the Repository step and connect a fine-grained token with Contents and Pull requests (read and write).",
       });
     }
     if (!deps.hasPasskey()) {

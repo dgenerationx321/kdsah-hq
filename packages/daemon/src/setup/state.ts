@@ -2,6 +2,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseSettingsJson, type SetupStateView } from "@kdsah-hq/shared";
 import type { AccountRepository } from "../accounts/repository.js";
+import { accountFor } from "../accounts/select.js";
+import { repoLocation } from "../git/providers.js";
 import type { HqHome } from "../home.js";
 import type { TelegramService } from "../notify/telegram.js";
 import type { ProjectRegistry } from "../projects/registry.js";
@@ -16,6 +18,8 @@ export interface SetupStateDeps {
   telegram: TelegramService | undefined;
   /** Whether HQ runs the project's agents (the supervisor's wiring). */
   runsAgents: (projectId: string) => boolean;
+  /** Why the project's agents cannot run right now (the supervisor's last recovery error). */
+  blockedReason?: (projectId: string) => string | undefined;
 }
 
 /** When this machine finished the wizard, if it did (a file that cannot be read counts as not). */
@@ -50,6 +54,8 @@ export const setupState = async (
     const p = registry.get(projectId);
     const engine = registry.runtime(p.id).engine;
     const run = latestTestRun(engine.state("tasks"));
+    const location = repoLocation(p);
+    const blocked = deps.blockedReason?.(p.id);
     project = {
       id: p.id,
       name: p.name,
@@ -57,6 +63,14 @@ export const setupState = async (
       ...(p.provider === undefined ? {} : { provider: p.provider }),
       inputs: engine.state("spec").current?.inputs.length ?? 0,
       runsAgents: deps.runsAgents(p.id),
+      gitToken:
+        location === undefined ||
+        accountFor(
+          all.filter((a) => a.provider === location.kind),
+          p.id,
+          location.host,
+        ) !== undefined,
+      ...(blocked === undefined ? {} : { blocked }),
       ...(run === undefined
         ? {}
         : {

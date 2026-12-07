@@ -864,6 +864,10 @@ export const hi: Messages = {
   "setup.repo.connected": "जुड़ गया: {name}।",
   "setup.repo.noRemote":
     "इस रिपॉज़िटरी का अभी कोई GitHub या GitLab पता नहीं है। पता जुड़ने पर एजेंट शुरू होंगे (https origin जोड़ें)।",
+  "setup.repo.needsToken":
+    "टोकन के बिना HQ {host} तक नहीं पहुँच सकता, इसलिए एजेंट शुरू नहीं होंगे। इस रिपॉज़िटरी के लिए एक टोकन जोड़ें: सिर्फ़ इसी रिपॉज़िटरी का fine-grained टोकन, जिसमें Contents और Pull requests को Read and write दिया हो।",
+  "setup.repo.needsTokenGitlab":
+    "टोकन के बिना HQ {host} तक नहीं पहुँच सकता, इसलिए एजेंट शुरू नहीं होंगे। इस रिपॉज़िटरी के लिए एक टोकन जोड़ें: api और write_repository स्कोप वाला project access token।",
   "setup.repo.checkAccess": "टोकन की पहुँच जाँचें",
   "setup.repo.protect": "{branch} को सुरक्षित करें",
   "setup.repo.canPush": "ब्रांच पुश कर सकता है",
@@ -875,6 +879,9 @@ export const hi: Messages = {
   "setup.accounts.lead":
     "AI खाते जिनसे एजेंट काम करते हैं: Claude सब्सक्रिप्शन या API की, ChatGPT या OpenAI की। की इस कंप्यूटर के कीचेन में जाती है।",
   "setup.accounts.count": "अब तक जुड़े: {n}",
+  "setup.accounts.listLabel": "जुड़े हुए AI खाते",
+  "setup.accounts.subscriptionNote":
+    "सब्सक्रिप्शन में कोई कुंजी नहीं होती: हर एजेंट पहली बार शुरू होने पर अपने टर्मिनल में एक बार साइन इन करता है। यह टीम स्क्रीन पर “एजेंट साइन इन” में मिलेगा।",
   "setup.passkey.lead":
     "आपकी उँगली की छाप, चेहरा या डिवाइस PIN हर मर्ज को मंज़ूरी देता है। पासकी होने पर ही एजेंट शुरू होते हैं।",
   "setup.passkey.create": "मेरी पासकी बनाएँ",
@@ -912,6 +919,10 @@ export const hi: Messages = {
   "setup.testrun.status.cancelled":
     "टेस्ट रन रद्द हुआ। उसकी पुल रिक्वेस्ट, अगर खुली थी, GitHub या GitLab पर रहती है; उसे आप बंद कर सकते हैं।",
   "setup.testrun.cancel": "टेस्ट रन रद्द करें",
+  "setup.testrun.blockedBy": "HQ रुका हुआ है: {reason}",
+  "setup.testrun.signInHint":
+    "सब्सक्रिप्शन के साथ लीड शुरू होने से पहले एक बार साइन इन करता है: टीम स्क्रीन पर “एजेंट साइन इन” खोलें और उसका टर्मिनल इस्तेमाल करें।",
+  "setup.testrun.openTeam": "टीम स्क्रीन खोलें",
   "setup.testrun.openInbox": "इनबॉक्स खोलें",
   "setup.telegram.lead": "वैकल्पिक: फ़ोन से HQ पर नज़र रखें। बाद में सेटिंग में भी जोड़ सकते हैं।",
   "setup.prd.lead":

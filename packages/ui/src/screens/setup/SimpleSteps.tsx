@@ -1,5 +1,5 @@
-import { useState } from "react";
-import type { SandboxMode, SetupStateView } from "@kdsah-hq/shared";
+import { useCallback, useEffect, useState } from "react";
+import type { AccountSummary, SandboxMode, SetupStateView } from "@kdsah-hq/shared";
 import { errorText, type ErrorText } from "../../app/errors.js";
 import { ErrorNote } from "../../app/passkey.js";
 import { useT } from "../../app/prefs.js";
@@ -7,6 +7,7 @@ import { Link } from "../../app/router.js";
 import { Button } from "../../components/Button.js";
 import { Field } from "../../components/Field.js";
 import { Segmented } from "../../components/Segmented.js";
+import { StatusGlyph } from "../../components/StatusGlyph.js";
 import { isCancelled, passkeySupport, registerPasskey } from "../../data/passkey.js";
 import { useHq } from "../../data/react.js";
 import { ConnectAccount } from "../team/ConnectAccount.js";
@@ -99,7 +100,21 @@ export const AccountsStep = ({
   onNext: () => void;
 }) => {
   const t = useT();
+  const hq = useHq();
   const n = state?.aiAccounts ?? 0;
+  // Which accounts are connected, so the user sees what "connected" means for each (a subscription
+  // has no key: its agents sign in when they start).
+  const [accounts, setAccounts] = useState<AccountSummary[]>([]);
+  const load = useCallback(async () => {
+    const api = hq.api();
+    if (api === undefined) return;
+    const all = await api.get<AccountSummary[]>("/api/accounts").catch(() => []);
+    setAccounts(all.filter((a) => a.provider === "anthropic" || a.provider === "openai"));
+  }, [hq]);
+  useEffect(() => {
+    void load();
+  }, [load, n]);
+  const subscription = accounts.some((a) => a.kind === "subscription" || a.kind === "oauth");
   return (
     <StepFrame
       titleKey="setup.step.accounts"
@@ -110,6 +125,24 @@ export const AccountsStep = ({
       <p className="text-sm" data-testid="setup-ai-accounts">
         {t("setup.accounts.count", { n })}
       </p>
+      {accounts.length === 0 ? null : (
+        <ul className="flex flex-col gap-1 text-sm" aria-label={t("setup.accounts.listLabel")}>
+          {accounts.map((a) => (
+            <li key={a.id} className="flex flex-wrap items-center gap-2">
+              <StatusGlyph status="passed" />
+              <span className="font-medium">{a.label}</span>
+              <span className="text-text-muted">
+                {t(`team.provider.${a.provider}`)} · {t(`team.kind.${a.kind}`)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {subscription ? (
+        <p className="max-w-prose text-xs text-text-muted">
+          {t("setup.accounts.subscriptionNote")}
+        </p>
+      ) : null}
       <ConnectAccount providers={["anthropic", "openai"]} onConnected={onChanged} />
     </StepFrame>
   );

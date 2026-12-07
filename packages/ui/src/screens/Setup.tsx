@@ -269,7 +269,12 @@ export const Setup = () => {
               onNext={onNext}
             />
           ) : current === "repo" ? (
-            <RepoStep state={facts.state} onProject={chooseProject} onNext={onNext} />
+            <RepoStep
+              state={facts.state}
+              onProject={chooseProject}
+              onChanged={() => void loadState()}
+              onNext={onNext}
+            />
           ) : current === "accounts" ? (
             <AccountsStep state={facts.state} onChanged={() => void loadState()} onNext={onNext} />
           ) : current === "passkey" ? (
