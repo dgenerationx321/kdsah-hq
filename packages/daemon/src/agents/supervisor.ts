@@ -90,6 +90,8 @@ export interface AgentRuntime {
   sandboxFor?(agent: Agent): SandboxAdapter | undefined;
   /** An agent's billing (ADR 0032 §3): `api` on an API-key account; absent: subscription. */
   billingOf?(agent: Agent): "api" | "subscription";
+  /** HQ's address as the agent reaches it (an sbx VM: `host.docker.internal`, ADR 0019, ADR 0072). */
+  hqUrlFor?(agent: Agent): string;
 }
 
 export interface AgentWiring {
@@ -411,6 +413,7 @@ export const createAgentSupervisor = (deps: {
         agent,
         remote: runtime.remote,
         adapter: runtime.adapterFor(agent),
+        ...(runtime.hqUrlFor === undefined ? {} : { hqUrl: runtime.hqUrlFor(agent) }),
         repoRoot: summary.repoRoot,
         projectName: summary.name,
         logger,

@@ -6,6 +6,7 @@ import { limitsView } from "../projects/lobby.js";
 import type { AgentSupervisor } from "../agents/supervisor.js";
 import type { ApprovalService } from "../approvals/approval-service.js";
 import type { HqHome } from "../home.js";
+import { registerGitHookRoutes } from "../hooks/git-route.js";
 import { registerHookRoutes } from "../hooks/route.js";
 import { registerMcpRoutes } from "../mcp/route.js";
 import type { ProjectRegistry } from "../projects/registry.js";
@@ -125,6 +126,7 @@ export const buildServer = async (deps: ServerDeps): Promise<FastifyInstance> =>
   });
   registerPasskeyPage(app, deps.tokens, deps.port);
   registerUiRoutes(app, { distDir: deps.uiDist ?? defaultUiDist(), port: deps.port });
+  registerGitHookRoutes(app, deps.registry, deps.home);
   registerHookRoutes(app, deps.registry, {
     home: deps.home,
     port: deps.port,

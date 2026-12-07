@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { tokenFilePath, VM_GIT_HOOK, vmPath } from "@kdsah-hq/adapters-agent";
 import { agentIdentity, defaultBranch, installGitHooks, runGit } from "@kdsah-hq/adapters-git";
 import { summarizeKnowledge } from "@kdsah-hq/core";
 import {
@@ -44,6 +45,8 @@ export const provisionWorkspace = async (input: {
   agent: Agent;
   remote: string;
   adapter: AgentAdapter;
+  /** HQ's address as the agent reaches it; an sbx agent's git hooks call it (ADR 0072). */
+  hqUrl?: string;
   /** The user's checkout (for `.kdsah-hq/project.json`); absent in some tests. */
   repoRoot?: string;
   projectName?: string;
@@ -107,6 +110,18 @@ export const provisionWorkspace = async (input: {
     agentName: agent.name,
     projectId: input.projectId,
   });
+  // Inside an sbx VM there is no Node and HQ's paths do not exist: the hooks ask HQ to run the checks
+  // on the host, in this clone (ADR 0072).
+  const vm =
+    agent.sandboxMode === "sbx" && input.hqUrl !== undefined
+      ? {
+          hqUrl: input.hqUrl,
+          agentId: agent.id,
+          tokenFile: vmPath(tokenFilePath(workspace)),
+          script: vmPath(join(workspace, VM_GIT_HOOK)),
+          hooksPath: vmPath(join(workspace, ".git", "hooks")),
+        }
+      : undefined;
   await installGitHooks({
     workspace,
     config: {
@@ -115,6 +130,7 @@ export const provisionWorkspace = async (input: {
       authorEmail: identity.email,
       defaultBranch: protectedBranch,
     },
+    ...(vm === undefined ? {} : { vm }),
   });
   // The project's input and spec, to read (ADR 0039); never committed.
   const delivered = deliverInput(input.home, input.projectId, workspace);

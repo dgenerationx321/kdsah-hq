@@ -22,6 +22,7 @@ export {
   hookBridgeBin,
   hostPathFromVm,
   tokenFilePath,
+  VM_GIT_HOOK,
   vmPath,
   writeTokenFile,
 } from "./bridge/config.js";

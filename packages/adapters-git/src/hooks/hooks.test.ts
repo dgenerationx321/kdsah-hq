@@ -203,3 +203,34 @@ describe("agent clone git hooks", () => {
     ).toBe("M1-T04");
   });
 });
+
+describe("git hooks of an agent in an sbx VM (ADR 0072)", () => {
+  it("writes shims that run the VM client with VM paths, and points core.hooksPath at the VM's folder", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "kdsah-hooks-vm-"));
+    dirs.push(dir);
+    const bare = await createBareRemote({ dir });
+    const clone = await cloneRemote(bare, join(dir, "zoya"));
+    await installGitHooks({
+      workspace: clone,
+      config: {
+        agentId: "zoya",
+        authorName: "Zoya (KDSah-HQ)",
+        authorEmail: "zoya+shop@kdsah-hq.invalid",
+        defaultBranch: "main",
+      },
+      vm: {
+        hqUrl: "http://host.docker.internal:7420",
+        agentId: "zoya",
+        tokenFile: "/d/hq/agents/zoya/.git/kdsah-hq/agent.json",
+        script: "/d/hq/agents/zoya/.git/kdsah-hq/bin/git-hook.py",
+        hooksPath: "/d/hq/agents/zoya/.git/hooks",
+      },
+    });
+    const shim = readFileSync(join(clone, ".git", "hooks", "pre-push"), "utf8");
+    expect(shim).toContain(
+      "exec python3 -I '/d/hq/agents/zoya/.git/kdsah-hq/bin/git-hook.py' 'http://host.docker.internal:7420' 'zoya' '/d/hq/agents/zoya/.git/kdsah-hq/agent.json' pre-push \"$@\"",
+    );
+    const hooksPath = await runGit(["config", "--local", "core.hooksPath"], { cwd: clone });
+    expect(hooksPath.stdout.trim()).toBe("/d/hq/agents/zoya/.git/hooks");
+  });
+});

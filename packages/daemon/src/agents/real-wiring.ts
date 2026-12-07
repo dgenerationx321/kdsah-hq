@@ -242,6 +242,7 @@ export const createRealWiring = (
 
       return {
         adapterFor: (agent) => (agent.cli === "codex" ? codex : claude),
+        hqUrlFor: hqUrl,
         sandboxFor: (agent) => (agent.sandboxMode === "sbx" ? sbx : lite),
         // ADR 0032: API-key accounts are billed per token and count against budgets.
         billingOf: (agent) =>

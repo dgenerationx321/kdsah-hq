@@ -47,6 +47,18 @@ export const installGitHooks = async (input: {
   config: Omit<HookConfig, "version">;
   nodePath?: string;
   runnerPath?: string;
+  /**
+   * An agent inside an sbx VM (ADR 0072): the shims run the VM's client of HQ's git hooks, which has
+   * the checks run on the host; every path is as the VM sees it.
+   */
+  vm?: {
+    hqUrl: string;
+    agentId: string;
+    /** The token file, the client script and the hooks folder, as VM paths. */
+    tokenFile: string;
+    script: string;
+    hooksPath: string;
+  };
 }): Promise<void> => {
   const gitDir = join(input.workspace, ".git");
   const hooksDir = join(gitDir, "hooks");
@@ -59,17 +71,22 @@ export const installGitHooks = async (input: {
   });
   const node = shQuote(input.nodePath ?? process.execPath);
   const runner = shQuote(input.runnerPath ?? gitHookRunner());
+  const vm = input.vm;
+  const command =
+    vm === undefined
+      ? `${node} ${runner}`
+      : `python3 -I ${shQuote(vm.script)} ${shQuote(vm.hqUrl)} ${shQuote(vm.agentId)} ${shQuote(vm.tokenFile)}`;
   for (const hook of HOOK_NAMES) {
     const path = join(hooksDir, hook);
     writeFileSync(
       path,
-      `#!/bin/sh\n# Written by KDSah-HQ on every agent start; edits are overwritten.\nexec ${node} ${runner} ${hook} "$@"\n`,
+      `#!/bin/sh\n# Written by KDSah-HQ on every agent start; edits are overwritten.\nexec ${command} ${hook} "$@"\n`,
       { mode: 0o755 },
     );
     chmodSync(path, 0o755); // an existing file keeps its old mode otherwise
   }
   const settings: [string, string][] = [
-    ["core.hooksPath", hooksDir.replaceAll("\\", "/")],
+    ["core.hooksPath", vm?.hooksPath ?? hooksDir.replaceAll("\\", "/")],
     ["user.name", config.authorName],
     ["user.email", config.authorEmail],
     ["commit.gpgsign", "false"],

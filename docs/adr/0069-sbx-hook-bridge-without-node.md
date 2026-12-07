@@ -43,11 +43,7 @@ HQ is reached from the VM through the sandbox's HTTP proxy (`HTTP_PROXY`, `NO_PR
 
 ## Not solved here (follow-ups)
 
-- **Git hooks in the VM.** HQ's git hooks (`core.hooksPath`) point at host paths and run with Node: on a
-  Windows host the folder does not exist in the VM, so git runs no hooks; on macOS and Linux the shims
-  fail (no Node), which blocks commits. The guard and the server-side checks still apply, but the git
-  layer needs the same treatment (VM paths and a runner without Node). Until then sbx agents are not
-  ready for real work; Lite is.
+- **Git hooks in the VM** (solved by ADR 0072: they run on the host through HQ).
 - **A Node without the proxy.** The launcher prefers Node when the image has one; a Node that does not
   honour the proxy variables would fail closed on every tool. No current template has Node.
 

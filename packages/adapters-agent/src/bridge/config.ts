@@ -91,6 +91,8 @@ export const VM_BRIDGE = join(".git", "kdsah-hq", "bin", "hook-bridge.mjs");
 export const VM_BRIDGE_PY = join(".git", "kdsah-hq", "bin", "hook-bridge.py");
 /** The launcher the hook command runs in the VM: Node if present, else Python 3 (ADR 0069). */
 export const VM_LAUNCHER = join(".git", "kdsah-hq", "bin", "hook-bridge.sh");
+/** The git hooks' client in the VM: the checks run on the host (ADR 0072). */
+export const VM_GIT_HOOK = join(".git", "kdsah-hq", "bin", "git-hook.py");
 
 /** The package's files that run inside a VM (`vm/`), next to `src/` and `dist/`. */
 const vmFile = (name: string): string =>
@@ -141,5 +143,6 @@ export const copyBridgeInto = (
   };
   lf("hook-bridge.py", join(workspace, VM_BRIDGE_PY));
   lf("hook-bridge.sh", join(workspace, VM_LAUNCHER));
+  lf("git-hook.py", join(workspace, VM_GIT_HOOK));
   return { nodePath: "sh", bridgePath: vmPath(join(workspace, VM_LAUNCHER), platform) };
 };
