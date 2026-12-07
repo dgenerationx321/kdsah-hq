@@ -18,6 +18,13 @@ export const openerFor = (
       ? { command: "open", args: (url) => [url] }
       : { command: "xdg-open", args: (url) => [url] };
 
+/** Whether a browser window could appear: always on Windows and macOS; on Linux only with a display. */
+export const hasDisplay = (platform: NodeJS.Platform, env: NodeJS.ProcessEnv): boolean =>
+  platform === "win32" ||
+  platform === "darwin" ||
+  Boolean(env.DISPLAY) ||
+  Boolean(env.WAYLAND_DISPLAY);
+
 /**
  * Opens a URL in the default browser without a shell (the URL carries the browser token in its
  * fragment, so it must never be re-parsed by `cmd` or `sh`). The opener is started and left alone —
@@ -27,8 +34,12 @@ export const openerFor = (
 export const openInBrowser = (
   url: string,
   platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
 ): Promise<boolean> => {
-  const opener = openerFor(platform);
+  // Linux with no display (SSH, WSL without a desktop): xdg-open would start and show nothing, so
+  // report "not opened" and let the caller print the link (ADR 0068).
+  if (!hasDisplay(platform, env)) return Promise.resolve(false);
+  const opener = openerFor(platform, env);
   return new Promise((resolve) => {
     const child = spawn(opener.command, opener.args(url), {
       detached: true,
