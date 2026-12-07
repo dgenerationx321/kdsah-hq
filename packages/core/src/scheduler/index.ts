@@ -10,6 +10,8 @@ export {
 } from "./tick.js";
 export {
   AGENT_NAMES,
+  LEAD_NAME,
+  namesFor,
   reconcileTeam,
   type Hire,
   type HiringInput,
