@@ -77,7 +77,6 @@ export const AGENT_NAMES: readonly string[] = [
   "Kiran",
   "Maya",
   "Aarav",
-  "Leela",
   "Omar",
   "Sana",
   "Jai",

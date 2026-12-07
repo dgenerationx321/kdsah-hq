@@ -97,7 +97,10 @@ const setup = async () => {
     // No more hiring or starts, then end every session and let Windows release the folders.
     if (daemon.registry.get(project.id).status === "active") daemon.registry.pause(project.id);
     for (const host of hosts) {
-      for (const id of ["asha", "kabir", "meera"]) await host.kill(id).catch(() => undefined);
+      // Every hired agent: unnamed ones take this project's names (ADR 0071), not a fixed list.
+      for (const id of Object.keys(runtime.engine.state("agents"))) {
+        await host.kill(id).catch(() => undefined);
+      }
     }
     await new Promise((resolve) => setTimeout(resolve, 1000));
   });

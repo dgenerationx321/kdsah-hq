@@ -274,4 +274,19 @@ describe("agent names (ADR 0071)", () => {
     expect(names[0]).toBe("Deepak");
     expect(names.slice(1)).toEqual(order.slice(0, names.length - 1));
   });
+
+  it("skips names already taken in the project, in the project's order", () => {
+    const order = namesFor("shop-7f3a2c");
+    const taken = order[0] ?? "";
+    const plan = reconcileTeam({
+      ...base,
+      team: team([{ role: "backend-dev", count: 2 }]),
+      nameSeed: "shop-7f3a2c",
+      agents: {
+        deepak: agent("deepak", "lead", { name: "Deepak" }),
+        x: agent("x", "backend-dev", { name: taken }),
+      },
+    });
+    expect(plan.hires.map((h) => h.name)).toEqual([order[1]]);
+  });
 });

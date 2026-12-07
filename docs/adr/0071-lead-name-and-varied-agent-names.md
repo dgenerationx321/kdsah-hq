@@ -13,11 +13,14 @@ vary so the team does not feel scripted.
 
 1. `LEAD_NAME = "Deepak"` (id `deepak`) for every newly hired lead. A lead already hired keeps its name
    and id (agents are never renamed; events and branches refer to the id).
-2. HQ's list stays the same, minus nothing (it never contained Deepak). Its order is per project:
+2. HQ's list stays the same minus "Leela" (the old lead name, so it never shows up on a developer); it
+   never contained Deepak. Its order is per project:
    `namesFor(projectId)` shuffles it with a small PRNG seeded from the project id (FNV-1a → mulberry32,
    pure), so a project gets the same order on every hiring pass and different projects get different
    teams. Names the user gives in the team card still come first (ADR 0037).
-3. `reconcileTeam` takes the seed as `nameSeed`; without one (tests, old callers) the list's own order.
+3. A known exception: if "Deepak" is already taken in a project (the user gave that name to another
+   agent), a newly hired lead takes the next free name, as any agent would; names never collide.
+4. `reconcileTeam` takes the seed as `nameSeed`; without one (tests, old callers) the list's own order.
 
 ## Consequences
 
