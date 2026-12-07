@@ -265,10 +265,10 @@ export const CommandPalette = ({ route }: { route: Route }) => {
   return (
     <Radix.Root open={open} onOpenChange={openPalette}>
       <Radix.Portal>
-        <Radix.Overlay className="fixed inset-0 bg-shadow/70" />
+        <Radix.Overlay className="fixed inset-0 z-50 bg-shadow/70" />
         <Radix.Content
           aria-describedby={undefined}
-          className="hud-panel fixed top-[12vh] left-1/2 w-[min(92vw,560px)] -translate-x-1/2"
+          className="hud-panel fixed top-[12vh] z-50 left-1/2 w-[min(92vw,560px)] -translate-x-1/2"
         >
           <div className="hud-edge">
             <div className="hud-body flex flex-col gap-3 p-4">

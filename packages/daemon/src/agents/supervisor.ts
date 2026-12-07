@@ -26,6 +26,7 @@ import {
 } from "@kdsah-hq/core";
 import {
   HqError,
+  isHqError,
   WAKE_NUDGE,
   type ActionRow,
   type AgentView,
@@ -120,6 +121,11 @@ export interface AgentWiring {
 
 export interface AgentSupervisor {
   isWired(projectId: string): boolean;
+  /**
+   * Why the project is waiting (its last recovery error, e.g. no git token), while recovery keeps
+   * failing; undefined once it runs (ADR 0070).
+   */
+  recoveryError(projectId: string): string | undefined;
   /** How many agents this machine runs at once (team proposals are checked against it, §1.9). */
   readonly machineMax: number;
   /** Starts (or restarts) an agent's session with a fresh token and an optional resume prompt. */
@@ -283,18 +289,20 @@ export const createAgentSupervisor = (deps: {
    * off exponentially (poll interval doubling, at most a minute), so a lasting fault neither floods the
    * log nor appends a restart event on every poll.
    */
-  const pendingRecovery = new Map<string, { attempts: number; nextAt: number }>();
+  const pendingRecovery = new Map<string, { attempts: number; nextAt: number; error: string }>();
   const pollMs = wiring.pollMs ?? 2_000;
-  const recoveryFailed = (projectId: string): void => {
+  const recoveryFailed = (projectId: string, error: unknown): void => {
     const attempts = (pendingRecovery.get(projectId)?.attempts ?? 0) + 1;
     const delay = Math.min(pollMs * 2 ** (attempts - 1), 60_000);
-    pendingRecovery.set(projectId, { attempts, nextAt: Date.now() + delay });
+    // Only HQ's own plain messages are shown to the user; anything else is named, not quoted.
+    const message = isHqError(error) ? error.message : "HQ could not reach the git host";
+    pendingRecovery.set(projectId, { attempts, nextAt: Date.now() + delay, error: message });
   };
   const runRecovery = async (projectId: string): Promise<void> => {
     try {
       await recoverNow(projectId);
     } catch (error) {
-      recoveryFailed(projectId);
+      recoveryFailed(projectId, error);
       throw error;
     }
     pendingRecovery.delete(projectId);
@@ -1807,6 +1815,7 @@ export const createAgentSupervisor = (deps: {
 
   return {
     isWired: (projectId) => lookup(projectId) !== undefined,
+    recoveryError: (projectId) => pendingRecovery.get(projectId)?.error,
     machineMax,
     startAgent: (projectId, agentId, prompt) =>
       queued(projectId, () => startAgentNow(projectId, agentId, prompt)),

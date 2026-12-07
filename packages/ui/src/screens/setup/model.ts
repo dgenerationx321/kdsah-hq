@@ -36,7 +36,8 @@ export const isDone = (step: Step, facts: WizardFacts): boolean => {
     case "sandbox":
       return state !== undefined && state.sandboxMode !== null;
     case "repo":
-      return state?.project !== undefined;
+      // A GitHub or GitLab repository needs a token HQ can use (ADR 0070).
+      return state?.project?.gitToken === true;
     case "accounts":
       return (state?.aiAccounts ?? 0) > 0;
     case "passkey":

@@ -9,7 +9,7 @@ export const Tooltip = ({ text, children }: { text: string; children: ReactNode 
       <Radix.Portal>
         <Radix.Content
           sideOffset={6}
-          className="max-w-60 rounded-sm border border-border-input bg-raised px-2 py-1 text-xs text-text shadow-[2px_2px_0_var(--shadow)]"
+          className="z-50 max-w-60 rounded-sm border border-border-input bg-raised px-2 py-1 text-xs text-text shadow-[2px_2px_0_var(--shadow)]"
         >
           {text}
         </Radix.Content>

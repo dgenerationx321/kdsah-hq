@@ -122,6 +122,7 @@ export const buildServer = async (deps: ServerDeps): Promise<FastifyInstance> =>
     clock: deps.clock ?? systemClock,
     ...(deps.allowLocalRemotes === true ? { allowLocalRemotes: true } : {}),
     runsAgents: (projectId) => deps.supervisor?.isWired(projectId) === true,
+    blockedReason: (projectId) => deps.supervisor?.recoveryError(projectId),
   });
   registerPasskeyPage(app, deps.tokens, deps.port);
   registerUiRoutes(app, { distDir: deps.uiDist ?? defaultUiDist(), port: deps.port });
