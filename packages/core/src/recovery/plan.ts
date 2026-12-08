@@ -33,6 +33,17 @@ const PRIORITY: readonly TaskStatus[] = [
 /** States in which a dead session means the agent should be restarted (§2.5; provisioning = a restart cut short). */
 const RESTARTABLE = ["working", "idle", "needs_input", "provisioning"];
 
+/**
+ * Whether an agent with work and no session is restarted: one of the states above, or offline because its
+ * session ended without the agent being at fault (ADR 0073):
+ * - reason `project`: stopped with its project (a pause or an emergency stop), back once the project runs;
+ * - reason `session_lost`: its session ended with HQ (Lite sessions stop when HQ stops) or did not start.
+ * Any other offline reason (a sign-in, a rate limit) is left to its own path and the watchdog.
+ */
+const restartable = (agent: { status: string; reason?: string }): boolean =>
+  RESTARTABLE.includes(agent.status) ||
+  (agent.status === "offline" && (agent.reason === "project" || agent.reason === "session_lost"));
+
 /** The resume prompt (§2.5): what the agent needs to continue without its old context. */
 export const resumePrompt = (task: TaskRow, lastHandoff?: string): string =>
   [
@@ -75,7 +86,7 @@ export const planRecovery = (
   // At most one restart per agent: each restart rotates the token and replaces the session.
   for (const [agentId, task] of primary) {
     const agent = state.agents[agentId];
-    if (agent !== undefined && RESTARTABLE.includes(agent.status) && alive.get(agentId) !== true) {
+    if (agent !== undefined && restartable(agent) && alive.get(agentId) !== true) {
       actions.push({
         kind: "restart",
         agentId: agent.id,

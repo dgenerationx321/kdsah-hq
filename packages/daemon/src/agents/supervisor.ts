@@ -115,6 +115,8 @@ export interface AgentWiring {
   assignedRetryMs?: number;
   /** How long a new session may stay `provisioning` before HQ checks what holds it (ADR 0075; default 20 s). */
   startCheckMs?: number;
+  /** How long a live idle lead's message may stay unread before HQ nudges it (ADR 0073; default 30 s). */
+  leadMailRetryMs?: number;
   /** Each role's idle window in minutes (default: the role file's `watchdog.idle_minutes`; tests). */
   watchdogMinutes?: (role: string) => number;
   /** Where agent CLIs write transcripts (default: theirs for this user, ADR 0032; tests). */
@@ -177,6 +179,19 @@ export interface AgentSupervisor {
    * project when `projectId` is absent) and stops all its agents at once.
    */
   emergencyStop(projectId?: string): Promise<{ stopped: string[]; failed: string[] }>;
+  /**
+   * The user's pause (§1.4 "a paused project stops its sandboxes and frees RAM", §2.3, ADR 0073): the
+   * project is paused first, synchronously, so nothing is scheduled; then every agent is revoked and its
+   * session and sandbox ended, reason `project`, so resume brings back whoever has work. Throws when an
+   * agent could not be stopped (the project stays paused; see the daemon log).
+   */
+  pause(projectId: string): Promise<void>;
+  /**
+   * After a resume (ADR 0073): the recovery pass runs at once, in the project's queue, so agents stopped
+   * by the pause come back with their work now, without a watchdog strike. Never throws; a failure is
+   * logged and retried by the poll, as at daemon start.
+   */
+  resumed(projectId: string): void;
   /** A Notification or Stop hook that may report a rate limit (ADR 0033). */
   detectRateLimit(
     projectId: string,
@@ -609,7 +624,8 @@ export const createAgentSupervisor = (deps: {
   /**
    * A lead with messages it has not read and no session (its CLI exited or crashed) is started, in an
    * active project and within the machine's free agents, at most every 2 minutes (ADR 0039): a decision
-   * sent to the lead is never left unread.
+   * sent to the lead is never left unread. A live lead sitting idle with them (its nudge was skipped, e.g.
+   * while the project was paused) gets the one fixed nudge, on the same 2-minute limit (ADR 0073).
    */
   const leadMailNow = async (projectId: string): Promise<void> => {
     if (registry.get(projectId).status !== "active") return;
@@ -618,12 +634,22 @@ export const createAgentSupervisor = (deps: {
       (a) => a.role === "lead" && a.status !== "stopped",
     );
     if (lead === undefined || lead.status === "provisioning" || lead.status === "paused") return;
-    const unread = Object.values(project.engine.state("messages")).some(
+    const unread = Object.values(project.engine.state("messages")).filter(
       (m) => m.deliveredAt === undefined && (m.toId === "lead" || m.toId === lead.id),
     );
-    if (!unread) return;
+    if (unread.length === 0) return;
     if (Date.now() - (leadMailAt.get(projectId) ?? 0) < 2 * 60_000) return;
-    if (await runtimeFor(projectId).sessionHost.isAlive(lead.id)) return;
+    const runtime = runtimeFor(projectId);
+    if (await runtime.sessionHost.isAlive(lead.id)) {
+      // A busy lead reads its messages at its next stop; only an idle one needs the nudge, and only once
+      // the nudge sent with the message itself has had time to be read.
+      const oldest = Math.min(...unread.map((m) => Date.parse(m.at)));
+      if (lead.status !== "idle" || Date.now() - oldest < (wiring.leadMailRetryMs ?? 30_000))
+        return;
+      leadMailAt.set(projectId, Date.now());
+      runtime.sessionHost.write(lead.id, WAKE_NUDGE);
+      return;
+    }
     if (machineMax - machineRunning(registry, wiredProjects()) <= 0) return;
     leadMailAt.set(projectId, Date.now());
     await startAgentNow(projectId, lead.id, leadStartPrompt(project));
@@ -1885,6 +1911,8 @@ export const createAgentSupervisor = (deps: {
     wake: (projectId, agentId) => {
       const runtime = lookup(projectId);
       if (runtime === undefined || stopping) return;
+      // A paused project's agents stay still (§1.4); its messages wait for the resume (ADR 0073).
+      if (registry.get(projectId).status !== "active") return;
       const agent = registry.runtime(projectId).engine.state("agents")[agentId];
       if (agent?.status !== "idle") return;
       runtime.sessionHost
@@ -2043,6 +2071,26 @@ export const createAgentSupervisor = (deps: {
         }
       });
       return { stopped, failed };
+    },
+
+    async pause(projectId) {
+      const { id } = registry.get(projectId);
+      // Paused again: the pause and its reason stay as they are, but whatever still runs is stopped.
+      if (registry.get(id).status === "active") registry.pause(id);
+      const project = registry.runtime(id);
+      for (const agent of Object.values(project.engine.state("agents"))) {
+        const alreadyRevoked = agent.status === "offline" && agent.reason === "project";
+        if (agent.status !== "stopped" && !alreadyRevoked) revoke(project, id, agent.id, "project");
+      }
+      await queued(id, () => stopProjectNow(id));
+    },
+
+    resumed(projectId) {
+      if (lookup(projectId) === undefined || stopping) return;
+      void queued(projectId, () => runRecovery(projectId)).catch((error: unknown) => {
+        if (!stopping)
+          logger.warn({ err: error, projectId }, "recovery after resume failed; will retry");
+      });
     },
 
     async stopAll() {

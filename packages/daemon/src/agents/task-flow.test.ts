@@ -16,6 +16,7 @@ import {
 } from "@kdsah-hq/adapters-git/testing";
 import {
   HqError,
+  WAKE_NUDGE,
   parseEvent,
   type ActionRow,
   type AgentAdapter,
@@ -580,6 +581,89 @@ describe("watchdog and emergency stop (P2-13)", () => {
     expect((refused as { code?: string }).code).toBe("CONFLICT");
     await h.api(s.daemon, `/api/projects/${s.projectId}/resume`, { method: "POST" });
     await until(() => s.sessions.isAlive("meera"), "the watchdog to start the agent again");
+  });
+
+  it("pause stops every agent and frees its session; resume starts the agent with work again at once", async () => {
+    // The real watchdog windows (15+ minutes): only the resume itself can bring the agent back in time.
+    const s = await setup();
+    await s.daemon.supervisor?.startAgent(s.projectId, "meera");
+    await until(() => s.sessions.isAlive("meera"), "the agent to start");
+    const res = await h.api(s.daemon, `/api/projects/${s.projectId}/pause`, { method: "POST" });
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await res.json()).toMatchObject({ id: s.projectId, status: "paused" });
+    expect(await s.sessions.isAlive("meera")).toBe(false);
+    expect(s.runtime.engine.state("agents").meera).toMatchObject({
+      status: "offline",
+      reason: "project",
+    });
+    expect(events(s).find((e) => e.type === "project.paused")).toMatchObject({ reason: "user" });
+    expect(events(s).some((e) => e.type === "emergency.stop")).toBe(false);
+    // Many watchdog windows pass while paused: nobody comes back.
+    await new Promise((r) => setTimeout(r, 1_000));
+    expect(await s.sessions.isAlive("meera")).toBe(false);
+    // Pausing again changes nothing.
+    expect(
+      (await h.api(s.daemon, `/api/projects/${s.projectId}/pause`, { method: "POST" })).status,
+    ).toBe(200);
+    expect(events(s).filter((e) => e.type === "project.paused")).toHaveLength(1);
+    await h.api(s.daemon, `/api/projects/${s.projectId}/resume`, { method: "POST" });
+    await until(() => s.sessions.isAlive("meera"), "the resume to start the agent again", 15_000);
+    // Back from a pause, not from being stuck: no watchdog strike.
+    expect(events(s).some((e) => e.type === "watchdog.stuck")).toBe(false);
+  });
+
+  /** A live lead that sits idle, its terminal writes recorded (no real session needed). */
+  const liveIdleLead = async (extra: Partial<AgentWiring> = {}) => {
+    const writes: [string, string][] = [];
+    const s = await setup({
+      wiring: { ...fast, ...extra },
+      wrapHost: (host) => ({
+        ...host,
+        isAlive: (id) => (id === "leela" ? Promise.resolve(true) : host.isAlive(id)),
+        write: (id, text) => {
+          writes.push([id, text]);
+          if (id !== "leela") host.write(id, text);
+        },
+      }),
+    });
+    s.runtime.store.appendMany(
+      [
+        ev("agent.hired", {
+          agentId: "leela",
+          name: "Leela",
+          role: "lead",
+          tokenHash: mintAgentToken().tokenHash,
+        }),
+        ev("agent.state", { agentId: "leela", status: "idle", reason: undefined }),
+      ],
+      { actor: "hq" },
+    );
+    const nudges = () => writes.filter(([id, text]) => id === "leela" && text === WAKE_NUDGE);
+    return { s, nudges };
+  };
+
+  it("nudges a live idle lead whose message stayed unread, once per 2 minutes (ADR 0073)", async () => {
+    const { s, nudges } = await liveIdleLead({ leadMailRetryMs: 300 });
+    s.runtime.store.append(ev("message.sent", { fromId: "user", toId: "lead", kind: "decision" }), {
+      actor: "user",
+    });
+    await until(() => nudges().length > 0, "the lead to be nudged");
+    await new Promise((r) => setTimeout(r, 1_000));
+    expect(nudges()).toHaveLength(1);
+  });
+
+  it("does not wake a paused project's lead; the nudge comes after the resume", async () => {
+    const { s, nudges } = await liveIdleLead({ leadMailRetryMs: 300 });
+    s.daemon.registry.pause(s.projectId);
+    s.runtime.store.append(ev("message.sent", { fromId: "user", toId: "lead", kind: "info" }), {
+      actor: "user",
+    });
+    // New input wakes the lead this way (input route): never while paused.
+    s.daemon.supervisor?.wake(s.projectId, "leela");
+    await new Promise((r) => setTimeout(r, 1_000));
+    expect(nudges()).toHaveLength(0);
+    await h.api(s.daemon, `/api/projects/${s.projectId}/resume`, { method: "POST" });
+    await until(() => nudges().length > 0, "the lead to be nudged after the resume");
   });
 
   it("emergency stop pauses the project and stops every agent at once", async () => {
