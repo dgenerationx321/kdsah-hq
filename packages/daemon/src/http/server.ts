@@ -109,6 +109,7 @@ export const buildServer = async (deps: ServerDeps): Promise<FastifyInstance> =>
     (projectId) => deps.network?.allowlistsOf(projectId) ?? {},
     (projectId) => deps.network?.configError(projectId) ?? null,
     limits,
+    deps.supervisor,
   );
   registerDaemonRoutes(app, deps.onShutdown);
   registerSetupRoutes(app, {

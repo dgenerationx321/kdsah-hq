@@ -37,7 +37,7 @@ learns about its task.
    `machineMax`, else the §1.17 suggestion from CPUs and RAM. It counts, across all projects, every
    agent running a session for work (`provisioning`, `signing_in`, `working`, `needs_input`,
    `stuck` — the lead and gate agents too) plus every agent holding a working task — paused projects too: a pause
-   assigns nothing new but does not stop running agents. Idle agents are not counted. Projects are
+   assigns nothing new (since ADR 0073 the user's pause also stops the agents). Idle agents are not counted. Projects are
    scheduled in the registry's order (project priority, then age), so a higher-priority project usually
    gets free machine slots first (best effort: a project whose queue is busy ticks later). The project limit is
    `project.json` `limits.maxParallel`, read on each tick (`ProjectRegistry.config`, parsed once per
