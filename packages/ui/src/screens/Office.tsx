@@ -18,7 +18,6 @@ import { Kbd } from "../components/Kbd.js";
 import { DataPanel } from "../components/Panel.js";
 import { useHqState } from "../data/react.js";
 import { ChunkFailed } from "../shell/ChunkFailed.js";
-import { Hud } from "../shell/Hud.js";
 import { budgets } from "./cost/model.js";
 import { Home } from "./Home.js";
 import { ACHIEVEMENT, reactToCues } from "./office/cues.js";
@@ -40,14 +39,13 @@ const isChunkError = (error: unknown): boolean =>
  * cues drive it; labels name agents and say when paused ones are back. Screen readers get the team as a
  * list and the moments as announcements. The shell keys this screen by project.
  */
-export const Office = ({ projectId, name }: { projectId: string; name: string }) => {
+export const Office = ({ projectId }: { projectId: string }) => {
   const { t, reducedMotion, shortcuts, sounds } = usePrefs();
   const [ready, setReady] = useState(false);
   const [hover, setHover] = useState<string>();
   const [news, setNews] = useState({ text: "", n: 0 });
   const selected = useUi((s) => s.selected[projectId]);
   const host = useRef<HTMLDivElement>(null);
-  const hud = useRef<HTMLDivElement>(null);
   const office = useRef<OfficeHandle | undefined>(undefined);
   const said = useRef(new Set<Achievement>());
   const [failed, setFailed] = useState<"webgl" | "chunk">();
@@ -238,18 +236,6 @@ export const Office = ({ projectId, name }: { projectId: string; name: string })
   useEffect(() => {
     office.current?.setShade(nightShade(now.getHours(), now.getMinutes()));
   }, [now]);
-  // The HUD floats over the canvas: the office fits below it.
-  useEffect(() => {
-    const el = hud.current;
-    if (!ready || el === null) return;
-    const watch = new ResizeObserver(() => {
-      office.current?.setInset(el.offsetHeight + 16);
-    });
-    watch.observe(el);
-    return () => {
-      watch.disconnect();
-    };
-  }, [ready]);
   // Audio starts only after the user does something on the page (browsers' rule).
   useEffect(() => {
     if (!sounds) return;
@@ -267,7 +253,6 @@ export const Office = ({ projectId, name }: { projectId: string; name: string })
   if (failed === "chunk") {
     return (
       <div className="flex flex-col gap-4">
-        <Hud projectId={projectId} name={name} />
         <ChunkFailed
           reload={() => {
             window.location.reload();
@@ -279,7 +264,6 @@ export const Office = ({ projectId, name }: { projectId: string; name: string })
   if (failed === "webgl") {
     return (
       <div className="flex flex-col gap-4">
-        <Hud projectId={projectId} name={name} />
         <DataPanel title={t("office.unavailable")}>
           <div className="flex max-w-prose flex-col items-start gap-3" data-testid="office-failed">
             <p className="text-sm text-text-muted">{t("office.unavailable.body")}</p>
@@ -300,7 +284,6 @@ export const Office = ({ projectId, name }: { projectId: string; name: string })
       {ready ? null : (
         // The dashboard paints first while the office loads (§1.16).
         <div data-testid="office-loading" data-office-loading className="flex flex-col gap-4">
-          <Hud projectId={projectId} name={name} />
           <p className="text-xs text-text-muted" role="status">
             {t("office.loading")}
           </p>
@@ -318,18 +301,12 @@ export const Office = ({ projectId, name }: { projectId: string; name: string })
           team.length === 1 ? t("office.label.one") : t("office.label", { n: String(team.length) })
         }
         className={[
-          "h-[min(80vh,860px)] min-h-96 w-full overflow-hidden border-2 border-border bg-bg focus-visible:outline-2 focus-visible:outline-focus-ring",
+          "h-[max(28rem,calc(100vh-15rem))] w-full overflow-hidden border-2 border-border bg-bg focus-visible:outline-2 focus-visible:outline-focus-ring",
           // Laid out at full size (so it has room to draw into) but out of the flow and out of sight
           // until it is ready.
           ready ? "relative" : "pointer-events-none invisible absolute inset-x-0 top-0",
         ].join(" ")}
       >
-        {ready ? (
-          // The HUD over the canvas (phase-3.md P3-11): the same HUD as on every screen.
-          <div ref={hud} className="absolute inset-x-2 top-2 z-10">
-            <Hud projectId={projectId} name={name} />
-          </div>
-        ) : null}
         <Marks marks={marks} />
         <ul className="sr-only">
           {team.map((a) => (
