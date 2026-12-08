@@ -1,4 +1,5 @@
 import { usePrefs } from "../app/prefs.js";
+import { useAttention } from "../components/attention.js";
 import { Kbd } from "../components/Kbd.js";
 import { Link, projectPath, SCREENS, type Screen } from "../app/router.js";
 import { useHqState } from "../data/react.js";
@@ -31,6 +32,7 @@ export const Nav = ({ projectId, current }: { projectId: string; current: Screen
       ? 0
       : Object.values(actions).filter((a) => a.status === "open").length;
   });
+  const attention = useAttention(`nav:${projectId}`, open);
   return (
     <nav aria-label={t("nav.label")} className="md:w-44 md:shrink-0">
       <ul className="-mx-4 flex gap-1 overflow-x-auto px-4 pb-1 md:mx-0 md:flex-col md:overflow-visible md:px-0">
@@ -56,7 +58,11 @@ export const Nav = ({ projectId, current }: { projectId: string; current: Screen
                 <span>{t(LABEL[screen])}</span>
                 <span className="flex items-center gap-1.5">
                   {screen === "inbox" && open > 0 ? (
-                    <span className="num rounded-sm bg-accent px-1.5 text-xs text-on-accent">
+                    <span
+                      data-testid="nav-inbox-count"
+                      data-attention={attention ? "on" : undefined}
+                      className={`num rounded-sm bg-accent px-1.5 text-xs text-on-accent ${attention ? "attention" : ""}`}
+                    >
                       {open}
                     </span>
                   ) : null}
