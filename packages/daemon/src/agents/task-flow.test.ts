@@ -18,6 +18,7 @@ import {
   HqError,
   parseEvent,
   type ActionRow,
+  type AgentAdapter,
   type HqEvent,
   type RegisterProjectResult,
   type SetupStateView,
@@ -118,18 +119,21 @@ const wiringFor = (
   noAuthor = false,
   extra: Partial<AgentWiring> = {},
   billing: "api" | "subscription" = "subscription",
+  wrapAdapter: (adapter: AgentAdapter) => AgentAdapter = (adapter) => adapter,
 ): AgentWiring => ({
   ...extra,
   pollMs: 150,
   scheduleMs: 150,
   forProject: (projectId, tokens) => ({
     adapterFor: () =>
-      createFakeAgentAdapter({
-        hqUrl: () => `http://127.0.0.1:${String(port)}`,
-        tokenFor: (agentId) => tokens.tokenFor(agentId),
-        scriptFor: (agent) => (agent.role === "qa" ? GATE_SCRIPT : SCRIPT),
-        provider: { kind: "local", bare },
-      }),
+      wrapAdapter(
+        createFakeAgentAdapter({
+          hqUrl: () => `http://127.0.0.1:${String(port)}`,
+          tokenFor: (agentId) => tokens.tokenFor(agentId),
+          scriptFor: (agent) => (agent.role === "qa" ? GATE_SCRIPT : SCRIPT),
+          provider: { kind: "local", bare },
+        }),
+      ),
     sessionHost: wrapHost(
       createChildProcessSessionHost({
         workspaceOf: (id) => join(home.agentsDir(projectId), id),
@@ -166,6 +170,8 @@ const setup = async (
     wiring?: Partial<AgentWiring>;
     /** Every agent's billing mode (ADR 0032). */
     billing?: "api" | "subscription";
+    /** Changes the fake adapter (a start held by its CLI, ADR 0075). */
+    wrapAdapter?: (adapter: AgentAdapter) => AgentAdapter;
   } = {},
 ) => {
   const home = h.home();
@@ -182,6 +188,7 @@ const setup = async (
     options.noAuthor,
     options.wiring,
     options.billing,
+    options.wrapAdapter,
   );
   const daemon = await h.daemon(home, { port, agents: wiring });
   const { project } = (await (
@@ -491,6 +498,61 @@ describe("watchdog and emergency stop (P2-13)", () => {
     expect(item).toMatchObject({ agentId: "meera", taskId: "M1-T01", status: "open" });
     const lead = Object.values(s.runtime.engine.state("messages")).find((m) => m.toId === "lead");
     expect(lead?.body).toMatch(/meera on task M1-T01 has shown no activity/u);
+  });
+
+  it("restarts a session held at its CLI's first-run question once its folder trust is lost (ADR 0075)", async () => {
+    // The first start hangs without ever reporting in (Claude Code waiting at its trust question) and its
+    // trust entry is gone; the restart writes the config again and the session runs normally.
+    let configs = 0;
+    const held = () => configs < 2;
+    const s = await setup({
+      wiring: { startCheckMs: 300 },
+      wrapAdapter: (adapter) => ({
+        ...adapter,
+        // Each start writes the config first: the second one (the repair) puts the trust back.
+        writeConfig: async (agent, workspace) => {
+          configs += 1;
+          await adapter.writeConfig(agent, workspace);
+        },
+        launchCommand: (agent) =>
+          held()
+            ? [process.execPath, "-e", "setTimeout(() => {}, 60000)"]
+            : adapter.launchCommand(agent),
+        startBlocked: () => held(),
+      }),
+    });
+    await s.daemon.supervisor?.startAgent(s.projectId, "meera");
+    await until(() => s.sessions.isAlive("meera"), "the held session to start");
+    expect(s.runtime.engine.state("agents").meera?.status).toBe("provisioning");
+    const starts = () =>
+      [...s.runtime.store.since(0)].filter(
+        (e) => e.type === "agent.state" && e.agentId === "meera" && e.status === "provisioning",
+      ).length;
+    const before = starts();
+    await until(() => starts() > before, "the repair restart");
+    await until(
+      () => s.runtime.engine.state("agents").meera?.status !== "provisioning",
+      "the restarted session to report in",
+    );
+    expect(starts()).toBe(before + 1);
+  });
+
+  it("never restarts a session that reports in, or one held by something a restart cannot fix", async () => {
+    const s = await setup({
+      wiring: { startCheckMs: 300 },
+      wrapAdapter: (adapter) => ({
+        ...adapter,
+        launchCommand: () => [process.execPath, "-e", "setTimeout(() => {}, 60000)"],
+        startBlocked: () => false,
+      }),
+    });
+    await s.daemon.supervisor?.startAgent(s.projectId, "meera");
+    await until(() => s.sessions.isAlive("meera"), "the session to start");
+    await new Promise((r) => setTimeout(r, 1_500));
+    const starts = [...s.runtime.store.since(0)].filter(
+      (e) => e.type === "agent.state" && e.agentId === "meera" && e.status === "provisioning",
+    );
+    expect(starts).toHaveLength(1);
   });
 
   it("after an emergency stop the watchdog restarts nobody", async () => {

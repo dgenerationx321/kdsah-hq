@@ -280,6 +280,12 @@ export interface AgentAdapter {
   readonly skillsDir: string;
   launchCommand(agent: Agent): string[];
   writeConfig(agent: Agent, workspace: string): Promise<void>;
+  /**
+   * Whether a session that has not reported in is held by something `writeConfig` set up outside the
+   * workspace and that has since been undone (Claude Code's folder trust, ADR 0075): a restart, which
+   * writes the config again, frees it. Absent: never.
+   */
+  startBlocked?(agent: Agent, workspace: string): boolean;
   /** Undoes what `writeConfig` set up outside the workspace (when the agent is removed). */
   removeConfig?(agent: Agent, workspace: string): Promise<void>;
   /** New usage after `sinceOffset`, and the offset to resume from (§1.14, ADR 0015). */

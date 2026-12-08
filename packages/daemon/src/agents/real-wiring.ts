@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   claudeConfigPath,
+  isClaudeFolderTrusted,
   createClaudeCodeAdapter,
   createCodexAdapter,
   createDefaultSessionHost,
@@ -57,6 +58,8 @@ export interface RealWiringOptions {
    * real `~/.claude.json`; tests inject their own.
    */
   trustFolder?: (dir: string, trusted: boolean) => void;
+  /** Reads the trust back (ADR 0075). Default: the user's real `~/.claude.json`; tests inject their own. */
+  isFolderTrusted?: (dir: string) => boolean | undefined;
 }
 
 /** Agents synced at once per pass: one hung sbx call must not hold up every other sandbox. */
@@ -86,6 +89,8 @@ export const createRealWiring = (
     ((dir: string, trusted: boolean) => {
       setClaudeFolderTrust(claudeConfigPath(), dir, trusted);
     });
+  const isFolderTrusted =
+    options.isFolderTrusted ?? ((dir: string) => isClaudeFolderTrusted(claudeConfigPath(), dir));
   /** sbx sandboxes with their running agents, kept in step by the sync timer. */
   const synced = new Map<
     string,
@@ -173,7 +178,12 @@ export const createRealWiring = (
       };
       const allowlistFor = (agentId: string) => ctx.network.allowlistFor(projectId, agentId);
 
-      const claude = createClaudeCodeAdapter({ hqUrl, tokenFor, trustFolder });
+      const claude = createClaudeCodeAdapter({
+        hqUrl,
+        tokenFor,
+        trustFolder,
+        isFolderTrusted,
+      });
       const codex = createCodexAdapter({ hqUrl, tokenFor, workspaceOf });
       const lite = createLiteSandbox({
         projectId,

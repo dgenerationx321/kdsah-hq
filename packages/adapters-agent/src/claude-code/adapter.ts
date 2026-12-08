@@ -42,6 +42,11 @@ export interface ClaudeCodeAdapterOptions {
    * is touched (tests). Not used in sbx, where Claude Code runs in the VM with its own config.
    */
   trustFolder?: (dir: string, trusted: boolean) => void;
+  /**
+   * Whether Claude Code's config still marks the folder trusted (`undefined`: unknown). Lets HQ see a
+   * trust entry lost to another Claude Code session's rewrite (ADR 0075). Absent: never blocked.
+   */
+  isFolderTrusted?: (dir: string) => boolean | undefined;
 }
 
 /**
@@ -120,6 +125,10 @@ export const createClaudeCodeAdapter = (options: ClaudeCodeAdapterOptions): Agen
     if (!sbx) options.trustFolder?.(workspace, true);
     return Promise.resolve();
   },
+
+  // A local session waiting at Claude Code's trust question: the entry HQ wrote is gone (ADR 0075).
+  startBlocked: (agent, workspace) =>
+    agent.sandboxMode !== "sbx" && options.isFolderTrusted?.(workspace) === false,
 
   removeConfig: (agent, workspace) => {
     if (agent.sandboxMode !== "sbx") options.trustFolder?.(workspace, false);

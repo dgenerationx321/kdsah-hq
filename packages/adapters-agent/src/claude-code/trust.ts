@@ -58,6 +58,32 @@ const realTarget = (path: string): string => {
 const BUSY = new Set(["EPERM", "EBUSY", "EACCES"]);
 
 /**
+ * Whether Claude Code's config still marks this folder trusted (ADR 0075). Claude Code sessions rewrite
+ * the file from their own copy, so an entry HQ wrote can be lost before a new session reads it. A file
+ * that cannot be read answers `undefined` (unknown): HQ never acts on a guess.
+ */
+export const isClaudeFolderTrusted = (
+  configPath: string,
+  dir: string,
+  platform: NodeJS.Platform = process.platform,
+): boolean | undefined => {
+  let config: Record<string, unknown>;
+  try {
+    config = parseConfig(readText(realTarget(configPath)));
+  } catch {
+    return undefined;
+  }
+  const projects = config.projects;
+  if (typeof projects !== "object" || projects === null) return false;
+  const entry = (projects as Record<string, unknown>)[trustKey(dir, platform)];
+  return (
+    typeof entry === "object" &&
+    entry !== null &&
+    (entry as Record<string, unknown>).hasTrustDialogAccepted === true
+  );
+};
+
+/**
  * Marks one agent workspace as trusted in Claude Code's own config, or removes its entry (OQ-14,
  * decided by the user 2026-12-02): Claude Code asks "Do you trust the files in this folder?" on the
  * first run in a new folder, before any hook runs, so a fresh agent would wait forever. Only that
