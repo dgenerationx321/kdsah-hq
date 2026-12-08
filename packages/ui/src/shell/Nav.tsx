@@ -1,5 +1,5 @@
 import { usePrefs } from "../app/prefs.js";
-import { useAttention } from "../components/attention.js";
+import { openItemIds, useAttention } from "../components/attention.js";
 import { Kbd } from "../components/Kbd.js";
 import { Link, projectPath, SCREENS, type Screen } from "../app/router.js";
 import { useHqState } from "../data/react.js";
@@ -32,7 +32,8 @@ export const Nav = ({ projectId, current }: { projectId: string; current: Screen
       ? 0
       : Object.values(actions).filter((a) => a.status === "open").length;
   });
-  const attention = useAttention(`nav:${projectId}`, open);
+  const openIds = useHqState((s) => openItemIds(s.connections[projectId]?.state?.actions));
+  const attention = useAttention(projectId, openIds);
   return (
     <nav aria-label={t("nav.label")} className="md:w-44 md:shrink-0">
       <ul className="-mx-4 flex gap-1 overflow-x-auto px-4 pb-1 md:mx-0 md:flex-col md:overflow-visible md:px-0">

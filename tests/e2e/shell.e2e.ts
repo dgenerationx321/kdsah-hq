@@ -67,7 +67,7 @@ for (const theme of ["dark", "light"] as const) {
   }
 }
 
-test("waiting items draw the eye: the Needs you counter and the Inbox badge pulse, then stop (ADR 0074)", async ({
+test("waiting items draw the eye: the Needs you counter and the Inbox badge pulse until the Inbox is opened (ADR 0074)", async ({
   page,
 }) => {
   // Watched from before the page loads: the pulse starts when the figures arrive, maybe before fonts.
@@ -82,19 +82,24 @@ test("waiting items draw the eye: the Needs you counter and the Inbox badge puls
   const hud = page.getByTestId("hud-needs-you");
   const badge = page.getByTestId("nav-inbox-count");
   await expect(hud).toContainText("2");
-  // Three beats, under 5 s in all, then still (WCAG 2.2.2); the colour stays.
-  await expect(hud).not.toHaveAttribute("data-attention", "on", { timeout: 5_000 });
-  await expect(badge).not.toHaveAttribute("data-attention", "on", { timeout: 5_000 });
-  await expect(badge).toBeVisible();
-  // Another screen remounts both: the same items do not pulse again.
-  await page
-    .getByRole("navigation", { name: "Screens" })
-    .getByRole("link", { name: "Plan" })
-    .click();
+  // It keeps pulsing while the items are unseen, past the old 3 s, and on another screen too.
+  await page.waitForTimeout(5_000);
+  await expect(hud).toHaveAttribute("data-attention", "on");
+  const nav = page.getByRole("navigation", { name: "Screens" });
+  await nav.getByRole("link", { name: "Plan" }).click();
   await expect(page).toHaveURL(/\/plan$/u);
+  await expect(page.getByTestId("hud-needs-you")).toHaveAttribute("data-attention", "on");
+  await expect(badge).toHaveAttribute("data-attention", "on");
+  // Opening the Inbox shows them: both stop (WCAG 2.2.2), and stay still on the way back.
+  await nav.getByRole("link", { name: "Inbox" }).click();
+  await expect(page).toHaveURL(/\/inbox$/u);
+  await expect(page.getByTestId("hud-needs-you")).not.toHaveAttribute("data-attention", "on");
+  await expect(badge).not.toHaveAttribute("data-attention", "on");
+  await nav.getByRole("link", { name: "Home" }).click();
+  await expect(page).toHaveURL(/\/home$/u);
   await page.waitForTimeout(500);
   await expect(page.getByTestId("hud-needs-you")).not.toHaveAttribute("data-attention", "on");
-  await expect(page.getByTestId("nav-inbox-count")).not.toHaveAttribute("data-attention", "on");
+  await expect(badge).toBeVisible();
 });
 
 test("under reduced motion the counters never pulse", async ({ page }) => {
