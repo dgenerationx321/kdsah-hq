@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { OfficeAgent, OfficeHandle } from "@kdsah-hq/office/render";
+import type { RoomKind } from "@kdsah-hq/office";
+import type { AgentStatus } from "@kdsah-hq/shared";
 import {
   achievementsOf,
   cuesBetween,
@@ -12,8 +14,10 @@ import PathWorker from "@kdsah-hq/office/path-worker?worker";
 import { openAgent, useUi } from "../app/controls.js";
 import { useNow } from "../app/format.js";
 import { usePrefs } from "../app/prefs.js";
-import { Link, projectPath } from "../app/router.js";
+import { Link, navigate, projectPath, type Screen } from "../app/router.js";
+import type { MessageKey } from "../i18n/en.js";
 import { useThemeTokens } from "../app/theme-tokens.js";
+import { Button } from "../components/Button.js";
 import { Kbd } from "../components/Kbd.js";
 import { DataPanel } from "../components/Panel.js";
 import { useHqState } from "../data/react.js";
@@ -24,7 +28,28 @@ import { ACHIEVEMENT, reactToCues } from "./office/cues.js";
 import { Marks, useMarks } from "./office/marks.js";
 import { unlockSound } from "./office/sound.js";
 
-const TOKENS = ["--bg"] as const;
+const TOKENS = ["--bg", "--font-ui"] as const;
+
+/** Where a room's label leads (R3b): the screen about what happens in that room. */
+const ROOM_SCREEN: Readonly<Record<RoomKind, Screen>> = {
+  warRoom: "plan",
+  qaLab: "prs",
+  securityRoom: "prs",
+  reviewDesk: "prs",
+  corridor: "prs",
+  devFloor: "team",
+  userDesk: "inbox",
+  chaiLounge: "team",
+};
+const ROOM_LABEL: Readonly<Record<Exclude<RoomKind, "corridor">, MessageKey>> = {
+  warRoom: "office.room.warRoom",
+  qaLab: "office.room.qaLab",
+  securityRoom: "office.room.securityRoom",
+  reviewDesk: "office.room.reviewDesk",
+  devFloor: "office.room.devFloor",
+  userDesk: "office.room.userDesk",
+  chaiLounge: "office.room.chaiLounge",
+};
 
 /** More events than this between two scenes is a catch-up (a reconnect), not live work. */
 const CATCH_UP_EVENTS = 40;
@@ -108,6 +133,30 @@ export const Office = ({ projectId }: { projectId: string }) => {
           }),
     [teamKey],
   );
+  // The rooms' labels in the user's language, and each agent's status for its name tag (R3b).
+  const roomLabels = useMemo(
+    () =>
+      Object.fromEntries(
+        (Object.keys(ROOM_LABEL) as (keyof typeof ROOM_LABEL)[]).map((k) => [k, t(ROOM_LABEL[k])]),
+      ) as Partial<Record<RoomKind, string>>,
+    [t],
+  );
+  const statusKey = Object.values(agents ?? {})
+    .map((a) => `${a.id}:${a.status}`)
+    .sort()
+    .join(" ");
+  const statuses = useMemo<Record<string, AgentStatus>>(
+    () =>
+      Object.fromEntries(
+        statusKey === ""
+          ? []
+          : statusKey.split(" ").map((pair) => {
+              const i = pair.lastIndexOf(":");
+              return [pair.slice(0, i), pair.slice(i + 1) as AgentStatus];
+            }),
+      ),
+    [statusKey],
+  );
   // The latest values: used for the first draw, and again once it is ready (they may change while the
   // renderer loads).
   const latest = useRef({
@@ -117,10 +166,21 @@ export const Office = ({ projectId }: { projectId: string }) => {
     life,
     selected,
     sounds,
+    roomLabels,
+    statuses,
   });
-  latest.current = { team, reducedMotion, background: tokens["--bg"], life, selected, sounds };
+  latest.current = {
+    team,
+    reducedMotion,
+    background: tokens["--bg"],
+    life,
+    selected,
+    sounds,
+    roomLabels,
+    statuses,
+  };
   const earned = useMemo(() => (life === undefined ? [] : achievementsOf(life)), [life]);
-  const marks = useMarks(office, ready, hover, selected, agents);
+  const marks = useMarks(office, ready, hover, selected, agents, state?.tasks);
 
   useEffect(() => {
     const el = host.current;
@@ -141,6 +201,12 @@ export const Office = ({ projectId }: { projectId: string }) => {
             openAgent(projectId, agentId);
           },
           onHover: setHover,
+          fontFamily: tokens["--font-ui"],
+          roomLabels: latest.current.roomLabels,
+          // A room's label opens the screen about it (the war room the plan, the gates the PRs...).
+          onRoom: (kind) => {
+            navigate(projectPath(projectId, ROOM_SCREEN[kind]));
+          },
         }).catch((error: unknown) => {
           // Loaded, but it cannot draw here: no WebGL (or it was refused).
           throw Object.assign(new Error("webgl"), { cause: error, kind: "webgl" });
@@ -157,6 +223,8 @@ export const Office = ({ projectId }: { projectId: string }) => {
         handle.setReducedMotion(latest.current.reducedMotion);
         handle.setBackground(latest.current.background);
         handle.select(latest.current.selected);
+        handle.setStatuses(latest.current.statuses);
+        handle.setRoomLabels(latest.current.roomLabels);
         const at = new Date();
         handle.setShade(nightShade(at.getHours(), at.getMinutes()));
         const first = latest.current.life;
@@ -180,6 +248,8 @@ export const Office = ({ projectId }: { projectId: string }) => {
           el.dataset.shade = String(s.shade);
           el.dataset.selected = s.selected ?? "";
           el.dataset.points = JSON.stringify(s.points);
+          el.dataset.rooms = JSON.stringify(s.rooms);
+          el.dataset.zoom = String(s.zoom);
           el.dataset.resolution = String(s.resolution);
         }, 500);
       })
@@ -227,6 +297,12 @@ export const Office = ({ projectId }: { projectId: string }) => {
   useEffect(() => {
     office.current?.setReducedMotion(reducedMotion);
   }, [reducedMotion]);
+  useEffect(() => {
+    office.current?.setStatuses(statuses);
+  }, [statuses]);
+  useEffect(() => {
+    office.current?.setRoomLabels(roomLabels);
+  }, [roomLabels]);
   useEffect(() => {
     office.current?.select(selected);
   }, [selected]);
@@ -297,6 +373,32 @@ export const Office = ({ projectId }: { projectId: string }) => {
         data-office-canvas
         data-testid="office"
         tabIndex={0}
+        // With the office focused: + and - zoom, 0 shows the whole office, the arrows move the view.
+        onKeyDown={(e) => {
+          const handle = office.current;
+          if (
+            handle === undefined ||
+            e.target !== e.currentTarget ||
+            e.ctrlKey ||
+            e.metaKey ||
+            e.altKey
+          )
+            return;
+          const step = 48;
+          const moves: Record<string, [number, number]> = {
+            ArrowLeft: [step, 0],
+            ArrowRight: [-step, 0],
+            ArrowUp: [0, step],
+            ArrowDown: [0, -step],
+          };
+          const move = moves[e.key];
+          if (e.key === "+" || e.key === "=") handle.zoomBy(1.25);
+          else if (e.key === "-") handle.zoomBy(1 / 1.25);
+          else if (e.key === "0") handle.resetView();
+          else if (move !== undefined) handle.panBy(move[0], move[1]);
+          else return;
+          e.preventDefault();
+        }}
         role="group"
         aria-label={
           team.length === 1 ? t("office.label.one") : t("office.label", { n: String(team.length) })
@@ -309,6 +411,32 @@ export const Office = ({ projectId }: { projectId: string }) => {
         ].join(" ")}
       >
         <Marks marks={marks} />
+        {ready ? (
+          // Zoom and the whole office (R3b); the wheel and a drag do the same on the canvas.
+          <div
+            className="absolute bottom-2 right-2 z-10 flex gap-1"
+            role="group"
+            aria-label={t("office.view")}
+          >
+            <Button
+              size="sm"
+              aria-label={t("office.zoomOut")}
+              onClick={() => office.current?.zoomBy(1 / 1.25)}
+            >
+              −
+            </Button>
+            <Button size="sm" onClick={() => office.current?.resetView()}>
+              {t("office.zoomFit")}
+            </Button>
+            <Button
+              size="sm"
+              aria-label={t("office.zoomIn")}
+              onClick={() => office.current?.zoomBy(1.25)}
+            >
+              +
+            </Button>
+          </div>
+        ) : null}
         <ul className="sr-only">
           {team.map((a) => (
             <li key={a.id}>

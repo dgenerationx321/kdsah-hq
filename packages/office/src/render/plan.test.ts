@@ -2,8 +2,12 @@ import { describe, expect, it } from "vitest";
 import { TILE } from "../layout/types.js";
 import { AGENT_FRAME_NAMES } from "../sprites/agents.js";
 import { AVATAR_POSES } from "../sprites/avatar.js";
+import { AgentStatusSchema } from "@kdsah-hq/shared";
 import {
+  LABELLED_ROOMS,
   POSE_OF,
+  TAG_LOOK,
+  tagStatusOf,
   adaptResolution,
   assignDesks,
   deskKindOf,
@@ -101,6 +105,22 @@ describe("the redesign's art in the office (R3)", () => {
     expect(deskKindOf("proj_a", 4)).toBe(deskKindOf("proj_a", 4));
     const kinds = new Set(Array.from({ length: 12 }, (_, i) => deskKindOf("proj_a", i)));
     expect(kinds).toEqual(new Set(["monitors", "laptop"]));
+  });
+});
+
+describe("name tags and room labels (R3b)", () => {
+  it("reads every agent status as a tag status with its own shape", () => {
+    for (const s of AgentStatusSchema.options) expect(TAG_LOOK[tagStatusOf(s)]).toBeDefined();
+    expect(tagStatusOf("needs_input")).toBe("needsYou");
+    expect(tagStatusOf("offline")).toBe("away");
+    // Status is never colour alone: each tag status has its own glyph.
+    const glyphs = Object.values(TAG_LOOK).map((l) => l.glyph);
+    expect(new Set(glyphs).size).toBe(glyphs.length);
+  });
+
+  it("labels every room but the corridor", () => {
+    expect(LABELLED_ROOMS).not.toContain("corridor");
+    expect(LABELLED_ROOMS).toHaveLength(7);
   });
 });
 
