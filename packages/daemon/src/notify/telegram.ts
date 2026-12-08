@@ -126,10 +126,10 @@ export const createTelegramService = (options: TelegramServiceOptions): Telegram
     logger.info({ action: a }, "Telegram button");
     switch (a.kind) {
       case "pause":
-        pauseProject(registry, a.projectId);
+        await pauseProject(registry, supervisor, a.projectId);
         return;
       case "resume":
-        resumeProject(registry, a.projectId);
+        resumeProject(registry, supervisor, a.projectId);
         return;
       case "emergency-stop":
         await emergencyStopProject(registry, supervisor, a.projectId);
