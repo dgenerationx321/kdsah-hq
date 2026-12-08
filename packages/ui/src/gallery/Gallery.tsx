@@ -9,6 +9,7 @@ import { Meter } from "../components/Meter.js";
 import { DataPanel, HudPanel } from "../components/Panel.js";
 import { StatusBadge, type Status } from "../components/StatusGlyph.js";
 import { Tooltip } from "../components/Tooltip.js";
+import { OfficeDesks, OfficeFurniture, OfficePeople } from "./OfficeArt.js";
 
 const TerminalView = lazy(() =>
   import("../shell/terminal/TerminalView.js").then((m) => ({ default: m.TerminalView })),
@@ -166,6 +167,15 @@ export const Gallery = () => {
             <Button variant="danger">{t("action.emergencyStop")}</Button>
           </DialogClose>
         </Dialog>
+      </Section>
+      <Section title={t("gallery.people")}>
+        <OfficePeople />
+      </Section>
+      <Section title={t("gallery.atDesks")}>
+        <OfficeDesks />
+      </Section>
+      <Section title={t("gallery.furniture")}>
+        <OfficeFurniture />
       </Section>
       <Section title={t("drawer.terminal")}>
         <Suspense fallback={null}>
