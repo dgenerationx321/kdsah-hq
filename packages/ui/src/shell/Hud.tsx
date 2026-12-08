@@ -43,7 +43,7 @@ const Figures = ({ projectId, state }: { projectId: string; state: ProjectState 
   const f = useFormat();
   const now = useNow();
   const line = figures(state, now);
-  const attention = useAttention(line.needsYou);
+  const attention = useAttention(`hud:${projectId}`, line.needsYou);
   const budget = dailyBudget(state);
   return (
     <div className="flex flex-wrap items-center gap-x-8 gap-y-3">
@@ -90,10 +90,9 @@ const Figures = ({ projectId, state }: { projectId: string; state: ProjectState 
         href={projectPath(projectId, "inbox")}
         data-testid="hud-needs-you"
         aria-keyshortcuts={shortcuts ? "N" : undefined}
-        data-attention={attention["data-attention"]}
-        onAnimationEnd={attention.onAnimationEnd}
+        data-attention={attention ? "on" : undefined}
         className={[
-          attention.className,
+          attention ? "attention" : "",
           "inline-flex items-center gap-2 rounded-sm px-3 py-1.5 text-sm font-medium",
           line.needsYou > 0
             ? "bg-accent text-on-accent shadow-[2px_2px_0_var(--shadow)]"

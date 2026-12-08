@@ -70,16 +70,31 @@ for (const theme of ["dark", "light"] as const) {
 test("waiting items draw the eye: the Needs you counter and the Inbox badge pulse, then stop (ADR 0074)", async ({
   page,
 }) => {
+  // Watched from before the page loads: the pulse starts when the figures arrive, maybe before fonts.
+  const hudOn = page.waitForSelector('[data-testid="hud-needs-you"][data-attention="on"]', {
+    timeout: 20_000,
+  });
+  const badgeOn = page.waitForSelector('[data-testid="nav-inbox-count"][data-attention="on"]', {
+    timeout: 20_000,
+  });
   await open(page, `/p/${env("HQ_E2E_DEMO")}/home`);
+  await Promise.all([hudOn, badgeOn]);
   const hud = page.getByTestId("hud-needs-you");
   const badge = page.getByTestId("nav-inbox-count");
   await expect(hud).toContainText("2");
-  await expect(hud).toHaveAttribute("data-attention", "on");
-  await expect(badge).toHaveAttribute("data-attention", "on");
   // Three beats, under 5 s in all, then still (WCAG 2.2.2); the colour stays.
   await expect(hud).not.toHaveAttribute("data-attention", "on", { timeout: 5_000 });
   await expect(badge).not.toHaveAttribute("data-attention", "on", { timeout: 5_000 });
   await expect(badge).toBeVisible();
+  // Another screen remounts both: the same items do not pulse again.
+  await page
+    .getByRole("navigation", { name: "Screens" })
+    .getByRole("link", { name: "Plan" })
+    .click();
+  await expect(page).toHaveURL(/\/plan$/u);
+  await page.waitForTimeout(500);
+  await expect(page.getByTestId("hud-needs-you")).not.toHaveAttribute("data-attention", "on");
+  await expect(page.getByTestId("nav-inbox-count")).not.toHaveAttribute("data-attention", "on");
 });
 
 test("under reduced motion the counters never pulse", async ({ page }) => {
