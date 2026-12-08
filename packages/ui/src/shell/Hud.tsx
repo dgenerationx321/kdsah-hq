@@ -3,6 +3,7 @@ import { useFormat, useNow } from "../app/format.js";
 import { usePrefs, useT } from "../app/prefs.js";
 import { Link, projectPath } from "../app/router.js";
 import { RunBadge, RunToggle } from "../app/run.js";
+import { useAttention } from "../components/attention.js";
 import { Meter } from "../components/Meter.js";
 import { HudPanel } from "../components/Panel.js";
 import { PixelIcon, type PixelIconName } from "../components/PixelIcon.js";
@@ -42,6 +43,7 @@ const Figures = ({ projectId, state }: { projectId: string; state: ProjectState 
   const f = useFormat();
   const now = useNow();
   const line = figures(state, now);
+  const attention = useAttention(line.needsYou);
   const budget = dailyBudget(state);
   return (
     <div className="flex flex-wrap items-center gap-x-8 gap-y-3">
@@ -88,7 +90,10 @@ const Figures = ({ projectId, state }: { projectId: string; state: ProjectState 
         href={projectPath(projectId, "inbox")}
         data-testid="hud-needs-you"
         aria-keyshortcuts={shortcuts ? "N" : undefined}
+        data-attention={attention["data-attention"]}
+        onAnimationEnd={attention.onAnimationEnd}
         className={[
+          attention.className,
           "inline-flex items-center gap-2 rounded-sm px-3 py-1.5 text-sm font-medium",
           line.needsYou > 0
             ? "bg-accent text-on-accent shadow-[2px_2px_0_var(--shadow)]"

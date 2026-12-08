@@ -67,6 +67,33 @@ for (const theme of ["dark", "light"] as const) {
   }
 }
 
+test("waiting items draw the eye: the Needs you counter and the Inbox badge pulse, then stop (ADR 0074)", async ({
+  page,
+}) => {
+  await open(page, `/p/${env("HQ_E2E_DEMO")}/home`);
+  const hud = page.getByTestId("hud-needs-you");
+  const badge = page.getByTestId("nav-inbox-count");
+  await expect(hud).toContainText("2");
+  await expect(hud).toHaveAttribute("data-attention", "on");
+  await expect(badge).toHaveAttribute("data-attention", "on");
+  // Three beats, under 5 s in all, then still (WCAG 2.2.2); the colour stays.
+  await expect(hud).not.toHaveAttribute("data-attention", "on", { timeout: 5_000 });
+  await expect(badge).not.toHaveAttribute("data-attention", "on", { timeout: 5_000 });
+  await expect(badge).toBeVisible();
+});
+
+test("under reduced motion the counters never pulse", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("hq.motion", "reduced");
+  });
+  await open(page, `/p/${env("HQ_E2E_DEMO")}/home`);
+  const hud = page.getByTestId("hud-needs-you");
+  await expect(hud).toContainText("2");
+  await page.waitForTimeout(500);
+  await expect(hud).not.toHaveAttribute("data-attention", "on");
+  await expect(page.getByTestId("nav-inbox-count")).not.toHaveAttribute("data-attention", "on");
+});
+
 test("every screen is one click away and marked as the current one", async ({ page }) => {
   await open(page, `/p/${env("HQ_E2E_DEMO")}`);
   const nav = page.getByRole("navigation", { name: "Screens" });

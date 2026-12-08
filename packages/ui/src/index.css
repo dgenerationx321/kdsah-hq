@@ -118,3 +118,38 @@
     text-align: left;
   }
 }
+
+/*
+ * A count that waits for the user rose (the Needs you counter, the Inbox badge; ADR 0074): three short
+ * beats, under 5 s in all, then still (WCAG 2.2.2 needs no pause control). A hard ring and a small
+ * scale, no blur or glow. Reduced motion: no animation at all (the durations are 0 ms; and below).
+ */
+@layer components {
+  .attention {
+    animation: hq-attention calc(var(--dur-slow) * 4) var(--ease-enter) 3;
+  }
+
+  @keyframes hq-attention {
+    0%,
+    100% {
+      transform: scale(1);
+      outline: 2px solid transparent;
+      outline-offset: 0;
+    }
+    40% {
+      transform: scale(1.12);
+      outline: 2px solid var(--accent);
+      outline-offset: 3px;
+    }
+  }
+
+  :root[data-motion="reduced"] .attention {
+    animation: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :root:not([data-motion="full"]) .attention {
+      animation: none;
+    }
+  }
+}
