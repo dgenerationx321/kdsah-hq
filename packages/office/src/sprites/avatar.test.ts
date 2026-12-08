@@ -33,8 +33,8 @@ const filled = (img: PixelImage): number => {
 const at = (img: PixelImage, x: number, y: number): number[] =>
   Array.from(img.data.slice((y * img.w + x) * 4, (y * img.w + x) * 4 + 4));
 
-describe("office people at 32×48 (redesign R1)", () => {
-  it("draws every pose of every look at 32×48, inside the frame, never touching its edges", () => {
+describe("office people at 40×60 (redesign R1)", () => {
+  it("draws every pose of every look at 40×60, inside the frame, never touching its edges", () => {
     const base = avatarLookOf("pooja", "frontend-dev");
     const looks = HAIR_STYLES.flatMap((style) =>
       ACCESSORIES.map((accessory): AvatarLook => ({ ...base, style, accessory })),

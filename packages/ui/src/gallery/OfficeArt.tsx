@@ -124,15 +124,15 @@ export const OfficeDesks = () => {
       {SEATED.map(([id, role, state, kind]) => (
         <Sprite
           key={id}
-          image={compose(48, 64, [
+          image={compose(64, 80, [
             [kind === "monitors" ? deskMonitorsImage(state) : deskLaptopImage(state), 0, 0],
-            [avatarImage(avatarLookOf(id, role), "sitType1"), 8, 12],
-            [chairBackImage(), 8, 44],
+            [avatarImage(avatarLookOf(id, role), "sitType1"), 12, 16],
+            [chairBackImage(), 12, 54],
           ])}
         />
       ))}
       <Sprite
-        image={compose(48, 64, [
+        image={compose(64, 80, [
           [deskMonitorsImage("off"), 0, 0],
           [chairBackImage(), 8, 44],
         ])}

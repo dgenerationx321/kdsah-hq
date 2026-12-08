@@ -48,5 +48,5 @@ screenshots in light and dark and in Hindi and English, axe), and `performance.e
 
 ## Stopped at / next step
 
-R1 is drawn: 17 poses × every look, desks in 8 screen states, chair and plants, a gallery section
+R1 is drawn (second round, after the user asked for more detail: 40×60, rounded shaded parts): 17 poses × every look, desks in 8 screen states, chair and plants, a gallery section
 (`/__gallery`) and screenshots. It waits for the user to approve the look. Next: R2, the shell.
