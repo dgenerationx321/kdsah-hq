@@ -215,7 +215,11 @@ const build = (
   keepTextures(textures);
   const avatars = createAvatarTextures();
   const tags = createTagLayer({
-    fontFamily: options.fontFamily ?? "system-ui, sans-serif",
+    // An empty token would make the canvas reject the font (and draw at half size).
+    fontFamily:
+      options.fontFamily === undefined || options.fontFamily.trim() === ""
+        ? "system-ui, sans-serif"
+        : options.fontFamily,
     // A drag that ends on a label is a pan, not a click.
     ...(options.onRoom === undefined
       ? {}
@@ -337,11 +341,11 @@ const build = (
     const next = Math.min(MAX_ZOOM, Math.max(1, userZoom * factor));
     if (next === userZoom) return;
     // The point under the pointer stays under it.
-    const cx = around?.x ?? app.screen.width / 2;
-    const cy = around?.y ?? app.screen.height / 2;
-    const ratio = next / userZoom;
     const midX = app.screen.width / 2;
     const midY = insetTop + (app.screen.height - insetTop) / 2;
+    const cx = around?.x ?? midX;
+    const cy = around?.y ?? midY;
+    const ratio = next / userZoom;
     pan = {
       x: (pan.x - (cx - midX)) * ratio + (cx - midX),
       y: (pan.y - (cy - midY)) * ratio + (cy - midY),
@@ -352,10 +356,14 @@ const build = (
   // Wheel zooms, a drag on the canvas pans; a drag never counts as a click on an agent.
   let dragFrom: { x: number; y: number; px: number; py: number } | undefined;
   let dragged = false;
+  // The wheel scrolls the page; Ctrl + wheel (and a trackpad pinch, which browsers send as one) zooms,
+  // in proportion to how far it turned.
   const onWheel = (e: WheelEvent): void => {
+    if (!(e.ctrlKey || e.metaKey) || e.deltaY === 0) return;
     e.preventDefault();
     const r = app.canvas.getBoundingClientRect();
-    zoomBy(e.deltaY < 0 ? 1.2 : 1 / 1.2, { x: e.clientX - r.left, y: e.clientY - r.top });
+    const factor = Math.exp(-Math.max(-200, Math.min(200, e.deltaY)) * 0.0025);
+    zoomBy(factor, { x: e.clientX - r.left, y: e.clientY - r.top });
   };
   const onDown = (e: PointerEvent): void => {
     dragFrom = { x: e.clientX, y: e.clientY, px: pan.x, py: pan.y };
@@ -367,11 +375,13 @@ const build = (
     const dy = e.clientY - dragFrom.y;
     if (!dragged && Math.hypot(dx, dy) < 5) return;
     dragged = true;
+    app.canvas.style.cursor = "grabbing";
     pan = { x: dragFrom.px + dx, y: dragFrom.py + dy };
     fit();
   };
   const onUp = (): void => {
     dragFrom = undefined;
+    app.canvas.style.cursor = "";
   };
   app.canvas.addEventListener("wheel", onWheel, { passive: false });
   app.canvas.addEventListener("pointerdown", onDown);
