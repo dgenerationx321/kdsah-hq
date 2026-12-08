@@ -70,6 +70,7 @@ const isChunkError = (error: unknown): boolean =>
 export const Office = ({ projectId }: { projectId: string }) => {
   const { t, reducedMotion, shortcuts, sounds } = usePrefs();
   const [ready, setReady] = useState(false);
+  const [pointed, setPointed] = useState<string | undefined>(undefined);
   const [hover, setHover] = useState<string>();
   const [news, setNews] = useState({ text: "", n: 0 });
   const selected = useUi((s) => s.selected[projectId]);
@@ -315,9 +316,10 @@ export const Office = ({ projectId }: { projectId: string }) => {
   useEffect(() => {
     office.current?.setRoomLabels(roomLabels);
   }, [roomLabels]);
+  // The ring: the agent a panel row points at, else the selected one.
   useEffect(() => {
-    office.current?.select(selected);
-  }, [selected]);
+    office.current?.select(pointed ?? selected);
+  }, [pointed, selected]);
   useEffect(() => {
     office.current?.setBackground(tokens["--bg"]);
   }, [tokens]);
@@ -492,9 +494,7 @@ export const Office = ({ projectId }: { projectId: string }) => {
           projectId={projectId}
           state={state}
           // A row pointed at marks its agent in the office; leaving it marks the selected one again.
-          onPoint={(agentId) => {
-            office.current?.select(agentId ?? selected);
-          }}
+          onPoint={setPointed}
         />
       )}
     </div>

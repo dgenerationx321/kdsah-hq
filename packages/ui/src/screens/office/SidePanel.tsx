@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import type { AgentView, SpecRow } from "@kdsah-hq/shared";
 import { openAgent, openPalette } from "../../app/controls.js";
 import { useT } from "../../app/prefs.js";
@@ -46,6 +47,12 @@ const TeamList = ({
   onPoint: (agentId: string | undefined) => void;
 }) => {
   const t = useT();
+  // Hover and keyboard focus each mark an agent; the pointer wins while it is over a row.
+  const hovered = useRef<string | undefined>(undefined);
+  const focused = useRef<string | undefined>(undefined);
+  const point = (): void => {
+    onPoint(hovered.current ?? focused.current);
+  };
   if (team.length === 0) return <p className="text-sm text-text-muted">{t("panel.team.none")}</p>;
   return (
     <ul className="flex flex-col gap-1" data-testid="panel-team">
@@ -58,16 +65,20 @@ const TeamList = ({
               openAgent(projectId, a.id);
             }}
             onMouseEnter={() => {
-              onPoint(a.id);
+              hovered.current = a.id;
+              point();
             }}
             onMouseLeave={() => {
-              onPoint(undefined);
+              hovered.current = undefined;
+              point();
             }}
             onFocus={() => {
-              onPoint(a.id);
+              focused.current = a.id;
+              point();
             }}
             onBlur={() => {
-              onPoint(undefined);
+              focused.current = undefined;
+              point();
             }}
           >
             <span className="flex min-w-0 flex-col">
