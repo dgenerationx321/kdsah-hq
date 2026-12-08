@@ -1,7 +1,25 @@
 /** Small pixel icons for the HUD (8×8 grid, crisp at any zoom); decorative, a label always sits beside. */
-export type PixelIconName = "agent" | "coin" | "flag" | "inbox" | "machine" | "back" | "key";
+export type PixelIconName =
+  "agent" | "coin" | "flag" | "inbox" | "machine" | "back" | "key" | "down" | "bell";
 
 const SHAPES: Record<PixelIconName, readonly (readonly [number, number, number, number])[]> = {
+  // A chevron pointing down (a menu opens).
+  down: [
+    [0, 2, 2, 1],
+    [6, 2, 2, 1],
+    [1, 3, 2, 1],
+    [5, 3, 2, 1],
+    [2, 4, 4, 1],
+    [3, 5, 2, 1],
+  ],
+  // A bell: dome, rim and clapper.
+  bell: [
+    [3, 0, 2, 1],
+    [2, 1, 4, 1],
+    [1, 2, 6, 3],
+    [0, 5, 8, 1],
+    [3, 7, 2, 1],
+  ],
   // A head over shoulders.
   agent: [
     [3, 0, 2, 2],
