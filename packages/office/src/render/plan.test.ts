@@ -4,6 +4,7 @@ import { AGENT_FRAME_NAMES } from "../sprites/agents.js";
 import { AVATAR_POSES } from "../sprites/avatar.js";
 import {
   POSE_OF,
+  adaptResolution,
   assignDesks,
   deskKindOf,
   facingFor,
@@ -100,5 +101,26 @@ describe("the redesign's art in the office (R3)", () => {
     expect(deskKindOf("proj_a", 4)).toBe(deskKindOf("proj_a", 4));
     const kinds = new Set(Array.from({ length: 12 }, (_, i) => deskKindOf("proj_a", i)));
     expect(kinds).toEqual(new Set(["monitors", "laptop"]));
+  });
+});
+
+describe("adaptive resolution (§1.16)", () => {
+  const base = { base: 1, active: true, low: 0, high: 0 };
+  it("draws with fewer pixels after a second under 40 fps while active, never below half", () => {
+    expect(adaptResolution({ ...base, current: 1, fps: 21 }).next).toBe(0.75);
+    expect(adaptResolution({ ...base, current: 0.6, fps: 21 }).next).toBe(0.5);
+    expect(adaptResolution({ ...base, current: 0.5, fps: 10 }).next).toBe(0.5);
+  });
+
+  it("never changes while idle or while keeping up, and climbs back after five good seconds", () => {
+    expect(adaptResolution({ ...base, current: 1, fps: 20, active: false }).next).toBe(1);
+    expect(adaptResolution({ ...base, current: 1, fps: 50 }).next).toBe(1);
+    let s = { next: 0.75, low: 0, high: 0 };
+    for (let i = 0; i < 4; i += 1) {
+      s = adaptResolution({ ...base, current: s.next, fps: 59, high: s.high });
+      expect(s.next).toBe(0.75);
+    }
+    s = adaptResolution({ ...base, current: s.next, fps: 59, high: s.high });
+    expect(s.next).toBe(1);
   });
 });

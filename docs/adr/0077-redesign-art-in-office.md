@@ -34,7 +34,16 @@ is two screen pixels.
    - Found on CI: one texture per agent and every desk as its own sprite cut a software GPU from 24 fps
      to 13 fps with 20 agents. One people texture and the cached desks bring the batches back to the
      room's atlas and one more texture.
-5. The old 16-pixel agent frames stay in the atlas for now. Removing them (and moving the rest of the
+5. **Adaptive resolution (§1.16).**
+   - A machine that cannot keep the active rate draws the office with fewer pixels, which the browser
+     scales up: one second under 40 fps while active steps the resolution down by a quarter, never below
+     half the device's. Five seconds at 57 fps or more steps it back up. Idle never counts.
+   - A real GPU keeps every pixel.
+   - Found on CI: the larger office (R2) on a software GPU drew 21 fps against the floor of 24. CI's
+     own variance is large: the same code gave 13 to 31 fps on Windows.
+   - `performance.e2e.ts` now logs the renderer, the draw calls, the page's frame rate and the
+     resolution.
+6. The old 16-pixel agent frames stay in the atlas for now. Removing them (and moving the rest of the
    room to the new art style) comes with a later part.
 
 ## Consequences

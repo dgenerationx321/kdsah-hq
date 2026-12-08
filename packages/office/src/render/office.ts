@@ -13,6 +13,7 @@ import { createLife, type Life, type LifeSummary } from "./life.js";
 import { createAvatarTextures } from "./avatars.js";
 import {
   ART_SCALE,
+  adaptResolution,
   POSE_OF,
   assignDesks,
   deskKindOf,
@@ -58,6 +59,8 @@ export interface OfficeStats {
   selected: string | undefined;
   /** Each visible agent's centre, in CSS pixels from the canvas's top-left (to point at it). */
   points: Record<string, { x: number; y: number }>;
+  /** The resolution the office draws with now (lower than the device's when it cannot keep up). */
+  resolution: number;
 }
 
 export interface OfficeHandle {
@@ -433,6 +436,9 @@ const build = (
     pace();
   };
 
+  /** The device's resolution (the most this office ever draws with), and the climb back to it. */
+  const baseResolution = app.renderer.resolution;
+  let highStreak = 0;
   // Frames actually drawn in the last second (the ticker's own FPS reports the display rate).
   let frames = 0;
   let windowMs = 0;
@@ -444,6 +450,19 @@ const build = (
       measuredFps = (frames * 1000) / windowMs;
       frames = 0;
       windowMs = 0;
+      // Fewer pixels when this machine cannot keep up while things move (adaptive resolution).
+      const step = adaptResolution({
+        current: app.renderer.resolution,
+        base: baseResolution,
+        fps: measuredFps,
+        active: app.ticker.maxFPS === 60,
+        low: 0,
+        high: highStreak,
+      });
+      highStreak = step.high;
+      if (step.next !== app.renderer.resolution) {
+        app.renderer.resize(app.screen.width, app.screen.height, step.next);
+      }
     }
     lifeMoving = life.tick(ticker.deltaMS);
     for (const [id, w] of walkers) {
@@ -633,6 +652,7 @@ const build = (
         scene: life.summary(),
         shade: shadeLevel,
         selected,
+        resolution: destroyed ? 0 : app.renderer.resolution,
         points: Object.fromEntries(
           [...bodies]
             .filter(([, b]) => b.sprite.visible && !destroyed)

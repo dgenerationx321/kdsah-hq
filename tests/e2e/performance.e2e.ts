@@ -209,7 +209,7 @@ test("the office draws 20 agents at its active rate while they work", async ({ p
       : String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL));
   });
   console.log(
-    `office draw (2 s): ${String(r1.draws - r0.draws)} draw calls, ${String(r1.uploads - r0.uploads)} uploads, page ${String((r1.raf - r0.raf) / 2)} fps; renderer ${renderer}`,
+    `office draw (2 s): ${String(r1.draws - r0.draws)} draw calls, ${String(r1.uploads - r0.uploads)} uploads, page ${String((r1.raf - r0.raf) / 2)} fps, resolution ${String(await office.getAttribute("data-resolution"))}; renderer ${renderer}`,
   );
   expect(samples.length, "the office never ran at its active rate").toBeGreaterThanOrEqual(6);
   samples.sort((a, b) => a - b);
