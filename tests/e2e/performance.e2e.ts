@@ -150,6 +150,34 @@ test("an event reaches the screen in under 100 ms (p95 of 60, §1.16) while 20 a
 test("the office draws 20 agents at its active rate while they work", async ({ page }) => {
   const { url, token, projectId } = env();
   await prefs(page);
+  // What the run had to draw with (logged, so a slow CI run can be told from a slower office): the
+  // WebGL renderer, draw calls and texture uploads, and the page's own frame rate.
+  await page.addInitScript(() => {
+    const w = window as unknown as { __hqDraws: number; __hqUploads: number; __hqRaf: number };
+    w.__hqDraws = 0;
+    w.__hqUploads = 0;
+    w.__hqRaf = 0;
+    const count = (proto: object, names: string[], bump: () => void): void => {
+      const p = proto as Record<string, unknown>;
+      for (const name of names) {
+        const orig = p[name];
+        if (typeof orig !== "function") continue;
+        p[name] = function (this: unknown, ...args: unknown[]) {
+          bump();
+          return (orig as (...a: unknown[]) => unknown).apply(this, args);
+        };
+      }
+    };
+    for (const C of [WebGL2RenderingContext, WebGLRenderingContext]) {
+      count(C.prototype, ["drawElements", "drawArrays"], () => (w.__hqDraws += 1));
+      count(C.prototype, ["texImage2D", "texSubImage2D"], () => (w.__hqUploads += 1));
+    }
+    const raf = (): void => {
+      w.__hqRaf += 1;
+      requestAnimationFrame(raf);
+    };
+    requestAnimationFrame(raf);
+  });
   await page.goto(`${url}/p/${projectId}#t=${token}`);
   const office = page.getByTestId("office");
   await expect(office).toHaveAttribute("data-agents", "20", { timeout: 20_000 });
@@ -165,6 +193,24 @@ test("the office draws 20 agents at its active rate while they work", async ({ p
     }));
     if (max === 60) samples.push(fps);
   }
+  const read = () =>
+    page.evaluate(() => {
+      const w = window as unknown as { __hqDraws: number; __hqUploads: number; __hqRaf: number };
+      return { draws: w.__hqDraws, uploads: w.__hqUploads, raf: w.__hqRaf };
+    });
+  const r0 = await read();
+  await page.waitForTimeout(2_000);
+  const r1 = await read();
+  const renderer = await page.evaluate(() => {
+    const gl = document.createElement("canvas").getContext("webgl");
+    const info = gl?.getExtension("WEBGL_debug_renderer_info");
+    return info === undefined || info === null || gl === null
+      ? "unknown"
+      : String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL));
+  });
+  console.log(
+    `office draw (2 s): ${String(r1.draws - r0.draws)} draw calls, ${String(r1.uploads - r0.uploads)} uploads, page ${String((r1.raf - r0.raf) / 2)} fps; renderer ${renderer}`,
+  );
   expect(samples.length, "the office never ran at its active rate").toBeGreaterThanOrEqual(6);
   samples.sort((a, b) => a - b);
   const median = samples[Math.floor(samples.length / 2)] ?? 0;
