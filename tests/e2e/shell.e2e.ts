@@ -199,3 +199,48 @@ test("an unknown project or address says so and leads back to the Lobby", async 
   await page.getByRole("link", { name: "Back to the Lobby" }).click();
   await expect(page.getByTestId("lobby-row")).toHaveCount(7);
 });
+
+test("the top bar is on every screen, the office too, and its project menu switches project (redesign R2)", async ({
+  page,
+}) => {
+  await open(page, `/p/${env("HQ_E2E_DEMO")}`);
+  const bar = page.getByTestId("top-bar");
+  await expect(bar).toBeVisible();
+  // On the office the bar sits above the canvas, never over it.
+  const barBox = await bar.boundingBox();
+  const officeBox = await page.getByTestId("office").boundingBox();
+  expect(barBox).not.toBeNull();
+  expect(officeBox).not.toBeNull();
+  if (barBox !== null && officeBox !== null) {
+    expect(officeBox.y).toBeGreaterThanOrEqual(barBox.y + barBox.height);
+  }
+  await page
+    .getByRole("navigation", { name: "Screens" })
+    .getByRole("link", { name: "Plan" })
+    .click();
+  await expect(page.getByTestId("top-bar")).toBeVisible();
+  // The project's name is the page's one level-1 heading, beside the menu's button.
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("e2e-studio");
+  // The project menu, by keyboard: it lists every project and the Lobby.
+  const trigger = page.getByRole("button", { name: "e2e-studio: switch project" });
+  await trigger.focus();
+  await page.keyboard.press("Enter");
+  const menu = page.getByRole("menu");
+  await expect(menu).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: /e2e-studio/u })).toContainText("This one");
+  const others = menu
+    .getByRole("menuitem")
+    .filter({ hasNotText: "This one" })
+    .filter({ hasNotText: "Lobby" });
+  const other = (await others.first().textContent()) ?? "";
+  await others.first().click();
+  // Another project opens on the same screen.
+  await expect(page).toHaveURL(/\/p\/[^/]+\/plan$/u);
+  await expect(page).not.toHaveURL(new RegExp(`/p/${env("HQ_E2E_DEMO")}/`, "u"));
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(other.trim());
+  // Focus goes to the new page's heading (announced), not back to the menu's button.
+  await expect(page.getByRole("heading", { name: "Plan", level: 2 })).toBeFocused();
+  await page.getByRole("button", { name: /switch project/u }).click();
+  await page.getByRole("menuitem", { name: "Lobby" }).click();
+  await expect(page).toHaveTitle("Lobby · KDSah HQ");
+});

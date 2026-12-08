@@ -48,5 +48,6 @@ screenshots in light and dark and in Hindi and English, axe), and `performance.e
 
 ## Stopped at / next step
 
-R1 is drawn (second round, after the user asked for more detail: 40×60, rounded shaded parts): 17 poses × every look, desks in 8 screen states, chair and plants, a gallery section
-(`/__gallery`) and screenshots. It waits for the user to approve the look. Next: R2, the shell.
+- R1: done (PR #110, merged 2026-12-09; the user approved the second round).
+- R2: the top bar on every screen; the office loses its floating HUD (ADR 0076).
+- Next: R3, the R1 art in the office with labels, name tags and interaction.

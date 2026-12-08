@@ -1,7 +1,7 @@
-import type { ReactNode } from "react";
+import { lazy, Suspense, type ReactNode } from "react";
 import { useFormat, useNow } from "../app/format.js";
 import { usePrefs, useT } from "../app/prefs.js";
-import { Link, projectPath } from "../app/router.js";
+import { Link, projectPath, type Screen } from "../app/router.js";
 import { RunBadge, RunToggle } from "../app/run.js";
 import { openItemIds, useAttention } from "../components/attention.js";
 import { Meter } from "../components/Meter.js";
@@ -99,6 +99,7 @@ const Figures = ({ projectId, state }: { projectId: string; state: ProjectState 
             : "border border-border text-text-muted",
         ].join(" ")}
       >
+        <PixelIcon name="bell" size={14} />
         <StatusGlyph status="needsYou" inherit />
         <span>{t("hud.needsYou")}</span>
         <span className="num">{line.needsYou}</span>
@@ -107,35 +108,65 @@ const Figures = ({ projectId, state }: { projectId: string; state: ProjectState 
   );
 };
 
-/** The top HUD (§1.15): where you are, milestone progress, agents working, cost today, Needs you. */
-export const Hud = ({ projectId, name }: { projectId: string; name: string }) => {
+/** The project menu loads after first paint (its menu code is outside the first-load budget, §1.16). */
+const ProjectSwitcher = lazy(() =>
+  import("./ProjectSwitcher.js").then((m) => ({ default: m.ProjectSwitcher })),
+);
+
+/**
+ * The top bar (§1.15 HUD, the redesign R2): on every project screen, above the screens and the office.
+ * Where you are (the project, which opens a menu of every project), whether it runs and is live, the
+ * figures (milestone, agents, cost today, Needs you) and the commands (pause, commands, emergency stop).
+ * The office no longer has it floating over the canvas: the office gets the whole stage.
+ */
+export const Hud = ({
+  projectId,
+  name,
+  screen = "office",
+}: {
+  projectId: string;
+  name: string;
+  screen?: Screen;
+}) => {
   const t = useT();
   const state = useHqState((s) => s.connections[projectId]?.state);
   return (
-    <header aria-label={t("hud.label")}>
+    <header aria-label={t("hud.label")} data-testid="top-bar">
       <HudPanel>
-        <div className="flex flex-col gap-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex min-w-0 flex-wrap items-center gap-3">
-              <Link
-                href="/"
-                className="inline-flex items-center gap-1.5 rounded-sm px-1 text-xs text-text-muted hover:text-text"
-              >
-                <PixelIcon name="back" />
-                {t("hud.lobby")}
-              </Link>
-              <h1 className="truncate text-xl">{name}</h1>
-              <span data-testid="run-state">
-                <RunBadge projectId={projectId} />
-              </span>
-              <ConnectionBadge projectId={projectId} />
-            </div>
-            <div className="flex flex-wrap items-start gap-2">
-              <RunToggle projectId={projectId} all />
-              <CommandButtons />
-            </div>
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+          <div className="flex min-w-0 flex-wrap items-center gap-3">
+            <Link
+              href="/"
+              className="inline-flex items-center gap-1.5 rounded-sm px-1 text-xs text-text-muted hover:text-text"
+            >
+              <PixelIcon name="back" />
+              {t("hud.lobby")}
+            </Link>
+            <Suspense
+              fallback={
+                // The same size as the loaded switcher (the h1 and a 28 px button), so nothing shifts.
+                <div className="flex min-w-0 items-center gap-1">
+                  <h1 className="truncate px-1 text-xl">{name}</h1>
+                  <span className="h-7 w-7" aria-hidden="true" />
+                </div>
+              }
+            >
+              <ProjectSwitcher projectId={projectId} name={name} screen={screen} />
+            </Suspense>
+            <span data-testid="run-state">
+              <RunBadge projectId={projectId} />
+            </span>
+            <ConnectionBadge projectId={projectId} />
           </div>
-          {state === undefined ? null : <Figures projectId={projectId} state={state} />}
+          <div className="flex flex-wrap items-start gap-2">
+            <RunToggle projectId={projectId} all />
+            <CommandButtons />
+          </div>
+          {state === undefined ? null : (
+            <div className="basis-full">
+              <Figures projectId={projectId} state={state} />
+            </div>
+          )}
         </div>
       </HudPanel>
     </header>
