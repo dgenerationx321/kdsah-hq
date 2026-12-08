@@ -113,6 +113,8 @@ export const createLife = (stage: Stage): Life => {
   let now = 0;
   let scene: Scene | undefined;
   const goals = new Map<string, Point>();
+  /** The frame each agent should show when it reaches its goal. */
+  const goalFrames = new Map<string, OfficeFrame>();
   const overrides = new Map<string, Override[]>();
   /** The first apply shows the office as it is: nothing walks or rolls in (ADR 0060 §1). */
   let first = true;
@@ -206,6 +208,10 @@ export const createLife = (stage: Stage): Life => {
 
   const current = (id: string): Override | undefined => overrides.get(id)?.[0];
 
+  /** Whether a tile is a sofa seat (the lounge's first spots; the rest are floor). */
+  const onSofa = (p: Point): boolean =>
+    stage.layout().furniture.some((f) => f.kind === "sofa" && f.x === p.x && f.y === p.y);
+
   /** Where an agent belongs in the scene. */
   const targetOf = (a: AgentScene, loungeIndex: number): Point | undefined => {
     const l = stage.layout();
@@ -219,6 +225,8 @@ export const createLife = (stage: Stage): Life => {
 
   /** Sends an agent to a tile (walking, or at once with reduced motion), then shows `frame` there. */
   const go = (id: string, to: Point, frame: OfficeFrame): void => {
+    // The frame wanted on arrival can change while it walks (it was seen, it stopped waving).
+    goalFrames.set(id, frame);
     if (same(goals.get(id), to) && (stage.walking(id) || same(stage.tileOf(id), to))) {
       if (!stage.walking(id)) stage.frame(id, frame);
       return;
@@ -231,8 +239,9 @@ export const createLife = (stage: Stage): Life => {
     void stage.walk(id, to).then(() => {
       if (!same(goals.get(id), to) || stage.walking(id)) return;
       // Arrived, or no path there (then it is put there, rather than asking again on every change).
-      if (same(stage.tileOf(id), to)) stage.frame(id, frame);
-      else stage.place(id, to, frame);
+      const wanted = goalFrames.get(id) ?? frame;
+      if (same(stage.tileOf(id), to)) stage.frame(id, wanted);
+      else stage.place(id, to, wanted);
     });
   };
 
@@ -320,7 +329,12 @@ export const createLife = (stage: Stage): Life => {
         continue;
       }
       const target = targetOf(a, index);
-      if (target !== undefined) go(a.id, target, frameFor(a));
+      // Chai on a sofa seat; on the lounge's other tiles it stands (R4).
+      const frame =
+        a.place === "lounge" && target !== undefined && !onSofa(target)
+          ? "down-stand"
+          : frameFor(a);
+      if (target !== undefined) go(a.id, target, frame);
       bubble(a.id, a.bubble);
     }
     // Monitors show work only where someone is typing (§2.1 working).
@@ -430,6 +444,12 @@ export const createLife = (stage: Stage): Life => {
     overrides.set(id, [...(overrides.get(id) ?? []), o]);
   };
 
+  /** At its desk now (a reaction never walks it there from the lounge or the door). */
+  const atDesk = (id: string): boolean => {
+    const a = scene?.agents.find((x) => x.id === id);
+    return (a?.place === "desk" || a?.place === "pace") && !stage.walking(id);
+  };
+
   const playCues = (cues: readonly Cue[], before: Scene | undefined): void => {
     const l = stage.layout();
     for (const cue of cues) {
@@ -456,13 +476,13 @@ export const createLife = (stage: Stage): Life => {
           (p) => p.pr === cue.pr,
         )?.author;
         const seat = author === undefined ? undefined : stage.seatOf(author);
-        if (author !== undefined && seat !== undefined && stage.has(author)) {
+        if (author !== undefined && seat !== undefined && stage.has(author) && atDesk(author)) {
           queue(author, { tile: seat, frame: "celebrate", ms: REACT_MS });
         }
       } else if (cue.kind === "bounce" && cue.author !== undefined) {
         // A gate sent the PR back: its author scratches its head (R4).
         const seat = stage.seatOf(cue.author);
-        if (seat !== undefined && stage.has(cue.author)) {
+        if (seat !== undefined && stage.has(cue.author) && atDesk(cue.author)) {
           queue(cue.author, { tile: seat, frame: "scratch", ms: REACT_MS });
         }
       } else if (cue.kind === "arrive" && stage.has(cue.agent) && !stage.reduced()) {
