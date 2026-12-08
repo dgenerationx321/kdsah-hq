@@ -82,25 +82,35 @@ const PEOPLE: readonly [string, string, RoleId][] = [
   ["isha", "Isha", "frontend-dev"],
 ];
 
+/** Built once, the first time the gallery shows them: a re-render (theme, language) draws nothing again. */
+const once = <T,>(make: () => T): (() => T) => {
+  let value: T | undefined;
+  return () => (value ??= make());
+};
+
+const peopleImages = once(() =>
+  PEOPLE.map(([id, name, role]) => {
+    const look = avatarLookOf(id, role);
+    return { id, name, role, images: AVATAR_POSES.map((pose) => avatarImage(look, pose)) };
+  }),
+);
+
 export const OfficePeople = () => {
   const t = useT();
   return (
     <ul className="flex flex-col gap-2" data-testid="gallery-people">
-      {PEOPLE.map(([id, name, role]) => {
-        const look = avatarLookOf(id, role);
-        return (
-          <li
-            key={id}
-            className="flex items-end gap-1 overflow-x-auto"
-            aria-label={t("gallery.person", { name, role })}
-          >
-            <span className="w-20 shrink-0 text-xs text-text-muted">{name}</span>
-            {AVATAR_POSES.map((pose) => (
-              <Sprite key={pose} image={avatarImage(look, pose)} />
-            ))}
-          </li>
-        );
-      })}
+      {peopleImages().map(({ id, name, role, images }) => (
+        <li
+          key={id}
+          className="flex items-end gap-1 overflow-x-auto"
+          aria-label={t("gallery.person", { name, role })}
+        >
+          <span className="w-20 shrink-0 text-xs text-text-muted">{name}</span>
+          {images.map((image, i) => (
+            <Sprite key={AVATAR_POSES[i] ?? i} image={image} />
+          ))}
+        </li>
+      ))}
     </ul>
   );
 };
@@ -113,50 +123,60 @@ const SEATED: readonly [string, RoleId, ScreenState, "monitors" | "laptop"][] = 
   ["asha", "security-engineer", "p1", "monitors"],
 ];
 
+const deskImages = once(() => [
+  ...SEATED.map(([id, role, state, kind]) =>
+    compose(64, 80, [
+      [kind === "monitors" ? deskMonitorsImage(state) : deskLaptopImage(state), 0, 0],
+      [avatarImage(avatarLookOf(id, role), "sitType1"), 12, 16],
+      [chairBackImage(), 12, 54],
+    ]),
+  ),
+  compose(64, 80, [
+    [deskMonitorsImage("off"), 0, 0],
+    [chairBackImage(), 12, 54],
+  ]),
+]);
+
 export const OfficeDesks = () => {
   const t = useT();
   return (
     <div
+      role="group"
       className="flex flex-wrap items-end gap-3"
       data-testid="gallery-desks"
       aria-label={t("gallery.atDesks")}
     >
-      {SEATED.map(([id, role, state, kind]) => (
-        <Sprite
-          key={id}
-          image={compose(64, 80, [
-            [kind === "monitors" ? deskMonitorsImage(state) : deskLaptopImage(state), 0, 0],
-            [avatarImage(avatarLookOf(id, role), "sitType1"), 12, 16],
-            [chairBackImage(), 12, 54],
-          ])}
-        />
+      {deskImages().map((image, i) => (
+        <Sprite key={i} image={image} />
       ))}
-      <Sprite
-        image={compose(64, 80, [
-          [deskMonitorsImage("off"), 0, 0],
-          [chairBackImage(), 8, 44],
-        ])}
-      />
     </div>
   );
 };
 
+const furnitureImages = once(() => ({
+  monitors: SCREEN_STATES.map((state) => deskMonitorsImage(state)),
+  laptops: SCREEN_STATES.map((state) => deskLaptopImage(state)),
+  decor: [chairBackImage(), plantImage(0), plantImage(1)],
+}));
+
 export const OfficeFurniture = () => {
   const t = useT();
+  const { monitors, laptops, decor } = furnitureImages();
   return (
     <div className="flex flex-col gap-3" data-testid="gallery-furniture">
-      <div className="flex flex-wrap items-end gap-2" aria-label={t("gallery.desks")}>
-        {SCREEN_STATES.map((state) => (
-          <Sprite key={`m-${state}`} image={deskMonitorsImage(state)} />
+      <div role="group" className="flex flex-wrap items-end gap-2" aria-label={t("gallery.desks")}>
+        {monitors.map((image, i) => (
+          <Sprite key={i} image={image} />
         ))}
       </div>
-      <div className="flex flex-wrap items-end gap-2" aria-label={t("gallery.desks")}>
-        {SCREEN_STATES.map((state) => (
-          <Sprite key={`l-${state}`} image={deskLaptopImage(state)} />
+      <div
+        role="group"
+        className="flex flex-wrap items-end gap-2"
+        aria-label={t("gallery.laptopsAndDecor")}
+      >
+        {[...laptops, ...decor].map((image, i) => (
+          <Sprite key={i} image={image} />
         ))}
-        <Sprite image={chairBackImage()} />
-        <Sprite image={plantImage(0)} />
-        <Sprite image={plantImage(1)} />
       </div>
     </div>
   );

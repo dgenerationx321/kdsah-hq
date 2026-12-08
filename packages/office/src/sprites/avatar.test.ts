@@ -44,6 +44,13 @@ describe("office people at 40×60 (redesign R1)", () => {
         const img = avatarImage(look, pose);
         expect([img.w, img.h]).toEqual([AVATAR_W, AVATAR_H]);
         expect(filled(img)).toBeGreaterThan(300);
+        for (let y = 0; y < img.h; y += 1) {
+          expect(at(img, 0, y)[3], `${look.style}/${look.accessory} ${pose}: left edge`).toBe(0);
+          expect(
+            at(img, img.w - 1, y)[3],
+            `${look.style}/${look.accessory} ${pose}: right edge`,
+          ).toBe(0);
+        }
         for (let x = 0; x < img.w; x += 1) {
           expect(at(img, x, 0)[3], `${look.style}/${look.accessory} ${pose}: top edge`).toBe(0);
           expect(
@@ -90,8 +97,10 @@ describe("office people at 40×60 (redesign R1)", () => {
 
   it("changes the picture between the frames of a motion", () => {
     const look = avatarLookOf("ravi", "qa");
-    const differ = (p: Parameters<typeof avatarImage>[1], q: Parameters<typeof avatarImage>[1]) =>
-      avatarImage(look, p).data.some((v, i) => v !== avatarImage(look, q).data[i]);
+    const differ = (p: Parameters<typeof avatarImage>[1], q: Parameters<typeof avatarImage>[1]) => {
+      const other = avatarImage(look, q).data;
+      return avatarImage(look, p).data.some((v, i) => v !== other[i]);
+    };
     expect(differ("downWalk1", "downWalk2")).toBe(true);
     expect(differ("wave1", "wave2")).toBe(true);
     expect(differ("sitType1", "sitType2")).toBe(true);
@@ -108,7 +117,7 @@ describe("office furniture (redesign R1)", () => {
       }
     }
     expect([chairBackImage().w, chairBackImage().h]).toEqual([CHAIR_W, CHAIR_H]);
-    expect([plantImage(0).w, plantImage(1).h]).toEqual([PLANT_W, PLANT_H]);
+    for (const v of [0, 1]) expect([plantImage(v).w, plantImage(v).h]).toEqual([PLANT_W, PLANT_H]);
   });
 
   it("shows a task's progress on the screens: more fifths, more of the bar", () => {
