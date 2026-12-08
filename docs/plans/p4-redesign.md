@@ -1,6 +1,6 @@
 # Office redesign: the HQ like the user's reference, on our design system (before P4-01)
 
-Status: In progress · Branch per part (`feat/redesign-<part>`)
+Status: Done (PRs #110 to #116, merged 2026-12-09) · Branch per part (`feat/redesign-<part>`)
 
 ## Why
 
@@ -49,8 +49,17 @@ screenshots in light and dark and in Hindi and English, axe), and `performance.e
 
 ## Stopped at / next step
 
-- R1 to R3b: done (PRs #110 to #113).
-- R4: reactions (PR #114, ADR 0079).
-- R5: the right panel (ADR 0080).
-- R6: the cards under the office (ADR 0081).
-- Next: merge R4, R5 and R6 in order; then the screenshots for the user and the redesign's close-out.
+All parts are merged:
+
+- R1 (#110): the art;
+- R2 (#111): the top bar;
+- R3a (#112): the art in the office, with adaptive resolution;
+- R3b (#113): labels, tags, hover and zoom;
+- R4 (#114): reactions;
+- R5 (#115): the right panel;
+- R6 (#116): the cards under the office.
+
+Next:
+
+- the user tries it locally;
+- the Phase 4 plan (npm release, P4-01) waits for the user's approval.

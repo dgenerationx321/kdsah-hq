@@ -1,6 +1,6 @@
 # Needs you pulses until the Inbox is opened (ADR 0074 amended, OQ-35)
 
-Status: In progress · Branch: `feat/needs-you-until-seen`
+Status: Done (PR #109, merged 2026-12-08) · Branch: `feat/needs-you-until-seen`
 
 The user's choice after trying #106: the counter and the badge should keep blinking until the user acts,
 not stop after three beats. Of the options (until the Inbox is opened, until every item is decided, as
