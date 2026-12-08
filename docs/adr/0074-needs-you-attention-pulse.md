@@ -20,8 +20,10 @@ pulsed three beats and stopped, and the user found it too easy to miss.
      changes nothing, and a count that reads 0 for a moment while figures load cannot make old items look
      new.
    - A reload starts empty, so items still waiting are pointed out again.
+   - Opening the Inbox marks every open item, whatever its filter shows (the user chose "until the Inbox
+     is opened"). A deep link to a resolved item stops the pulse too.
 2. While on, the element gets `.attention` and `data-attention="on"`: a slow beat every 2 s
-   (`8 × --dur-slow`), repeated: a 2 px accent ring (a pseudo-element) steps out and fades. The control
+   (`8 × --dur-slow`), repeated: a 2 px accent ring (a pseudo-element) steps out and fades (transform and opacity only, so the compositor runs it). The control
    itself never moves: a moving target is harder to click, and the focus ring is never touched. It is a
    hard edge, with no blur or glow.
 3. WCAG 2.2.2 requires a way to stop anything that blinks for more than 5 s. Here there are two: opening
