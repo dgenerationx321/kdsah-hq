@@ -9,7 +9,7 @@ import type { OfficeTextures } from "./textures.js";
 export interface Stage {
   layout(): Layout;
   textures: OfficeTextures;
-  /** Above the room, below the agents: parcels, lamps, ticks, the dot, the hot meter, turned chairs. */
+  /** Above the room and the people (R3: desks are among the people): parcels, lamps, ticks, the dot. */
   props: Container;
   /** Above the agents: bubbles. */
   bubbles: Container;
@@ -26,6 +26,8 @@ export interface Stage {
   seatOf(agentId: string): Point | undefined;
   deskOf(agentId: string): number | undefined;
   setMonitor(desk: number, on: boolean): void;
+  /** Turns an agent's chair away from its desk (it is away), or back (R3: the chair is the desk's own). */
+  turnChair(agentId: string, away: boolean): void;
 }
 
 export interface LifeSummary {
@@ -109,7 +111,8 @@ export const createLife = (stage: Stage): Life => {
   let first = true;
   const bubbleSprites = new Map<string, Sprite>();
   const parcels = new Map<number, Parcel>();
-  const chairs = new Map<string, Sprite>();
+  /** Agents whose chair is turned away (away from their desk). */
+  const chairs = new Set<string>();
   const lamps = new Map<GateName, Sprite>();
   const ticks: Sprite[] = [];
   const dot = new Sprite(textures.frame("prop:dot"));
@@ -241,18 +244,11 @@ export const createLife = (stage: Stage): Life => {
   };
 
   const chair = (id: string, seat: Point | undefined): void => {
-    const s = chairs.get(id);
-    if (seat === undefined) {
-      if (s !== undefined) s.visible = false;
-      return;
-    }
-    const sprite = s ?? new Sprite(textures.frame("prop:chairTurned"));
-    if (s === undefined) {
-      chairs.set(id, sprite);
-      stage.props.addChild(sprite);
-    }
-    sprite.position.set(seat.x * TILE, seat.y * TILE);
-    sprite.visible = true;
+    const away = seat !== undefined;
+    if (away === chairs.has(id)) return;
+    if (away) chairs.add(id);
+    else chairs.delete(id);
+    stage.turnChair(id, away);
   };
 
   /** Where a parcel at a stage sits on the belt (pixels), or its author's desk. */
@@ -314,10 +310,10 @@ export const createLife = (stage: Stage): Life => {
       if (!inScene.has(id) || !stage.has(id)) bubble(id, undefined);
     }
     // A turned chair goes with its agent (stopped while offline): the desk may be someone else's next.
-    for (const [id, sprite] of [...chairs]) {
+    for (const id of [...chairs]) {
       if (inScene.has(id) && stage.has(id)) continue;
-      sprite.destroy();
       chairs.delete(id);
+      stage.turnChair(id, false);
     }
   };
 

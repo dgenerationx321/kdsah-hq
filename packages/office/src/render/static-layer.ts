@@ -3,6 +3,11 @@ import { TILE, TileKind, type Layout } from "../layout/types.js";
 import { furnitureFrame } from "../sprites/atlas.js";
 import type { OfficeTextures } from "./textures.js";
 
+/** Chairs move with their agent (turned away) and sit over it: drawn among the people (R3). */
+const LIVE: ReadonlySet<string> = new Set(["chair"]);
+/** The redesign's art is drawn at half scale (ART_SCALE in plan.ts). */
+const HALF = 0.5;
+
 /** The floor frame for a tile (quiet two-tone patterns alternate by position). */
 const tileFrame = (kind: number, x: number, y: number): string | undefined => {
   switch (kind) {
@@ -30,7 +35,12 @@ const tileFrame = (kind: number, x: number, y: number): string | undefined => {
  * furniture, rugs first, then furniture from the back row to the front. Drawn into one cached texture,
  * so a frame costs one quad for the whole room however much furniture it has.
  */
-export const buildStaticLayer = (layout: Layout, textures: OfficeTextures): Container => {
+export const buildStaticLayer = (
+  layout: Layout,
+  textures: OfficeTextures,
+  /** A desk's frame with its screens off (its kind is fixed per project and desk, R3). */
+  deskFrame: (desk: number) => string,
+): Container => {
   const layer = new Container({ label: "office-static", cullable: true });
   for (let y = 0; y < layout.rows; y += 1) {
     for (let x = 0; x < layout.cols; x += 1) {
@@ -41,14 +51,32 @@ export const buildStaticLayer = (layout: Layout, textures: OfficeTextures): Cont
       layer.addChild(s);
     }
   }
-  const pieces = [...layout.furniture].sort(
-    (a, b) => Number(b.kind === "rug") - Number(a.kind === "rug") || a.y - b.y || a.x - b.x,
-  );
+  // Desks (screens off; a desk at work gets its lit screens drawn over it) and plants are the redesign's
+  // art at half scale, in this cached layer: one quad for the room however many there are (R3).
+  const pieces = [...layout.furniture]
+    .filter((f) => !LIVE.has(f.kind))
+    .sort((a, b) => Number(b.kind === "rug") - Number(a.kind === "rug") || a.y - b.y || a.x - b.x);
   for (const f of pieces) {
+    if (f.kind === "desk") {
+      const i = layout.desks.findIndex((d) => d.desk.x === f.x && d.desk.y === f.y);
+      const s = new Sprite(textures.frame(deskFrame(Math.max(0, i))));
+      s.scale.set(HALF);
+      s.position.set(f.x * TILE, f.y * TILE - 4);
+      layer.addChild(s);
+      continue;
+    }
+    if (f.kind === "plant") {
+      const s = new Sprite(textures.frame(`plant2:${String(f.variant % 2)}`));
+      s.scale.set(HALF);
+      s.position.set(f.x * TILE - 2, f.y * TILE - 14);
+      layer.addChild(s);
+      continue;
+    }
     const s = new Sprite(textures.frame(furnitureFrame(f)));
     s.position.set(f.x * TILE, f.y * TILE);
     layer.addChild(s);
   }
-  layer.cacheAsTexture({ scaleMode: "nearest", antialias: false });
+  // Twice the world's resolution, so the half-scale art keeps every one of its pixels.
+  layer.cacheAsTexture({ scaleMode: "nearest", antialias: false, resolution: 2 });
   return layer;
 };

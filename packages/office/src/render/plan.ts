@@ -2,6 +2,7 @@ import type { RoleId } from "@kdsah-hq/shared";
 import { hashSeed } from "../layout/rng.js";
 import { TILE, type Layout, type Point } from "../layout/types.js";
 import type { AgentFrame } from "../sprites/art.js";
+import type { AvatarPose } from "../sprites/avatar.js";
 import { VARIANTS } from "../sprites/palette.js";
 
 /** The renderer's pure decisions (no PixiJS here, so they are unit-tested in Node). */
@@ -93,4 +94,74 @@ export const walkAt = (
     mirror,
     done: false,
   };
+};
+
+/**
+ * The redesign's art (R1, 40×60 people and 64×40 desks) is drawn at half scale: a tile is 16 world
+ * pixels, a person 20×30 and a desk 32×20 (two tiles), so at the usual zoom of 2 every art pixel is one
+ * screen pixel (R3).
+ */
+export const ART_SCALE = 0.5;
+
+/** The pose of the redesign's art for each frame the office's life asks for. */
+export const POSE_OF: Readonly<Record<AgentFrame, AvatarPose>> = {
+  "down-stand": "down",
+  "down-a": "downWalk1",
+  "down-b": "downWalk2",
+  "up-stand": "up",
+  "up-a": "upWalk1",
+  "up-b": "upWalk2",
+  "side-stand": "side",
+  "side-a": "sideWalk1",
+  "side-b": "sideWalk2",
+  "type-0": "sitType1",
+  "type-1": "sitType2",
+};
+
+/** Seated frames: the agent sits at its desk, centred on the two-tile desk, behind its chair. */
+export const isSeated = (frame: AgentFrame): boolean => frame === "type-0" || frame === "type-1";
+
+/**
+ * Where a person is drawn for a tile and frame (world pixels, top-left of the half-scale sprite) and its
+ * depth. Standing: feet on the tile's bottom, centred on it. Seated: centred on the desk above the seat,
+ * its head over the desk's front edge (the desk is drawn from the seat's column, two tiles wide).
+ */
+export const personAt = (
+  x: number,
+  y: number,
+  frame: AgentFrame,
+): { left: number; top: number; z: number } =>
+  isSeated(frame)
+    ? { left: x * TILE + 6, top: y * TILE - 12, z: y * TILE + 1 }
+    : { left: x * TILE - 2, top: y * TILE - 12, z: y * TILE + 2 };
+
+/** A desk's look, fixed per project and desk: mostly two monitors, every third desk a laptop. */
+export const deskKindOf = (seed: string, desk: number): "monitors" | "laptop" =>
+  hashSeed(`${seed}:desk:${String(desk)}`) % 3 === 0 ? "laptop" : "monitors";
+
+/**
+ * Adaptive resolution (§1.16): a machine that cannot keep the office's active rate (no GPU, a software
+ * renderer) draws it with fewer pixels, which the browser scales up; a real GPU keeps every pixel. One
+ * second under 40 fps while active steps down by a quarter (never below half the device's resolution);
+ * five seconds at 57 or more steps back up. Idle (30 fps by design) never counts.
+ */
+export const adaptResolution = (s: {
+  current: number;
+  base: number;
+  fps: number;
+  active: boolean;
+  low: number;
+  high: number;
+}): { next: number; low: number; high: number } => {
+  if (!s.active) return { next: s.current, low: 0, high: 0 };
+  if (s.fps < 40) {
+    const next = Math.max(s.base * 0.5, s.current * 0.75);
+    return { next, low: 0, high: 0 };
+  }
+  if (s.fps >= 57 && s.current < s.base) {
+    const high = s.high + 1;
+    if (high >= 5) return { next: Math.min(s.base, s.current / 0.75), low: 0, high: 0 };
+    return { next: s.current, low: 0, high };
+  }
+  return { next: s.current, low: 0, high: 0 };
 };

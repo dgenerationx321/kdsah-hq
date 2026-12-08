@@ -180,6 +180,7 @@ export const Office = ({ projectId }: { projectId: string }) => {
           el.dataset.shade = String(s.shade);
           el.dataset.selected = s.selected ?? "";
           el.dataset.points = JSON.stringify(s.points);
+          el.dataset.resolution = String(s.resolution);
         }, 500);
       })
       .catch((error: unknown) => {

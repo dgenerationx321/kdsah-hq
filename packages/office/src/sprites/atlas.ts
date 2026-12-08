@@ -2,6 +2,13 @@ import type { Furniture, Rect } from "../layout/types.js";
 import { AGENT_FRAME_NAMES, agentFrameName, agentImage, ROLES } from "./agents.js";
 import { PROP_ART } from "./art.js";
 import {
+  SCREEN_STATES,
+  chairBackImage,
+  deskLaptopImage,
+  deskMonitorsImage,
+  plantImage,
+} from "./furniture.js";
+import {
   beltTile,
   bench,
   blank,
@@ -123,6 +130,14 @@ export const officeImages = (): Record<string, PixelImage> => {
   images["prop:mainSign"] = mainSign();
   images["prop:costMeter:ok"] = costMeter(false);
   images["prop:costMeter:hot"] = costMeter(true);
+  // The redesign's furniture (R1 art, drawn at half scale by the renderer, R3).
+  for (const state of SCREEN_STATES) {
+    images[`desk2:monitors:${state}`] = deskMonitorsImage(state);
+    images[`desk2:laptop:${state}`] = deskLaptopImage(state);
+  }
+  images["chair2:back"] = chairBackImage();
+  images["plant2:0"] = plantImage(0);
+  images["plant2:1"] = plantImage(1);
   return images;
 };
 

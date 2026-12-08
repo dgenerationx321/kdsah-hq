@@ -6,12 +6,22 @@ import { generateLayout } from "../layout/generate.js";
 import { TILE, type Layout, type Point } from "../layout/types.js";
 import { createPathfinder, type Pathfinder } from "../path/pathfinder.js";
 import type { PathWorker } from "../path/protocol.js";
-import { agentFrameName } from "../sprites/agents.js";
 import type { AgentFrame } from "../sprites/art.js";
 import { buildOfficeAtlas } from "../sprites/atlas.js";
 import type { Cue, Scene } from "../life/director.js";
 import { createLife, type Life, type LifeSummary } from "./life.js";
-import { assignDesks, fitZoom, variantOf, walkAt, type OfficeAgent } from "./plan.js";
+import { createAvatarTextures } from "./avatars.js";
+import {
+  ART_SCALE,
+  adaptResolution,
+  POSE_OF,
+  assignDesks,
+  deskKindOf,
+  fitZoom,
+  personAt,
+  walkAt,
+  type OfficeAgent,
+} from "./plan.js";
 import { buildStaticLayer } from "./static-layer.js";
 import { createTextures, type OfficeTextures } from "./textures.js";
 
@@ -49,6 +59,8 @@ export interface OfficeStats {
   selected: string | undefined;
   /** Each visible agent's centre, in CSS pixels from the canvas's top-left (to point at it). */
   points: Record<string, { x: number; y: number }>;
+  /** The resolution the office draws with now (lower than the device's when it cannot keep up). */
+  resolution: number;
 }
 
 export interface OfficeHandle {
@@ -101,6 +113,11 @@ interface Body {
   tile: Point;
   frame: AgentFrame;
   desk: number | undefined;
+  /**
+   * Where the agent stands in the old 16-pixel frame (the tile's left edge, 4 px above it): what bubbles
+   * and the selection ring are placed from, whatever size the art is.
+   */
+  anchor: Point;
   /** Bumped by every walk, place or reduced-motion change: a path found for an older one is dropped. */
   seq: number;
 }
@@ -158,10 +175,13 @@ const build = (
   host.appendChild(app.canvas);
   const textures = createTextures(buildOfficeAtlas());
   keepTextures(textures);
+  const avatars = createAvatarTextures();
+  /** A desk's frame: its kind (monitors or a laptop) and whether its screens show work. */
+  const deskFrame = (i: number, on: boolean): string =>
+    `desk2:${deskKindOf(options.seed, i)}:${on ? "on" : "off"}`;
+
   const world = new Container({ label: "office-world" });
-  // Monitors and the room take no pointer events and are not walked by the culler (they are always in
-  // view, and the room is one cached texture).
-  const monitors = new Container({ label: "office-monitors", eventMode: "none" });
+  // The room takes no pointer events and is not walked by the culler (it is one cached texture).
   const people = new Container({ label: "office-agents", sortableChildren: true });
   // Parcels, lamps, ticks and the like sit on the room; bubbles float above everyone.
   const propsLayer = new Container({ label: "office-props", eventMode: "none" });
@@ -186,7 +206,7 @@ const build = (
 
   let layout = generateLayout({ seed: options.seed, desks: options.team.length });
   const makeRoom = (): Container => {
-    const r = buildStaticLayer(layout, textures);
+    const r = buildStaticLayer(layout, textures, (i) => deskFrame(i, false));
     r.eventMode = "none";
     r.cullableChildren = false;
     return r;
@@ -194,7 +214,8 @@ const build = (
   let room = makeRoom();
   let paths = createPathfinder(layout, options.createWorker);
   keepPaths(paths);
-  world.addChild(room, monitors, propsLayer, people, shade, bubbleLayer);
+  // Props above the people (R3): a parcel waiting at a desk sits on the desk, the ring over the feet.
+  world.addChild(room, people, propsLayer, shade, bubbleLayer);
   propsLayer.addChild(ring);
   ring.texture = textures.frame("prop:ring");
 
@@ -206,7 +227,11 @@ const build = (
   const bodies = new Map<string, Body>();
   const pool: Sprite[] = [];
   const walkers = new Map<string, Walker>();
+  /** Each desk's lit version (shown while it works) and its chair (R3). */
   const monitorSprites: Sprite[] = [];
+  const chairSprites: Sprite[] = [];
+  /** Desks whose chair is turned away (their agent is away). */
+  const turnedDesks = new Set<number>();
   /** Desks whose monitor shows work; until a scene says otherwise, every occupied desk. */
   let monitorsOn: Set<number> | undefined;
   /** Agents walking out through the door before they go (§2.1 stopped). */
@@ -236,12 +261,15 @@ const build = (
   const show = (body: Body, x: number, y: number, frame: AgentFrame, mirror = false): void => {
     body.frame = frame;
     const s = body.sprite;
-    s.texture = textures.frame(agentFrameName(body.agent.role, variantOf(body.agent.id), frame));
-    // Feet on the tile; a mirrored side frame flips around its centre.
+    s.texture = avatars.frame(body.agent, POSE_OF[frame]);
+    // Half-scale art (R3); a mirrored side frame flips around its centre.
     s.anchor.set(mirror ? 1 : 0, 0);
-    s.scale.x = mirror ? -1 : 1;
-    s.position.set(x * TILE, y * TILE - 4);
-    s.zIndex = y * TILE;
+    s.scale.set(mirror ? -ART_SCALE : ART_SCALE, ART_SCALE);
+    const at = personAt(x, y, frame);
+    s.position.set(at.left, at.top);
+    s.zIndex = at.z;
+    // The old 16-pixel frame's origin, moved with the person (a seated one sits half a tile right).
+    body.anchor = { x: at.left + 2, y: y * TILE - 4 };
   };
 
   /** Stops an agent's walk where it is now (its tile becomes the one it was on). */
@@ -278,19 +306,39 @@ const build = (
     return s;
   };
 
-  /** One monitor per desk; only the textures change when desks are taken or freed. */
-  const drawMonitors = (): void => {
+  /**
+   * The redesign's furniture that changes (R3): a desk at work gets its lit screens drawn over the room's
+   * own (off) desk; each desk's chair back sits over its seated agent. Both are among the people, so
+   * depth sorts them. Desks with dark screens and the plants are in the cached room (one quad).
+   */
+  const drawFurniture = (): void => {
     while (monitorSprites.length > layout.desks.length) monitorSprites.pop()?.destroy();
+    while (chairSprites.length > layout.desks.length) chairSprites.pop()?.destroy();
     const used = monitorsOn ?? new Set(desks.values());
     layout.desks.forEach((d, i) => {
-      let s = monitorSprites[i];
-      if (s === undefined) {
-        s = new Sprite();
-        monitorSprites[i] = s;
-        monitors.addChild(s);
+      let desk = monitorSprites[i];
+      if (desk === undefined) {
+        desk = new Sprite({ eventMode: "none" });
+        desk.scale.set(ART_SCALE);
+        monitorSprites[i] = desk;
+        people.addChild(desk);
       }
-      s.texture = textures.frame(used.has(i) ? "prop:monitorOn" : "prop:monitorOff");
-      s.position.set(d.desk.x * TILE, d.desk.y * TILE - 6);
+      desk.visible = used.has(i);
+      desk.texture = textures.frame(deskFrame(i, true));
+      desk.position.set(d.desk.x * TILE, d.desk.y * TILE - 4);
+      desk.zIndex = d.desk.y * TILE + 8;
+      let chair = chairSprites[i];
+      if (chair === undefined) {
+        chair = new Sprite({ eventMode: "none", texture: textures.frame("chair2:back") });
+        chair.scale.set(ART_SCALE);
+        chairSprites[i] = chair;
+        people.addChild(chair);
+      }
+      // An away agent's chair is pushed back and turned (§2.1 offline), the desk's own chair.
+      const away = turnedDesks.has(i);
+      chair.rotation = away ? 0.35 : 0;
+      chair.position.set(d.seat.x * TILE + (away ? 10 : 6), d.seat.y * TILE + (away ? 9 : 7));
+      chair.zIndex = d.seat.y * TILE + 3;
     });
   };
 
@@ -303,6 +351,13 @@ const build = (
     paths = createPathfinder(layout, options.createWorker);
     drawShade();
     fit();
+  };
+
+  /** After the people's texture was re-packed: every agent takes its frame again (walkers next tick). */
+  const reshowAll = (): void => {
+    for (const body of bodies.values()) {
+      if (!walkers.has(body.agent.id)) show(body, body.tile.x, body.tile.y, body.frame);
+    }
   };
 
   const setTeam = (team: readonly OfficeAgent[]): void => {
@@ -322,6 +377,8 @@ const build = (
       pool.push(body.sprite);
       bodies.delete(id);
       leaving.delete(id);
+      // Its frames go with it (a walk out ends after setTeam, so they go here).
+      if (avatars.ensure([...bodies.values()].map((b) => b.agent))) reshowAll();
     };
     for (const [id, body] of bodies) {
       if (ids.has(id) || leaving.has(id)) continue;
@@ -336,6 +393,9 @@ const build = (
         remove(id, body, true);
       });
     }
+    // Every agent still drawn (newcomers, and leavers walking out) has its frames in the one texture.
+    const repacked = avatars.ensure([...team, ...[...bodies.values()].map((b) => b.agent)]);
+    if (repacked) reshowAll();
     for (const agent of team) {
       const desk = desks.get(agent.id);
       const seat = desk === undefined ? undefined : layout.desks[desk]?.seat;
@@ -360,14 +420,25 @@ const build = (
         continue;
       }
       const tile = seat ?? layout.spots.door;
-      const body: Body = { agent, sprite: take(agent), tile, frame: "type-0", desk, seq: 0 };
+      const body: Body = {
+        agent,
+        sprite: take(agent),
+        tile,
+        frame: "type-0",
+        desk,
+        anchor: { x: tile.x * TILE, y: tile.y * TILE - 4 },
+        seq: 0,
+      };
       bodies.set(agent.id, body);
       show(body, tile.x, tile.y, seat === undefined ? "down-stand" : "type-0");
     }
-    drawMonitors();
+    drawFurniture();
     pace();
   };
 
+  /** The device's resolution (the most this office ever draws with), and the climb back to it. */
+  const baseResolution = app.renderer.resolution;
+  let highStreak = 0;
   // Frames actually drawn in the last second (the ticker's own FPS reports the display rate).
   let frames = 0;
   let windowMs = 0;
@@ -379,6 +450,19 @@ const build = (
       measuredFps = (frames * 1000) / windowMs;
       frames = 0;
       windowMs = 0;
+      // Fewer pixels when this machine cannot keep up while things move (adaptive resolution).
+      const step = adaptResolution({
+        current: app.renderer.resolution,
+        base: baseResolution,
+        fps: measuredFps,
+        active: app.ticker.maxFPS === 60,
+        low: 0,
+        high: highStreak,
+      });
+      highStreak = step.high;
+      if (step.next !== app.renderer.resolution) {
+        app.renderer.resize(app.screen.width, app.screen.height, step.next);
+      }
     }
     lifeMoving = life.tick(ticker.deltaMS);
     for (const [id, w] of walkers) {
@@ -400,7 +484,7 @@ const build = (
     // The ring (after the walkers moved) follows the selected agent.
     const chosen = selected === undefined ? undefined : bodies.get(selected);
     ring.visible = chosen?.sprite.visible === true;
-    if (chosen !== undefined) ring.position.set(chosen.sprite.x, chosen.sprite.y + 4);
+    if (chosen !== undefined) ring.position.set(chosen.anchor.x, chosen.anchor.y + 4);
     pace();
   };
 
@@ -422,9 +506,9 @@ const build = (
     has: (id) => bodies.has(id) && !leaving.has(id),
     tileOf: (id) => bodies.get(id)?.tile,
     drawnAt: (id) => {
-      const s = bodies.get(id)?.sprite;
-      // A mirrored frame flips around its centre (anchor 1, scale -1): its left edge is still x.
-      return s === undefined ? undefined : { x: s.x, y: s.y };
+      const b = bodies.get(id);
+      // The old 16-pixel frame's origin, raised for the taller people (R3): bubbles clear the head.
+      return b === undefined ? undefined : { x: b.anchor.x, y: b.anchor.y - 10 };
     },
     walk: walkTo,
     place: (id, to, frame) => {
@@ -444,12 +528,19 @@ const build = (
       return desk === undefined ? undefined : layout.desks[desk]?.seat;
     },
     deskOf: (id) => desks.get(id),
+    turnChair: (id, away) => {
+      const desk = desks.get(id);
+      if (desk === undefined) return;
+      if (away) turnedDesks.add(desk);
+      else turnedDesks.delete(desk);
+      drawFurniture();
+    },
     setMonitor: (desk, on) => {
       monitorsOn ??= new Set();
       if (on) monitorsOn.add(desk);
       else monitorsOn.delete(desk);
       const s = monitorSprites[desk];
-      if (s !== undefined) s.texture = textures.frame(on ? "prop:monitorOn" : "prop:monitorOff");
+      if (s !== undefined) s.visible = on;
     },
   });
 
@@ -561,6 +652,7 @@ const build = (
         scene: life.summary(),
         shade: shadeLevel,
         selected,
+        resolution: destroyed ? 0 : app.renderer.resolution,
         points: Object.fromEntries(
           [...bodies]
             .filter(([, b]) => b.sprite.visible && !destroyed)
@@ -584,6 +676,7 @@ const build = (
       life.destroy();
       app.destroy({ removeView: true }, { children: true });
       textures.destroy();
+      avatars.destroy();
       for (const s of pool) s.destroy();
       pool.length = 0;
     },

@@ -16,7 +16,7 @@ Until now:
 
 ## Decision
 
-1. **The HUD becomes the top bar** (`shell/Hud.tsx`). It is rendered by `ProjectShell` on every project
+1. **The HUD becomes the top bar** (`shell/Hud.tsx`). The project name is the page's h1, with the project menu's button beside it. It is rendered by `ProjectShell` on every project
    screen, the office included, above the screen rail and the screen.
    - One bar holds the Lobby link and the project's name, which opens the project menu, the run state and
      Live, the commands (pause all, commands, emergency stop) and the figures (milestone, agents, cost

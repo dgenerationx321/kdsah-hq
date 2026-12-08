@@ -1,5 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { assignDesks, facingFor, fitZoom, variantOf, walkAt, type OfficeAgent } from "./plan.js";
+import { TILE } from "../layout/types.js";
+import { AGENT_FRAME_NAMES } from "../sprites/agents.js";
+import { AVATAR_POSES } from "../sprites/avatar.js";
+import {
+  POSE_OF,
+  adaptResolution,
+  assignDesks,
+  deskKindOf,
+  facingFor,
+  fitZoom,
+  personAt,
+  variantOf,
+  walkAt,
+  type OfficeAgent,
+} from "./plan.js";
 
 /** The renderer's pure decisions (P3-10 part B). */
 
@@ -62,5 +76,51 @@ describe("walking", () => {
   it("gives an agent the same look every time", () => {
     expect(variantOf("meera")).toBe(variantOf("meera"));
     expect(new Set(["a", "b", "c", "d", "e", "f"].map(variantOf)).size).toBeGreaterThan(1);
+  });
+});
+
+describe("the redesign's art in the office (R3)", () => {
+  it("gives every frame the office's life asks for a pose of the new art", () => {
+    for (const frame of AGENT_FRAME_NAMES) expect(AVATAR_POSES).toContain(POSE_OF[frame]);
+  });
+
+  it("stands a person on its tile, and seats one centred on its two-tile desk in front of the chair", () => {
+    const standing = personAt(3, 5, "down-stand");
+    // Feet (art row 56 at half scale: 28) on the tile's bottom edge, centred on the tile.
+    expect(standing.top + 28).toBe(6 * TILE);
+    expect(standing.left + 10).toBe(3 * TILE + 8);
+    const seated = personAt(3, 5, "type-0");
+    expect(seated.left + 10).toBe(4 * TILE); // the middle of the desk's two tiles
+    // Depth: the desk (row above, +8) < the seated agent < a walker on the seat row < the chair (+3).
+    expect(4 * TILE + 8).toBeLessThan(seated.z);
+    expect(seated.z).toBeLessThan(standing.z);
+    expect(standing.z).toBeLessThan(5 * TILE + 3);
+  });
+
+  it("keeps each desk's look per project and desk, with both kinds in an office", () => {
+    expect(deskKindOf("proj_a", 4)).toBe(deskKindOf("proj_a", 4));
+    const kinds = new Set(Array.from({ length: 12 }, (_, i) => deskKindOf("proj_a", i)));
+    expect(kinds).toEqual(new Set(["monitors", "laptop"]));
+  });
+});
+
+describe("adaptive resolution (§1.16)", () => {
+  const base = { base: 1, active: true, low: 0, high: 0 };
+  it("draws with fewer pixels after a second under 40 fps while active, never below half", () => {
+    expect(adaptResolution({ ...base, current: 1, fps: 21 }).next).toBe(0.75);
+    expect(adaptResolution({ ...base, current: 0.6, fps: 21 }).next).toBe(0.5);
+    expect(adaptResolution({ ...base, current: 0.5, fps: 10 }).next).toBe(0.5);
+  });
+
+  it("never changes while idle or while keeping up, and climbs back after five good seconds", () => {
+    expect(adaptResolution({ ...base, current: 1, fps: 20, active: false }).next).toBe(1);
+    expect(adaptResolution({ ...base, current: 1, fps: 50 }).next).toBe(1);
+    let s = { next: 0.75, low: 0, high: 0 };
+    for (let i = 0; i < 4; i += 1) {
+      s = adaptResolution({ ...base, current: s.next, fps: 59, high: s.high });
+      expect(s.next).toBe(0.75);
+    }
+    s = adaptResolution({ ...base, current: s.next, fps: 59, high: s.high });
+    expect(s.next).toBe(1);
   });
 });
