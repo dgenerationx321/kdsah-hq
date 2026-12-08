@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { ActionKind, ActionRow } from "@kdsah-hq/shared";
 import { useFormat, useNow } from "../app/format.js";
+import { openItemIds, useSeenInInbox } from "../components/attention.js";
 import { useT } from "../app/prefs.js";
 import { DataPanel } from "../components/Panel.js";
 import { Segmented } from "../components/Segmented.js";
@@ -155,6 +156,8 @@ const linkedItem = (): string | undefined => {
 export const Inbox = ({ projectId }: { projectId: string }) => {
   const t = useT();
   const state = useHqState((s) => s.connections[projectId]?.state);
+  // Open, every waiting item counts as seen: the Needs you counter and the badge stop pulsing (ADR 0074).
+  useSeenInInbox(projectId, openItemIds(state?.actions));
   const [status, setStatus] = useState<StatusFilter>("open");
   const [kinds, setKinds] = useState<ActionKind[]>([]);
   // The item the user opened (or a link named); until they choose, the newest open one.

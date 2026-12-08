@@ -120,60 +120,49 @@
 }
 
 /*
- * A count that waits for the user rose (the Needs you counter, the Inbox badge; ADR 0074): three short
- * beats, 3 s in all, then still (under the 5 s of WCAG 2.2.2). The element scales a little and a hard
- * accent ring (a pseudo-element, so the focus ring is never touched) steps out; no blur or glow.
+ * Items wait that the user has not seen (the Needs you counter, the Inbox badge; ADR 0074): a slow beat
+ * every 2 s until the user opens the Inbox, which stops it (WCAG 2.2.2). A hard accent ring (a
+ * pseudo-element: the control itself never moves, so it stays an easy target and the focus ring is never
+ * touched) steps out and fades; no blur or glow.
  * Reduced motion: no animation at all (the durations are 0 ms; and below).
  */
 @layer components {
   .attention {
     position: relative;
-    animation: hq-attention calc(var(--dur-slow) * 4) var(--ease-enter) 3;
   }
 
   .attention::after {
     content: "";
     position: absolute;
-    inset: 0;
+    inset: -4px;
     border: 2px solid var(--accent);
     border-radius: inherit;
     opacity: 0;
     pointer-events: none;
-    animation: hq-attention-ring calc(var(--dur-slow) * 4) var(--ease-enter) 3;
+    animation: hq-attention-ring calc(var(--dur-slow) * 8) var(--ease-enter) infinite;
   }
 
-  @keyframes hq-attention {
-    0%,
-    100% {
-      transform: scale(1);
-    }
-    40% {
-      transform: scale(1.12);
-    }
-  }
-
+  /* Transform and opacity only: the compositor runs it, no layout or paint each frame. */
   @keyframes hq-attention-ring {
     0% {
-      inset: 0;
+      transform: scale(0.85);
       opacity: 0;
     }
     40% {
-      inset: -4px;
+      transform: scale(1);
       opacity: 1;
     }
     100% {
-      inset: -6px;
+      transform: scale(1.08);
       opacity: 0;
     }
   }
 
-  :root[data-motion="reduced"] .attention,
   :root[data-motion="reduced"] .attention::after {
     animation: none;
   }
 
   @media (prefers-reduced-motion: reduce) {
-    :root:not([data-motion="full"]) .attention,
     :root:not([data-motion="full"]) .attention::after {
       animation: none;
     }

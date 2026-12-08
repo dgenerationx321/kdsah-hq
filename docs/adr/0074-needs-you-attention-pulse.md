@@ -10,26 +10,29 @@ and asked for the counter and the sidebar badge to blink so attention goes there
 
 ## Decision
 
-1. `useAttention(key, count)` (`ui/components/attention.ts`) turns on when a counter's count rises
-   since it last showed one. Each counter (`hud:<project>`, `nav:<project>`) keeps its last count
-   outside the components, so a screen switch or a Suspense fallback that remounts it does not pulse again
-   for items the user was already shown. A counter seen for the first time counts from 0: items already
-   waiting when HQ opens are pointed out once.
-2. It stays on for `ATTENTION_MS` (3.5 s), from a timer, not from `animationend`, so it always ends.
-   Reduced motion switched on, or the count dropping to 0, ends it at once. A rise while it is on does not
-   start it again.
-3. While on, the element gets `.attention` and `data-attention="on"`:
-   - three beats of `4 × --dur-slow`, 3 s in all, under the 5 s after which WCAG 2.2.2 needs a pause
-     control;
-   - each beat scales the element to 1.12;
-   - a 2 px accent ring (a pseudo-element, so the focus ring is never touched) steps out and fades. It is
-     a hard edge, with no blur or glow.
-4. Used by the HUD's Needs you counter and the nav's Inbox badge. Their accent colour stays as before
-   while items wait: the pulse only points at the change.
-5. Never under reduced motion: the hook does not turn on (`reducedMotion` from the preferences, which
-   follows the OS unless the user chose), and the CSS removes the animation as well.
+Amended 2026-12-08, the user's choice: the pulse runs until the user opens the Inbox. The first version
+pulsed three beats and stopped, and the user found it too easy to miss.
+
+1. `useAttention(projectId, openIds)` (`ui/components/attention.ts`) is on while an open Needs you item
+   has not been seen. "Seen" means the item was open while the user had the Inbox open
+   (`useSeenInInbox`), so a new item arriving while the Inbox is open is seen at once.
+   - Seen items are kept by id, per project, outside the components. The HUD and the nav agree, a remount
+     changes nothing, and a count that reads 0 for a moment while figures load cannot make old items look
+     new.
+   - A reload starts empty, so items still waiting are pointed out again.
+   - Opening the Inbox marks every open item, whatever its filter shows (the user chose "until the Inbox
+     is opened"). A deep link to a resolved item stops the pulse too.
+2. While on, the element gets `.attention` and `data-attention="on"`: a slow beat every 2 s
+   (`8 × --dur-slow`), repeated: a 2 px accent ring (a pseudo-element) steps out and fades (transform and opacity only, so the compositor runs it). The control
+   itself never moves: a moving target is harder to click, and the focus ring is never touched. It is a
+   hard edge, with no blur or glow.
+3. WCAG 2.2.2 requires a way to stop anything that blinks for more than 5 s. Here there are two: opening
+   the Inbox, and reduced motion (the preference switch, or the OS setting).
+4. Used by the HUD's Needs you counter and the nav's Inbox badge. Their accent colour stays as before while
+   items wait.
+5. Never under reduced motion: the hook is off, and the CSS removes the animation as well.
 
 ## Consequences
 
-A new item is noticed without a constant blink. The sound option (§1.15) stays separate. In a
+A new item keeps drawing the eye until the user looks. The sound option (§1.15) stays separate. In a
 background tab the pulse may run unseen; the accent colour and the count remain.
