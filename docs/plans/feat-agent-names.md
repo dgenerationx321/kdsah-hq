@@ -1,6 +1,6 @@
 # Agent names: the lead is Deepak, others vary per project (ADR 0071)
 
-Status: In review · Branch: `feat/agent-names`
+Status: Done (PR #102, merged 2026-12-08) · Branch: `feat/agent-names`
 
 The user's choice in the first local run: a fixed, standard lead name ("Deepak") and varied names for the
 other agents, so teams do not feel scripted.

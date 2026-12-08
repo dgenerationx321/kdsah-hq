@@ -60,3 +60,22 @@ P4-06 comes after P4-01 and P4-02 so the README's install instructions are the r
 Plan file per task; `pnpm lint && pnpm typecheck && pnpm test && pnpm test:scenario` (and `pnpm build &&
 pnpm test:e2e` for UI or packaging); an independent review; CI green on the three PR jobs; macOS before
 the release.
+
+## 6. Found in the user's first local run (2026-12-07/08)
+
+Fixed and merged: the CLI opens the browser (#99, ADR 0068); sbx hooks without Node, on the VM's paths
+(#100, ADR 0069); the repository step needs a token and the wizard says why agents wait (#101, ADR 0070);
+the lead is Deepak, other agents' names vary per project (#102, ADR 0071, the user's choice).
+
+Open, to be done with P4-04 (security review) before sbx is used for real work:
+
+- **sbx git rules.** HQ's git hooks cannot run in the VM. Running them on the host inside the agent's
+  clone (#103, closed) would let the agent run code on the host through its own `.git/config`
+  (`core.fsmonitor`, textconv, `trailer.*.cmd`, signature checking). Plan: enforce the author,
+  `HQ-Task` and secret rules on a PR's commits in a fresh checks clone on the host (the safe pattern of
+  `checks/clone.ts`); VM hooks only give early feedback. Until then sbx is not ready; Lite is.
+- **Host git in agent clones.** `skills/deliver.ts` runs `git ls-files` in the agent workspace on
+  re-provision, which reads the index (an sbx agent's `core.fsmonitor` would run on the host). Audit
+  every host-side git command in agent clones and remove or harden them.
+- **CI office fps (software GPU).** The floor of 24 failed on several runs on 2026-12-07 (17–19) while
+  GitHub Actions was degraded, then passed on re-runs; the user chose to keep the test as it is.
