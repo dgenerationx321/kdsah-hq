@@ -250,6 +250,7 @@ export const Office = ({ projectId }: { projectId: string }) => {
           el.dataset.points = JSON.stringify(s.points);
           el.dataset.rooms = JSON.stringify(s.rooms);
           el.dataset.zoom = String(s.zoom);
+          el.dataset.resolution = String(s.resolution);
         }, 500);
       })
       .catch((error: unknown) => {

@@ -124,7 +124,10 @@ export const createTagLayer = (opts: {
     };
   };
 
-  /** Draws every tag and label into one fresh texture and points each sprite at its piece. */
+  /** The one canvas and texture, kept while their size fits (a repaint then only re-uploads it). */
+  let canvas: HTMLCanvasElement | undefined;
+
+  /** Draws every tag and label into the one texture and points each sprite at its piece. */
   const repaint = (): void => {
     dirty = false;
     const pieces: Piece[] = [
@@ -133,14 +136,22 @@ export const createTagLayer = (opts: {
     ];
     for (const t of frames.values()) t.destroy(false);
     frames = new Map();
-    base?.destroy(true);
-    base = undefined;
     if (pieces.length === 0) return;
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.max(...pieces.map((p) => p.w)) * SCALE + GAP;
-    canvas.height = pieces.reduce((h, p) => h + (p.h * SCALE + GAP), 0);
+    const w = Math.max(...pieces.map((p) => p.w)) * SCALE + GAP;
+    const h = pieces.reduce((sum, p) => sum + (p.h * SCALE + GAP), 0);
+    // A new canvas (and texture) only when the old one is too small; otherwise drawn over in place.
+    if (canvas === undefined || base === undefined || canvas.width < w || canvas.height < h) {
+      base?.destroy(true);
+      canvas = document.createElement("canvas");
+      // Room to grow: a status change rarely needs a new texture.
+      canvas.width = Math.ceil(w * 1.25);
+      canvas.height = Math.ceil(h * 1.25);
+      base = Texture.from(canvas);
+      base.source.autoGenerateMipmaps = false;
+    }
     const ctx = canvas.getContext("2d");
     if (ctx === null) throw new Error("This browser cannot draw to a canvas");
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
     const at = new Map<string, number>();
     let y = 0;
     for (const p of pieces) {
@@ -148,14 +159,12 @@ export const createTagLayer = (opts: {
       at.set(p.key, y);
       y += p.h * SCALE + GAP;
     }
-    const texture = Texture.from(canvas);
-    texture.source.autoGenerateMipmaps = false;
-    base = texture;
+    base.source.update();
     for (const p of pieces) {
       frames.set(
         p.key,
         new Texture({
-          source: texture.source,
+          source: base.source,
           frame: new Rectangle(0, at.get(p.key) ?? 0, p.w * SCALE, p.h * SCALE),
         }),
       );

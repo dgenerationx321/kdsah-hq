@@ -184,3 +184,30 @@ export const LABELLED_ROOMS = [
   "userDesk",
   "chaiLounge",
 ] as const satisfies readonly RoomKind[];
+
+/**
+ * Adaptive resolution (§1.16): a machine that cannot keep the office's active rate (no GPU, a software
+ * renderer) draws it with fewer pixels, which the browser scales up; a real GPU keeps every pixel. One
+ * second under 40 fps while active steps down by a quarter (never below half the device's resolution);
+ * five seconds at 57 or more steps back up. Idle (30 fps by design) never counts.
+ */
+export const adaptResolution = (s: {
+  current: number;
+  base: number;
+  fps: number;
+  active: boolean;
+  low: number;
+  high: number;
+}): { next: number; low: number; high: number } => {
+  if (!s.active) return { next: s.current, low: 0, high: 0 };
+  if (s.fps < 40) {
+    const next = Math.max(s.base * 0.5, s.current * 0.75);
+    return { next, low: 0, high: 0 };
+  }
+  if (s.fps >= 57 && s.current < s.base) {
+    const high = s.high + 1;
+    if (high >= 5) return { next: Math.min(s.base, s.current / 0.75), low: 0, high: 0 };
+    return { next: s.current, low: 0, high };
+  }
+  return { next: s.current, low: 0, high: 0 };
+};
