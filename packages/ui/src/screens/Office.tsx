@@ -27,6 +27,7 @@ import { budgets } from "./cost/model.js";
 import { Home } from "./Home.js";
 import { ACHIEVEMENT, reactToCues } from "./office/cues.js";
 import { Marks, useMarks } from "./office/marks.js";
+import { SidePanel } from "./office/SidePanel.js";
 import { unlockSound } from "./office/sound.js";
 
 const TOKENS = ["--bg", "--font-ui"] as const;
@@ -68,6 +69,7 @@ const isChunkError = (error: unknown): boolean =>
 export const Office = ({ projectId }: { projectId: string }) => {
   const { t, reducedMotion, shortcuts, sounds } = usePrefs();
   const [ready, setReady] = useState(false);
+  const [pointed, setPointed] = useState<string | undefined>(undefined);
   const [hover, setHover] = useState<string>();
   const [news, setNews] = useState({ text: "", n: 0 });
   const selected = useUi((s) => s.selected[projectId]);
@@ -313,9 +315,10 @@ export const Office = ({ projectId }: { projectId: string }) => {
   useEffect(() => {
     office.current?.setRoomLabels(roomLabels);
   }, [roomLabels]);
+  // The ring: the agent a panel row points at, else the selected one.
   useEffect(() => {
-    office.current?.select(selected);
-  }, [selected]);
+    office.current?.select(pointed ?? selected);
+  }, [pointed, selected]);
   useEffect(() => {
     office.current?.setBackground(tokens["--bg"]);
   }, [tokens]);
@@ -367,118 +370,131 @@ export const Office = ({ projectId }: { projectId: string }) => {
   }
 
   return (
-    <div className="relative flex flex-col gap-2">
-      {ready ? null : (
-        // The dashboard paints first while the office loads (§1.16).
-        <div data-testid="office-loading" data-office-loading className="flex flex-col gap-4">
-          <p className="text-xs text-text-muted" role="status">
-            {t("office.loading")}
-          </p>
-          <Home projectId={projectId} />
+    // The office and, beside it on wide windows (below it on narrow ones), the right panel (R5).
+    <div className="flex flex-col gap-4 xl:flex-row xl:items-start">
+      <div className="relative flex min-w-0 flex-1 flex-col gap-2">
+        {ready ? null : (
+          // The dashboard paints first while the office loads (§1.16).
+          <div data-testid="office-loading" data-office-loading className="flex flex-col gap-4">
+            <p className="text-xs text-text-muted" role="status">
+              {t("office.loading")}
+            </p>
+            <Home projectId={projectId} />
+          </div>
+        )}
+        <div
+          ref={host}
+          // The office canvas takes Space and Tab like the page body (ADR 0050).
+          data-office-canvas
+          data-testid="office"
+          tabIndex={0}
+          // With the office focused: + and - zoom, 0 shows the whole office, the arrows move the view.
+          onKeyDown={(e) => {
+            const handle = office.current;
+            if (
+              handle === undefined ||
+              e.target !== e.currentTarget ||
+              e.ctrlKey ||
+              e.metaKey ||
+              e.altKey
+            )
+              return;
+            const step = 48;
+            const moves: Record<string, [number, number]> = {
+              ArrowLeft: [step, 0],
+              ArrowRight: [-step, 0],
+              ArrowUp: [0, step],
+              ArrowDown: [0, -step],
+            };
+            const move = moves[e.key];
+            if (e.key === "+" || e.key === "=") handle.zoomBy(1.25);
+            else if (e.key === "-") handle.zoomBy(1 / 1.25);
+            else if (e.key === "0") handle.resetView();
+            else if (move !== undefined) handle.panBy(move[0], move[1]);
+            else return;
+            e.preventDefault();
+          }}
+          role="group"
+          aria-label={
+            team.length === 1
+              ? t("office.label.one")
+              : t("office.label", { n: String(team.length) })
+          }
+          className={[
+            "h-[max(28rem,calc(100vh-15rem))] w-full overflow-hidden border-2 border-border bg-bg focus-visible:outline-2 focus-visible:outline-focus-ring",
+            // Laid out at full size (so it has room to draw into) but out of the flow and out of sight
+            // until it is ready.
+            ready ? "relative" : "pointer-events-none invisible absolute inset-x-0 top-0",
+          ].join(" ")}
+        >
+          <Marks marks={marks} />
+          {ready ? (
+            // Zoom and the whole office (R3b); the wheel and a drag do the same on the canvas.
+            <div
+              className="absolute bottom-2 right-2 z-10 flex gap-1"
+              role="group"
+              aria-label={t("office.view")}
+            >
+              <Button
+                size="sm"
+                aria-label={t("office.zoomOut")}
+                onClick={() => office.current?.zoomBy(1 / 1.25)}
+              >
+                −
+              </Button>
+              <Button size="sm" onClick={() => office.current?.resetView()}>
+                {t("office.zoomFit")}
+              </Button>
+              <Button
+                size="sm"
+                aria-label={t("office.zoomIn")}
+                onClick={() => office.current?.zoomBy(1.25)}
+              >
+                +
+              </Button>
+            </div>
+          ) : null}
+          <ul className="sr-only">
+            {team.map((a) => (
+              <li key={a.id}>
+                {a.name} <span lang="en">({a.role})</span>
+              </li>
+            ))}
+          </ul>
         </div>
-      )}
-      <div
-        ref={host}
-        // The office canvas takes Space and Tab like the page body (ADR 0050).
-        data-office-canvas
-        data-testid="office"
-        tabIndex={0}
-        // With the office focused: + and - zoom, 0 shows the whole office, the arrows move the view.
-        onKeyDown={(e) => {
-          const handle = office.current;
-          if (
-            handle === undefined ||
-            e.target !== e.currentTarget ||
-            e.ctrlKey ||
-            e.metaKey ||
-            e.altKey
-          )
-            return;
-          const step = 48;
-          const moves: Record<string, [number, number]> = {
-            ArrowLeft: [step, 0],
-            ArrowRight: [-step, 0],
-            ArrowUp: [0, step],
-            ArrowDown: [0, -step],
-          };
-          const move = moves[e.key];
-          if (e.key === "+" || e.key === "=") handle.zoomBy(1.25);
-          else if (e.key === "-") handle.zoomBy(1 / 1.25);
-          else if (e.key === "0") handle.resetView();
-          else if (move !== undefined) handle.panBy(move[0], move[1]);
-          else return;
-          e.preventDefault();
-        }}
-        role="group"
-        aria-label={
-          team.length === 1 ? t("office.label.one") : t("office.label", { n: String(team.length) })
-        }
-        className={[
-          "h-[max(28rem,calc(100vh-15rem))] w-full overflow-hidden border-2 border-border bg-bg focus-visible:outline-2 focus-visible:outline-focus-ring",
-          // Laid out at full size (so it has room to draw into) but out of the flow and out of sight
-          // until it is ready.
-          ready ? "relative" : "pointer-events-none invisible absolute inset-x-0 top-0",
-        ].join(" ")}
-      >
-        <Marks marks={marks} />
         {ready ? (
-          // Zoom and the whole office (R3b); the wheel and a drag do the same on the canvas.
-          <div
-            className="absolute bottom-2 right-2 z-10 flex gap-1"
-            role="group"
-            aria-label={t("office.view")}
-          >
-            <Button
-              size="sm"
-              aria-label={t("office.zoomOut")}
-              onClick={() => office.current?.zoomBy(1 / 1.25)}
-            >
-              −
-            </Button>
-            <Button size="sm" onClick={() => office.current?.resetView()}>
-              {t("office.zoomFit")}
-            </Button>
-            <Button
-              size="sm"
-              aria-label={t("office.zoomIn")}
-              onClick={() => office.current?.zoomBy(1.25)}
-            >
-              +
-            </Button>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="flex items-center gap-2 text-xs text-text-muted">
+              {t(shortcuts ? "office.hint" : "office.hint.noKeys")}
+              {shortcuts ? <Kbd keys={t("key.tab")} /> : null}
+            </p>
+            {earned.length === 0 ? null : (
+              <ul
+                className="flex flex-wrap gap-2"
+                aria-label={t("office.achievements")}
+                data-testid="achievements"
+              >
+                {earned.map((a) => (
+                  <li key={a} className="border-2 border-accent px-2 py-0.5 text-xs">
+                    {t(ACHIEVEMENT[a])}
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
         ) : null}
-        <ul className="sr-only">
-          {team.map((a) => (
-            <li key={a.id}>
-              {a.name} <span lang="en">({a.role})</span>
-            </li>
-          ))}
-        </ul>
+        <p className="sr-only" role="status" aria-live="polite">
+          <span key={news.n}>{news.text}</span>
+        </p>
       </div>
-      {ready ? (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="flex items-center gap-2 text-xs text-text-muted">
-            {t(shortcuts ? "office.hint" : "office.hint.noKeys")}
-            {shortcuts ? <Kbd keys={t("key.tab")} /> : null}
-          </p>
-          {earned.length === 0 ? null : (
-            <ul
-              className="flex flex-wrap gap-2"
-              aria-label={t("office.achievements")}
-              data-testid="achievements"
-            >
-              {earned.map((a) => (
-                <li key={a} className="border-2 border-accent px-2 py-0.5 text-xs">
-                  {t(ACHIEVEMENT[a])}
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      ) : null}
-      <p className="sr-only" role="status" aria-live="polite">
-        <span key={news.n}>{news.text}</span>
-      </p>
+      {state === undefined ? null : (
+        <SidePanel
+          projectId={projectId}
+          state={state}
+          // A row pointed at marks its agent in the office; leaving it marks the selected one again.
+          onPoint={setPointed}
+        />
+      )}
     </div>
   );
 };
