@@ -109,3 +109,40 @@ test("reduced motion stills every transition", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   expect(Math.max(...(await durations()))).toBe(0);
 });
+
+test("the redesign's office art: every role in every pose, desks in every state (p4-redesign R1)", async ({
+  page,
+}) => {
+  const violations = await watchCsp(page);
+  await openGallery(page, { theme: "dark", lang: "en" });
+  const people = page.getByTestId("gallery-people");
+  await expect(people.getByRole("listitem")).toHaveCount(8);
+  await expect(people.getByRole("listitem", { name: "Deepak, lead" })).toBeVisible();
+  // 17 poses for each of the 8 sample agents, each drawn (a canvas with pixels).
+  await expect(people.locator("canvas")).toHaveCount(8 * 17);
+  const drawn = await people
+    .locator("canvas")
+    .first()
+    .evaluate((c) => {
+      const ctx = (c as HTMLCanvasElement).getContext("2d");
+      const d = ctx?.getImageData(
+        0,
+        0,
+        (c as HTMLCanvasElement).width,
+        (c as HTMLCanvasElement).height,
+      ).data;
+      let n = 0;
+      if (d !== undefined) for (let i = 3; i < d.length; i += 4) if ((d[i] ?? 0) > 0) n += 1;
+      return n;
+    });
+  expect(drawn).toBeGreaterThan(1000);
+  await expect(page.getByTestId("gallery-desks").locator("canvas")).toHaveCount(5);
+  await expect(page.getByTestId("gallery-furniture").locator("canvas")).toHaveCount(8 * 2 + 3);
+  await page.getByTestId("gallery-people").scrollIntoViewIfNeeded();
+  await page.getByTestId("gallery-people").screenshot({ path: `${SHOTS}office-people-dark.png` });
+  await page.getByTestId("gallery-desks").screenshot({ path: `${SHOTS}office-desks-dark.png` });
+  await page
+    .getByTestId("gallery-furniture")
+    .screenshot({ path: `${SHOTS}office-furniture-dark.png` });
+  expect(await violations()).toEqual([]);
+});
