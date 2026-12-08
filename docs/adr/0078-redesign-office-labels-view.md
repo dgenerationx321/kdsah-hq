@@ -29,8 +29,9 @@ DOM labels over the canvas.
    - dev floor and chai lounge → Team;
    - your desk → Inbox.
 3. **Hover.** The existing label for the agent under the pointer adds the task the agent works on
-   (`M2-T01 Product grid…`).
-4. **The view.** The wheel zooms around the pointer, from the fitted office to 4×. A drag pans, clamped
+   (`M2-T01 Product grid…`). It sits above the canvas tag and is cut short when long. The tags are
+   drawn again once the UI's web font has loaded.
+4. **The view.** The wheel scrolls the page as usual. Ctrl + wheel, or a trackpad pinch, zooms around the pointer in proportion to the turn, from the fitted office to 4×. While dragging, the cursor shows a closed hand. A drag pans, clamped
    so the office stays in view, and a drag never counts as a click on an agent or a label. The buttons
    are − (zoom out), "Whole office" and + (zoom in). With the office canvas focused: + and − zoom, 0
    shows the whole office, and the arrows move the view. Space and Tab keep their meaning there (ADR

@@ -182,6 +182,13 @@ export const createTagLayer = (opts: {
     });
   };
 
+  // The UI's web font may load after the first paint: draw again with it once it is there.
+  const refont = (): void => {
+    if (tagState.size + roomState.size > 0) later();
+  };
+  document.fonts.addEventListener("loadingdone", refont);
+  void document.fonts.ready.then(refont);
+
   return {
     container,
     setTag(id, name, status) {
@@ -248,6 +255,7 @@ export const createTagLayer = (opts: {
       );
     },
     destroy() {
+      document.fonts.removeEventListener("loadingdone", refont);
       dirty = false;
       for (const t of frames.values()) t.destroy(false);
       frames.clear();

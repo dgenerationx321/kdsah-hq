@@ -195,6 +195,20 @@ test("rooms are labelled and open their screen; the view zooms and moves (redesi
       { x: number; y: number }
     >;
   await expect.poll(async () => Object.keys(await rooms()).length).toBe(7);
+  // The wheel scrolls the page; Ctrl + wheel (a trackpad pinch) zooms around the pointer.
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.wheel(0, 200);
+  await page.waitForTimeout(300);
+  await expect(office).toHaveAttribute("data-zoom", "1");
+  await page.mouse.wheel(0, -200);
+  await page.waitForTimeout(300);
+  await page.keyboard.down("Control");
+  await page.mouse.wheel(0, -200);
+  await page.keyboard.up("Control");
+  await expect.poll(async () => Number(await office.getAttribute("data-zoom"))).toBeGreaterThan(1);
+  await office.focus();
+  await page.keyboard.press("0");
+  await expect(office).toHaveAttribute("data-zoom", "1");
   // Zoom in with the button and the keyboard; the whole office comes back with "Whole office" and 0.
   await page.getByRole("button", { name: "Zoom in" }).click();
   await expect.poll(async () => Number(await office.getAttribute("data-zoom"))).toBeGreaterThan(1);
@@ -219,7 +233,10 @@ test("rooms are labelled and open their screen; the view zooms and moves (redesi
   await expect.poll(async () => (await rooms()).warRoom).toBeDefined();
   const war = (await rooms()).warRoom;
   if (war === undefined) throw new Error("no war room label");
-  await page.mouse.click(box.x + war.x, box.y + war.y);
+  // The wheel above scrolled the page: measure the canvas again.
+  const now = await canvas.boundingBox();
+  if (now === null) throw new Error("no canvas");
+  await page.mouse.click(now.x + war.x, now.y + war.y);
   await expect(page).toHaveURL(/\/plan$/u);
 });
 
