@@ -49,7 +49,8 @@ screenshots in light and dark and in Hindi and English, axe), and `performance.e
 
 ## Stopped at / next step
 
-- R1, R2, R3a, R3b: done (PRs #110 to #113).
+- R1 to R3b: done (PRs #110 to #113).
 - R4: reactions (PR #114, ADR 0079).
-- R5: the right panel: team status, the lead's card, quick actions (ADR 0080).
-- Next: R6, the bottom cards.
+- R5: the right panel (ADR 0080).
+- R6: the cards under the office (ADR 0081).
+- Next: merge R4, R5 and R6 in order; then the screenshots for the user and the redesign's close-out.

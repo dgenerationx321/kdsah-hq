@@ -27,6 +27,7 @@ import { budgets } from "./cost/model.js";
 import { Home } from "./Home.js";
 import { ACHIEVEMENT, reactToCues } from "./office/cues.js";
 import { Marks, useMarks } from "./office/marks.js";
+import { BottomCards } from "./office/BottomCards.js";
 import { SidePanel } from "./office/SidePanel.js";
 import { unlockSound } from "./office/sound.js";
 
@@ -481,6 +482,7 @@ export const Office = ({ projectId }: { projectId: string }) => {
             )}
           </div>
         ) : null}
+        {ready && state !== undefined ? <BottomCards projectId={projectId} state={state} /> : null}
         <p className="sr-only" role="status" aria-live="polite">
           <span key={news.n}>{news.text}</span>
         </p>

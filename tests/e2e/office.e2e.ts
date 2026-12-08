@@ -322,3 +322,25 @@ test("the right panel: the team's status, the lead's card and quick actions (red
   await panel.getByRole("link", { name: "Send a PRD or notes" }).click();
   await expect(page).toHaveURL(/\/prd$/u);
 });
+
+test("the cards under the office: a question to answer, what happened, the work (redesign R6)", async ({
+  page,
+}) => {
+  await open(page);
+  const cards = page.getByRole("region", {
+    name: "Under the office: a question, what happened, the work in progress",
+  });
+  await expect(cards).toBeVisible();
+  // Meera's question (the demo seed), answered right here with the Inbox's own card.
+  const question = cards.getByTestId("card-question");
+  await expect(question).toContainText("Meera");
+  await expect(question).toContainText("Should out-of-stock products stay visible in the grid?");
+  await expect(question.getByRole("textbox")).toBeVisible();
+  // What happened, newest first, and the whole timeline one click away.
+  await expect(cards.getByTestId("card-recent").getByRole("listitem").first()).toBeVisible();
+  // The work under way: Meera's task, its stage.
+  await expect(cards.getByTestId("card-tasks")).toContainText("M2-T01");
+  await expect(cards.getByTestId("card-tasks")).toContainText("Meera · In progress");
+  await cards.getByRole("link", { name: "The whole plan" }).click();
+  await expect(page).toHaveURL(/\/plan$/u);
+});
