@@ -14,20 +14,26 @@ is two screen pixels.
 1. **Half scale.** The new art is drawn at half scale in the world (`ART_SCALE`): a person is 20×30 world
    pixels and a desk 32×20. At zoom 2 every art pixel is one screen pixel, so the art's detail shows
    without changing the grid, the pathfinding or the life's timings.
-2. **People.** Each agent has one sheet of its 17 frames (`render/avatars.ts`).
-   - The sheet is built when the agent first appears, and freed when it is gone. Its look comes from the
-     agent's id and its role's outfit.
+2. **People.** Every agent's 17 frames sit in ONE texture (`render/avatars.ts`), one row per agent.
+   - An agent's frames are drawn once, when it first appears.
+   - A change of team re-packs the drawn rows into a new texture, and every sprite takes its frame again.
    - The life's frames map to poses (`POSE_OF`).
    - `personAt` places a standing person with its feet on the tile, and a seated one centred on its
      desk.
-   - Bubbles and the selection ring keep the old 16-pixel anchor (bubbles are raised 10 px for the
-     taller heads).
+   - Bubbles and the selection ring use the person's anchor.
 3. **Desks** are two tiles wide in the layout (both tiles block walking), so a pod's two desks meet as
-   one long shared desk. Each desk is drawn with its screens on or off. It shows two monitors or a
-   laptop, fixed per project and desk (`deskKindOf`). The old monitor sprites are gone.
-4. **Furniture among the people.** Desks, chairs and plants leave the cached room texture and are drawn
-   among the people, so depth sorts them: the desk (row + 8) < the seated agent (seat + 1) < a walker
-   (+ 2) < the chair's back (+ 3). A seated agent is in front of its desk and behind its chair.
+   one long shared desk. Each shows two monitors or a laptop, fixed per project and desk
+   (`deskKindOf`).
+4. **What is cached, and what moves.**
+   - Desks with dark screens and the plants are drawn into the cached room, at twice the world's
+     resolution so the half-scale art keeps every pixel. They cost one quad, however many there are.
+   - A desk at work gets its lit version drawn over it among the people.
+   - Each desk's chair back is also among the people. It sits over its seated agent, and is pushed back
+     and turned when its agent is away.
+   - Depth: a lit desk (row + 8) < the seated agent (seat + 1) < a walker (+ 2) < the chair back (+ 3).
+   - Found on CI: one texture per agent and every desk as its own sprite cut a software GPU from 24 fps
+     to 13 fps with 20 agents. One people texture and the cached desks bring the batches back to the
+     room's atlas and one more texture.
 5. The old 16-pixel agent frames stay in the atlas for now. Removing them (and moving the rest of the
    room to the new art style) comes with a later part.
 

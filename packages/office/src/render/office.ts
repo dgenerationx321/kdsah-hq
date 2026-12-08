@@ -173,6 +173,10 @@ const build = (
   const textures = createTextures(buildOfficeAtlas());
   keepTextures(textures);
   const avatars = createAvatarTextures();
+  /** A desk's frame: its kind (monitors or a laptop) and whether its screens show work. */
+  const deskFrame = (i: number, on: boolean): string =>
+    `desk2:${deskKindOf(options.seed, i)}:${on ? "on" : "off"}`;
+
   const world = new Container({ label: "office-world" });
   // The room takes no pointer events and is not walked by the culler (it is one cached texture).
   const people = new Container({ label: "office-agents", sortableChildren: true });
@@ -199,7 +203,7 @@ const build = (
 
   let layout = generateLayout({ seed: options.seed, desks: options.team.length });
   const makeRoom = (): Container => {
-    const r = buildStaticLayer(layout, textures);
+    const r = buildStaticLayer(layout, textures, (i) => deskFrame(i, false));
     r.eventMode = "none";
     r.cullableChildren = false;
     return r;
@@ -220,10 +224,9 @@ const build = (
   const bodies = new Map<string, Body>();
   const pool: Sprite[] = [];
   const walkers = new Map<string, Walker>();
-  /** Each desk's sprite (with its screens), its chair, and the plants (R3). */
+  /** Each desk's lit version (shown while it works) and its chair (R3). */
   const monitorSprites: Sprite[] = [];
   const chairSprites: Sprite[] = [];
-  const plantSprites: Sprite[] = [];
   /** Desks whose chair is turned away (their agent is away). */
   const turnedDesks = new Set<number>();
   /** Desks whose monitor shows work; until a scene says otherwise, every occupied desk. */
@@ -300,14 +303,10 @@ const build = (
     return s;
   };
 
-  /** A desk's frame: its kind (monitors or a laptop) and whether its screens show work. */
-  const deskFrame = (i: number, on: boolean): string =>
-    `desk2:${deskKindOf(options.seed, i)}:${on ? "on" : "off"}`;
-
   /**
-   * The redesign's furniture (R3): each desk (two tiles, its screens on or off) and its chair's back,
-   * and the plants, drawn among the people so depth sorts them (a seated agent sits in front of its desk
-   * and behind its chair). Only the textures change when desks are taken or freed.
+   * The redesign's furniture that changes (R3): a desk at work gets its lit screens drawn over the room's
+   * own (off) desk; each desk's chair back sits over its seated agent. Both are among the people, so
+   * depth sorts them. Desks with dark screens and the plants are in the cached room (one quad).
    */
   const drawFurniture = (): void => {
     while (monitorSprites.length > layout.desks.length) monitorSprites.pop()?.destroy();
@@ -321,7 +320,8 @@ const build = (
         monitorSprites[i] = desk;
         people.addChild(desk);
       }
-      desk.texture = textures.frame(deskFrame(i, used.has(i)));
+      desk.visible = used.has(i);
+      desk.texture = textures.frame(deskFrame(i, true));
       desk.position.set(d.desk.x * TILE, d.desk.y * TILE - 4);
       desk.zIndex = d.desk.y * TILE + 8;
       let chair = chairSprites[i];
@@ -337,20 +337,6 @@ const build = (
       chair.position.set(d.seat.x * TILE + (away ? 10 : 6), d.seat.y * TILE + (away ? 9 : 7));
       chair.zIndex = d.seat.y * TILE + 3;
     });
-    for (const s of plantSprites) s.destroy();
-    plantSprites.length = 0;
-    for (const f of layout.furniture) {
-      if (f.kind !== "plant") continue;
-      const plant = new Sprite({
-        eventMode: "none",
-        texture: textures.frame(`plant2:${String(f.variant % 2)}`),
-      });
-      plant.scale.set(ART_SCALE);
-      plant.position.set(f.x * TILE - 2, f.y * TILE - 14);
-      plant.zIndex = f.y * TILE + 8;
-      plantSprites.push(plant);
-      people.addChild(plant);
-    }
   };
 
   const rebuildRoom = (): void => {
@@ -362,6 +348,13 @@ const build = (
     paths = createPathfinder(layout, options.createWorker);
     drawShade();
     fit();
+  };
+
+  /** After the people's texture was re-packed: every agent takes its frame again (walkers next tick). */
+  const reshowAll = (): void => {
+    for (const body of bodies.values()) {
+      if (!walkers.has(body.agent.id)) show(body, body.tile.x, body.tile.y, body.frame);
+    }
   };
 
   const setTeam = (team: readonly OfficeAgent[]): void => {
@@ -381,8 +374,8 @@ const build = (
       pool.push(body.sprite);
       bodies.delete(id);
       leaving.delete(id);
-      // Its frames go with it (a walk out ends after setTeam, so it frees them here).
-      avatars.keep([...bodies.values()].map((b) => b.agent));
+      // Its frames go with it (a walk out ends after setTeam, so they go here).
+      if (avatars.ensure([...bodies.values()].map((b) => b.agent))) reshowAll();
     };
     for (const [id, body] of bodies) {
       if (ids.has(id) || leaving.has(id)) continue;
@@ -397,6 +390,9 @@ const build = (
         remove(id, body, true);
       });
     }
+    // Every agent still drawn (newcomers, and leavers walking out) has its frames in the one texture.
+    const repacked = avatars.ensure([...team, ...[...bodies.values()].map((b) => b.agent)]);
+    if (repacked) reshowAll();
     for (const agent of team) {
       const desk = desks.get(agent.id);
       const seat = desk === undefined ? undefined : layout.desks[desk]?.seat;
@@ -434,8 +430,6 @@ const build = (
       show(body, tile.x, tile.y, seat === undefined ? "down-stand" : "type-0");
     }
     drawFurniture();
-    // Agents who are gone (and not still walking out) free their frames.
-    avatars.keep([...bodies.values()].map((b) => b.agent));
     pace();
   };
 
@@ -527,7 +521,7 @@ const build = (
       if (on) monitorsOn.add(desk);
       else monitorsOn.delete(desk);
       const s = monitorSprites[desk];
-      if (s !== undefined) s.texture = textures.frame(deskFrame(desk, on));
+      if (s !== undefined) s.visible = on;
     },
   });
 

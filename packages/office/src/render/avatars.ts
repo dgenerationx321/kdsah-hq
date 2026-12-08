@@ -7,89 +7,107 @@ import {
   avatarLookOf,
   type AvatarPose,
 } from "../sprites/avatar.js";
+import type { PixelImage } from "../sprites/image.js";
 import type { OfficeAgent } from "./plan.js";
 
 /**
- * Each agent's 40×60 frames (the redesign, R1 art in the office, R3): one small sheet per agent, built
- * when it first appears (its look comes from its id and its role's outfit) and freed when it leaves. A
- * team of 20 needs 20 sheets of 17 frames; each is about 0.65 ms of drawing per frame, once.
+ * Every agent's 40×60 frames in ONE texture (the redesign, R3): a row of 17 frames per agent. One
+ * texture keeps the people in one batch with the room's atlas (a software GPU pays for every texture a
+ * batch samples, §1.16). An agent's frames are drawn once, when it first appears (about 0.65 ms each);
+ * a change of team only re-packs the drawn frames into a new texture.
  */
 export interface AvatarTextures {
+  /**
+   * Makes sure these agents' frames are in the texture (and only theirs). True when the texture was
+   * re-packed: every sprite must then take its frame again.
+   */
+  ensure(agents: readonly OfficeAgent[]): boolean;
   frame(agent: OfficeAgent, pose: AvatarPose): Texture;
-  /** Frees the sheets of agents no longer in the office. */
-  keep(agents: readonly OfficeAgent[]): void;
   destroy(): void;
 }
 
 const GUTTER = 1;
 const keyOf = (agent: OfficeAgent): string => `${agent.id}:${agent.role}`;
 
-interface Sheet {
-  base: Texture;
-  frames: Map<AvatarPose, Texture>;
-}
-
-const buildSheet = (agent: OfficeAgent): Sheet => {
-  const canvas = document.createElement("canvas");
-  canvas.width = AVATAR_POSES.length * (AVATAR_W + GUTTER);
-  canvas.height = AVATAR_H;
-  const ctx = canvas.getContext("2d");
-  if (ctx === null) throw new Error("This browser cannot draw to a canvas");
-  const look = avatarLookOf(agent.id, agent.role);
-  AVATAR_POSES.forEach((pose, i) => {
-    const img = avatarImage(look, pose);
-    ctx.putImageData(
-      new ImageData(new Uint8ClampedArray(img.data), img.w, img.h),
-      i * (AVATAR_W + GUTTER),
-      0,
-    );
-  });
-  const base = Texture.from(canvas);
-  base.source.scaleMode = "nearest";
-  base.source.autoGenerateMipmaps = false;
-  const frames = new Map<AvatarPose, Texture>();
-  AVATAR_POSES.forEach((pose, i) => {
-    frames.set(
-      pose,
-      new Texture({
-        source: base.source,
-        frame: new Rectangle(i * (AVATAR_W + GUTTER), 0, AVATAR_W, AVATAR_H),
-      }),
-    );
-  });
-  return { base, frames };
-};
-
-const free = (sheet: Sheet): void => {
-  for (const t of sheet.frames.values()) t.destroy(false);
-  sheet.base.destroy(true);
-};
-
 export const createAvatarTextures = (): AvatarTextures => {
-  const sheets = new Map<string, Sheet>();
+  /** Drawn frames, kept while their agent is in the office (drawing is the costly part). */
+  const drawn = new Map<string, PixelImage[]>();
+  let rows: string[] = [];
+  let base: Texture | undefined;
+  let frames = new Map<string, Texture>();
+
+  const pack = (): void => {
+    for (const t of frames.values()) t.destroy(false);
+    frames = new Map();
+    base?.destroy(true);
+    base = undefined;
+    if (rows.length === 0) return;
+    const canvas = document.createElement("canvas");
+    canvas.width = AVATAR_POSES.length * (AVATAR_W + GUTTER);
+    canvas.height = rows.length * (AVATAR_H + GUTTER);
+    const ctx = canvas.getContext("2d");
+    if (ctx === null) throw new Error("This browser cannot draw to a canvas");
+    rows.forEach((key, r) => {
+      drawn.get(key)?.forEach((img, i) => {
+        ctx.putImageData(
+          new ImageData(new Uint8ClampedArray(img.data), img.w, img.h),
+          i * (AVATAR_W + GUTTER),
+          r * (AVATAR_H + GUTTER),
+        );
+      });
+    });
+    const texture = Texture.from(canvas);
+    texture.source.scaleMode = "nearest";
+    texture.source.autoGenerateMipmaps = false;
+    base = texture;
+    rows.forEach((key, r) => {
+      AVATAR_POSES.forEach((pose, i) => {
+        frames.set(
+          `${key}:${pose}`,
+          new Texture({
+            source: texture.source,
+            frame: new Rectangle(
+              i * (AVATAR_W + GUTTER),
+              r * (AVATAR_H + GUTTER),
+              AVATAR_W,
+              AVATAR_H,
+            ),
+          }),
+        );
+      });
+    });
+  };
+
   return {
-    frame(agent, pose) {
-      const key = keyOf(agent);
-      let sheet = sheets.get(key);
-      if (sheet === undefined) {
-        sheet = buildSheet(agent);
-        sheets.set(key, sheet);
+    ensure(agents) {
+      const wanted = [...new Set(agents.map(keyOf))];
+      const same = wanted.length === rows.length && wanted.every((k, i) => rows[i] === k);
+      if (same) return false;
+      for (const agent of agents) {
+        const key = keyOf(agent);
+        if (drawn.has(key)) continue;
+        const look = avatarLookOf(agent.id, agent.role);
+        drawn.set(
+          key,
+          AVATAR_POSES.map((pose) => avatarImage(look, pose)),
+        );
       }
-      const t = sheet.frames.get(pose);
-      if (t === undefined) throw new Error(`No avatar frame "${pose}"`);
+      for (const key of [...drawn.keys()]) if (!wanted.includes(key)) drawn.delete(key);
+      rows = wanted;
+      pack();
+      return true;
+    },
+    frame(agent, pose) {
+      const t = frames.get(`${keyOf(agent)}:${pose}`);
+      if (t === undefined) throw new Error(`No avatar frame for ${agent.id} (${pose})`);
       return t;
     },
-    keep(agents) {
-      const wanted = new Set(agents.map(keyOf));
-      for (const [key, sheet] of sheets) {
-        if (wanted.has(key)) continue;
-        free(sheet);
-        sheets.delete(key);
-      }
-    },
     destroy() {
-      for (const sheet of sheets.values()) free(sheet);
-      sheets.clear();
+      for (const t of frames.values()) t.destroy(false);
+      frames.clear();
+      base?.destroy(true);
+      base = undefined;
+      drawn.clear();
     },
   };
 };
