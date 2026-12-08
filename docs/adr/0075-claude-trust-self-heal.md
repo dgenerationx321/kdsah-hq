@@ -30,7 +30,17 @@ into it, §1.6), so the user could not answer the question either.
    - the session starts with the same prompt;
    - at most once a minute and three times per agent;
    - after that HQ logs once and leaves the agent to the watchdog.
-3. Nothing else changes: sbx agents (their own Claude Code config in the VM) and other CLIs never report a
+3. Details from the review:
+   - a session that reports in clears the agent's repair count, so a later loss gets three tries again;
+   - the agent's status is read again after the checks (hooks are not queued), so a session that
+     reported in meanwhile is never killed;
+   - the cheap limits come before reading the config, which is often megabytes;
+   - one failed restart (a pause, a passkey reset) is logged and does not stop the other agents' checks;
+   - the give-up log tells the user to close other Claude Code windows and restart HQ (the terminal is
+     read-only);
+   - a session reattached after a daemon restart has no recorded start, so it is not checked (recovery
+     and the watchdog own it).
+4. Nothing else changes: sbx agents (their own Claude Code config in the VM) and other CLIs never report a
    blocked start.
 
 ## Consequences

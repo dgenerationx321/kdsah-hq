@@ -490,33 +490,43 @@ export const createAgentSupervisor = (deps: {
     if (registry.get(projectId).status !== "active") return;
     const project = registry.runtime(projectId);
     const runtime = runtimeFor(projectId);
+    const stillHeld = (agentId: string): boolean =>
+      project.engine.state("agents")[agentId]?.status === "provisioning";
     for (const agent of Object.values(project.engine.state("agents"))) {
-      if (agent.status !== "provisioning") continue;
       const k = key(projectId, agent.id);
+      // A session that reported in ends the agent's repairs: a later loss gets its three tries again.
+      if (agent.status !== "provisioning") {
+        repairs.delete(k);
+        continue;
+      }
       const start = started.get(k);
       if (start === undefined || Date.now() - start.at < (wiring.startCheckMs ?? 20_000)) continue;
+      // The cheap limits first: reading Claude Code's config (often megabytes) only when a repair may run.
+      const done = repairs.get(k) ?? { at: 0, count: 0 };
+      if (done.count > MAX_REPAIRS || Date.now() - done.at < 60_000) continue;
       const adapter = runtime.adapterFor(agent);
       const workspace = join(home.agentsDir(projectId), agent.id);
       if (adapter.startBlocked?.({ ...agent }, workspace) !== true) continue;
       if (!(await runtime.sessionHost.isAlive(agent.id))) continue; // recovery and the watchdog own it
-      const done = repairs.get(k) ?? { at: 0, count: 0 };
-      if (done.count >= MAX_REPAIRS) {
-        if (done.count === MAX_REPAIRS) {
-          repairs.set(k, { at: done.at, count: done.count + 1 });
-          logger.warn(
-            { projectId, agentId: agent.id },
-            "agent still waits at its CLI's first-run question after restarts; answer it in its terminal",
-          );
-        }
+      // Hooks are not queued: the session may have reported in during the awaits. Never kill a healthy one.
+      if (!stillHeld(agent.id)) continue;
+      if (done.count === MAX_REPAIRS) {
+        repairs.set(k, { at: done.at, count: done.count + 1 });
+        logger.warn(
+          { projectId, agentId: agent.id },
+          "agent still waits at Claude Code's trust question after 3 restarts: close other Claude Code windows, then restart HQ",
+        );
         continue;
       }
-      if (Date.now() - done.at < 60_000) continue;
       repairs.set(k, { at: Date.now(), count: done.count + 1 });
       logger.warn(
         { projectId, agentId: agent.id, attempt: done.count + 1 },
         "agent waits at its CLI's first-run question (its folder trust was lost); restarting it",
       );
-      await startAgentNow(projectId, agent.id, start.prompt);
+      // One agent's failed restart (a passkey reset, a pause) must not stop the others' checks.
+      await startAgentNow(projectId, agent.id, start.prompt).catch((error: unknown) => {
+        logger.warn({ err: error, projectId, agentId: agent.id }, "could not restart a held agent");
+      });
     }
   };
 
