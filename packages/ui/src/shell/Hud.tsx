@@ -142,7 +142,15 @@ export const Hud = ({
               <PixelIcon name="back" />
               {t("hud.lobby")}
             </Link>
-            <Suspense fallback={<h1 className="truncate px-1 text-xl">{name}</h1>}>
+            <Suspense
+              fallback={
+                // The same size as the loaded switcher (the h1 and a 28 px button), so nothing shifts.
+                <div className="flex min-w-0 items-center gap-1">
+                  <h1 className="truncate px-1 text-xl">{name}</h1>
+                  <span className="h-7 w-7" aria-hidden="true" />
+                </div>
+              }
+            >
               <ProjectSwitcher projectId={projectId} name={name} screen={screen} />
             </Suspense>
             <span data-testid="run-state">
