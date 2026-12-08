@@ -58,3 +58,34 @@ export const useAttention = (projectId: string, openIds: string): boolean => {
   const seenIds = useSyncExternalStore(subscribe, () => seen.get(projectId));
   return !reducedMotion && attentionOn(seenIds, openIds);
 };
+
+/**
+ * The agents an open item waits on that the user has not seen in the Inbox (R4): they stand and wave in
+ * the office until the Inbox shows the item. A stable, sorted list (joined) for hooks.
+ */
+export const unseenAgentsOf = (
+  actions: Readonly<Record<string, ActionRow>> | undefined,
+  seenIds: ReadonlySet<string> | undefined,
+): string => {
+  if (actions === undefined) return "";
+  return [
+    ...new Set(
+      Object.values(actions)
+        .filter(
+          (a) => a.status === "open" && a.agentId !== undefined && seenIds?.has(a.id) !== true,
+        )
+        .map((a) => a.agentId as string),
+    ),
+  ]
+    .sort()
+    .join(" ");
+};
+
+export const useUnseenAgents = (
+  projectId: string,
+  actions: Readonly<Record<string, ActionRow>> | undefined,
+): string =>
+  unseenAgentsOf(
+    actions,
+    useSyncExternalStore(subscribe, () => seen.get(projectId)),
+  );

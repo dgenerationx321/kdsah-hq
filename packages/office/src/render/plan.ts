@@ -103,8 +103,21 @@ export const walkAt = (
  */
 export const ART_SCALE = 0.5;
 
+/**
+ * Every frame the office's life can ask for: the walking and typing frames, and the redesign's reactions
+ * (R4): waving (two frames), a hand up, a celebration, scratching the head, chai on the sofa.
+ */
+export type OfficeFrame =
+  AgentFrame | "wave-0" | "wave-1" | "hand-up" | "celebrate" | "scratch" | "chai";
+
 /** The pose of the redesign's art for each frame the office's life asks for. */
-export const POSE_OF: Readonly<Record<AgentFrame, AvatarPose>> = {
+export const POSE_OF: Readonly<Record<OfficeFrame, AvatarPose>> = {
+  "wave-0": "wave1",
+  "wave-1": "wave2",
+  "hand-up": "handUp",
+  celebrate: "celebrate",
+  scratch: "scratch",
+  chai: "sitChai",
   "down-stand": "down",
   "down-a": "downWalk1",
   "down-b": "downWalk2",
@@ -119,7 +132,7 @@ export const POSE_OF: Readonly<Record<AgentFrame, AvatarPose>> = {
 };
 
 /** Seated frames: the agent sits at its desk, centred on the two-tile desk, behind its chair. */
-export const isSeated = (frame: AgentFrame): boolean => frame === "type-0" || frame === "type-1";
+export const isSeated = (frame: OfficeFrame): boolean => frame === "type-0" || frame === "type-1";
 
 /**
  * Where a person is drawn for a tile and frame (world pixels, top-left of the half-scale sprite) and its
@@ -129,7 +142,7 @@ export const isSeated = (frame: AgentFrame): boolean => frame === "type-0" || fr
 export const personAt = (
   x: number,
   y: number,
-  frame: AgentFrame,
+  frame: OfficeFrame,
 ): { left: number; top: number; z: number } =>
   isSeated(frame)
     ? { left: x * TILE + 6, top: y * TILE - 12, z: y * TILE + 1 }

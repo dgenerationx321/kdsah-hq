@@ -144,3 +144,12 @@ describe("adaptive resolution (§1.16)", () => {
     expect(s.next).toBe(1);
   });
 });
+
+describe("reactions (R4)", () => {
+  it("draws every reaction with a pose of the new art", () => {
+    for (const f of ["wave-0", "wave-1", "hand-up", "celebrate", "scratch", "chai"] as const) {
+      expect(AVATAR_POSES).toContain(POSE_OF[f]);
+    }
+    expect(POSE_OF["wave-0"]).not.toBe(POSE_OF["wave-1"]);
+  });
+});

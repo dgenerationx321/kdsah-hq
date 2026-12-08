@@ -258,3 +258,43 @@ test("hovering an agent shows its name and the task it works on (redesign R3b)",
   await page.mouse.move(box.x + meera.x, box.y + meera.y);
   await expect(page.getByTestId("office-marks")).toContainText("Meera · M2-T01");
 });
+
+test("an agent waiting on the user waves until the Inbox shows its item (redesign R4)", async ({
+  page,
+}) => {
+  await open(page);
+  const office = page.getByTestId("office");
+  const frames = async () =>
+    JSON.parse((await office.getAttribute("data-frames")) ?? "{}") as Record<string, string>;
+  // Meera's question and Kabir's access request wait on the user (the demo seed): both wave.
+  await expect.poll(async () => (await frames()).meera).toMatch(/^wave-/u);
+  await expect.poll(async () => (await frames()).kabir).toMatch(/^wave-/u);
+  // The Inbox shows them; back in the office they stand at their desks (the "!" stays).
+  const nav = page.getByRole("navigation", { name: "Screens" });
+  await nav.getByRole("link", { name: "Inbox" }).click();
+  await expect(page).toHaveURL(/\/inbox$/u);
+  await expect(
+    page.getByText("Should out-of-stock products stay visible in the grid?").first(),
+  ).toBeVisible();
+  await nav.getByRole("link", { name: "Office" }).click();
+  await expect(office).toHaveAttribute("data-ready", "true", { timeout: 20_000 });
+  await expect.poll(async () => (await frames()).meera).toBe("down-stand");
+  await expect.poll(async () => (await frames()).kabir).toBe("down-stand");
+});
+
+test("with reduced motion an agent waiting on the user holds a hand up, still (redesign R4)", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("hq.motion", "reduced");
+  });
+  await open(page);
+  const office = page.getByTestId("office");
+  await expect
+    .poll(
+      async () =>
+        (JSON.parse((await office.getAttribute("data-frames")) ?? "{}") as Record<string, string>)
+          .meera,
+    )
+    .toBe("hand-up");
+});

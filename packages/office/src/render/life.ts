@@ -2,7 +2,7 @@ import { Container, Sprite, Texture } from "pixi.js";
 import type { Cue, GateName, ParcelStage, Scene, AgentScene } from "../life/director.js";
 import { GATES } from "../life/director.js";
 import { TILE, type Layout, type Point } from "../layout/types.js";
-import type { AgentFrame } from "../sprites/art.js";
+import type { OfficeFrame } from "./plan.js";
 import type { OfficeTextures } from "./textures.js";
 
 /** What the office's life needs from the office (office.ts implements it). */
@@ -19,8 +19,10 @@ export interface Stage {
   /** Where its sprite's top-left is drawn now (pixels in the world). */
   drawnAt(agentId: string): Point | undefined;
   walk(agentId: string, to: Point): Promise<void>;
-  place(agentId: string, to: Point, frame: AgentFrame): void;
-  frame(agentId: string, frame: AgentFrame): void;
+  place(agentId: string, to: Point, frame: OfficeFrame): void;
+  frame(agentId: string, frame: OfficeFrame): void;
+  /** Whether an agent waits for the user on something the user has not seen yet: it waves (R4). */
+  waving(agentId: string): boolean;
   visible(agentId: string, on: boolean): void;
   walking(agentId: string): boolean;
   seatOf(agentId: string): Point | undefined;
@@ -48,6 +50,8 @@ export interface Life {
   /** Called every frame; true while something it animates moves (the office then runs at 60 fps). */
   tick(deltaMs: number): boolean;
   destroy(): void;
+  /** Places everyone again for the current scene (who waves changed, R4). */
+  refresh(): void;
 }
 
 /** How long a cue keeps an agent somewhere else before it goes back (ms). */
@@ -56,6 +60,9 @@ const HANDOVER_MS = 2500;
 const TYPE_MS = 400;
 const PACE_MS = 1400;
 const PARCEL_TILES_PER_SECOND = 3;
+/** How often waving hands switch (R4), and how long a reaction to a merge or a bounce lasts. */
+const WAVE_MS = 350;
+const REACT_MS = 2_400;
 const FLY_MS = 700;
 /** The milestone celebration: a short burst, or a still star with reduced motion (§1.15 juice). */
 const CELEBRATE_MS = 1600;
@@ -72,7 +79,7 @@ interface Bit {
 
 interface Override {
   tile: Point;
-  frame: AgentFrame;
+  frame: OfficeFrame;
   bubble?: "talk";
   /** How long it lasts once it starts (ms); `until` is set when it becomes the agent's current one. */
   ms: number;
@@ -106,6 +113,8 @@ export const createLife = (stage: Stage): Life => {
   let now = 0;
   let scene: Scene | undefined;
   const goals = new Map<string, Point>();
+  /** The frame each agent should show when it reaches its goal. */
+  const goalFrames = new Map<string, OfficeFrame>();
   const overrides = new Map<string, Override[]>();
   /** The first apply shows the office as it is: nothing walks or rolls in (ADR 0060 §1). */
   let first = true;
@@ -121,7 +130,9 @@ export const createLife = (stage: Stage): Life => {
   hotMeter.visible = false;
   stage.props.addChild(dot, hotMeter);
   let typeClock = 0;
-  let typeFrame: AgentFrame = "type-0";
+  let typeFrame: OfficeFrame = "type-0";
+  let waveFrame: OfficeFrame = "wave-0";
+  let waveClock = 0;
   let paceClock = 0;
   let paceSide = false;
   const bits: Bit[] = [];
@@ -173,17 +184,33 @@ export const createLife = (stage: Stage): Life => {
     ].find((p) => l.walkable[p.y * l.cols + p.x] === 1);
   };
 
-  /** Typing at the monitor (seen from behind), relaxed (turned to the room), or standing at its desk. */
-  const frameFor = (a: AgentScene): AgentFrame =>
-    a.pose === "typing"
+  /**
+   * Typing at the monitor (seen from behind), relaxed (turned to the room), or standing at its desk; the
+   * redesign's reactions (R4): waiting on the user, it stands and waves until the user has seen the item
+   * (a still raised hand with reduced motion, then the "!" alone); in the lounge it has chai; stuck, it
+   * scratches its head between paces.
+   */
+  const frameFor = (a: AgentScene): OfficeFrame => {
+    if (a.place === "lounge") return "chai";
+    if (a.place === "desk" && a.bubble === "alert") {
+      if (!stage.waving(a.id)) return "down-stand";
+      return stage.reduced() ? "hand-up" : waveFrame;
+    }
+    if (a.place === "pace") return "scratch";
+    return a.pose === "typing"
       ? stage.reduced()
         ? "type-0"
         : typeFrame
       : a.pose === "idle"
         ? "down-stand"
         : "up-stand";
+  };
 
   const current = (id: string): Override | undefined => overrides.get(id)?.[0];
+
+  /** Whether a tile is a sofa seat (the lounge's first spots; the rest are floor). */
+  const onSofa = (p: Point): boolean =>
+    stage.layout().furniture.some((f) => f.kind === "sofa" && f.x === p.x && f.y === p.y);
 
   /** Where an agent belongs in the scene. */
   const targetOf = (a: AgentScene, loungeIndex: number): Point | undefined => {
@@ -197,7 +224,9 @@ export const createLife = (stage: Stage): Life => {
   };
 
   /** Sends an agent to a tile (walking, or at once with reduced motion), then shows `frame` there. */
-  const go = (id: string, to: Point, frame: AgentFrame): void => {
+  const go = (id: string, to: Point, frame: OfficeFrame): void => {
+    // The frame wanted on arrival can change while it walks (it was seen, it stopped waving).
+    goalFrames.set(id, frame);
     if (same(goals.get(id), to) && (stage.walking(id) || same(stage.tileOf(id), to))) {
       if (!stage.walking(id)) stage.frame(id, frame);
       return;
@@ -210,8 +239,9 @@ export const createLife = (stage: Stage): Life => {
     void stage.walk(id, to).then(() => {
       if (!same(goals.get(id), to) || stage.walking(id)) return;
       // Arrived, or no path there (then it is put there, rather than asking again on every change).
-      if (same(stage.tileOf(id), to)) stage.frame(id, frame);
-      else stage.place(id, to, frame);
+      const wanted = goalFrames.get(id) ?? frame;
+      if (same(stage.tileOf(id), to)) stage.frame(id, wanted);
+      else stage.place(id, to, wanted);
     });
   };
 
@@ -299,7 +329,12 @@ export const createLife = (stage: Stage): Life => {
         continue;
       }
       const target = targetOf(a, index);
-      if (target !== undefined) go(a.id, target, frameFor(a));
+      // Chai on a sofa seat; on the lounge's other tiles it stands (R4).
+      const frame =
+        a.place === "lounge" && target !== undefined && !onSofa(target)
+          ? "down-stand"
+          : frameFor(a);
+      if (target !== undefined) go(a.id, target, frame);
       bubble(a.id, a.bubble);
     }
     // Monitors show work only where someone is typing (§2.1 working).
@@ -409,7 +444,13 @@ export const createLife = (stage: Stage): Life => {
     overrides.set(id, [...(overrides.get(id) ?? []), o]);
   };
 
-  const playCues = (cues: readonly Cue[]): void => {
+  /** At its desk now (a reaction never walks it there from the lounge or the door). */
+  const atDesk = (id: string): boolean => {
+    const a = scene?.agents.find((x) => x.id === id);
+    return (a?.place === "desk" || a?.place === "pace") && !stage.walking(id);
+  };
+
+  const playCues = (cues: readonly Cue[], before: Scene | undefined): void => {
     const l = stage.layout();
     for (const cue of cues) {
       if (cue.kind === "meet") {
@@ -428,6 +469,22 @@ export const createLife = (stage: Stage): Life => {
         }
       } else if (cue.kind === "celebrate") {
         celebrate();
+      } else if (cue.kind === "merged") {
+        // A PR merged: its author jumps for joy at its desk (R4).
+        // The merged PR's parcel is gone from the new scene: its author comes from the one before.
+        const author = [...(before?.parcels ?? []), ...(scene?.parcels ?? [])].find(
+          (p) => p.pr === cue.pr,
+        )?.author;
+        const seat = author === undefined ? undefined : stage.seatOf(author);
+        if (author !== undefined && seat !== undefined && stage.has(author) && atDesk(author)) {
+          queue(author, { tile: seat, frame: "celebrate", ms: REACT_MS });
+        }
+      } else if (cue.kind === "bounce" && cue.author !== undefined) {
+        // A gate sent the PR back: its author scratches its head (R4).
+        const seat = stage.seatOf(cue.author);
+        if (seat !== undefined && stage.has(cue.author) && atDesk(cue.author)) {
+          queue(cue.author, { tile: seat, frame: "scratch", ms: REACT_MS });
+        }
       } else if (cue.kind === "arrive" && stage.has(cue.agent) && !stage.reduced()) {
         // Hired: it appears at the front door and walks to its place.
         goals.delete(cue.agent);
@@ -437,8 +494,9 @@ export const createLife = (stage: Stage): Life => {
   };
 
   const apply = (next: Scene, cues: readonly Cue[]): void => {
+    const before = scene;
     scene = next;
-    playCues(cues);
+    playCues(cues, before);
     placeAgents(next);
     placeProps(next);
     placeParcels(next, cues);
@@ -447,6 +505,10 @@ export const createLife = (stage: Stage): Life => {
 
   return {
     apply,
+    refresh() {
+      // Who waves changed (the user saw an item): everyone takes the look the scene gives it now.
+      if (scene !== undefined) placeAgents(scene);
+    },
     settle() {
       if (celebrateLeft > 0) {
         for (const b of bits) b.sprite.destroy();
@@ -493,11 +555,27 @@ export const createLife = (stage: Stage): Life => {
           typeClock = 0;
           typeFrame = typeFrame === "type-0" ? "type-1" : "type-0";
           for (const a of scene.agents) {
-            if (a.place === "desk" && a.pose === "typing" && !overrides.has(a.id)) {
+            if (
+              a.place === "desk" &&
+              a.pose === "typing" &&
+              a.bubble !== "alert" &&
+              !overrides.has(a.id)
+            ) {
               if (!stage.walking(a.id) && same(stage.tileOf(a.id), stage.seatOf(a.id))) {
                 stage.frame(a.id, typeFrame);
               }
             }
+          }
+        }
+        // Waving hands (R4): everyone who waits on the user, in step.
+        waveClock += deltaMs;
+        if (waveClock >= WAVE_MS) {
+          waveClock = 0;
+          waveFrame = waveFrame === "wave-0" ? "wave-1" : "wave-0";
+          for (const a of scene.agents) {
+            if (a.place !== "desk" || a.bubble !== "alert" || overrides.has(a.id)) continue;
+            if (!stage.waving(a.id) || stage.walking(a.id)) continue;
+            if (same(stage.tileOf(a.id), stage.seatOf(a.id))) stage.frame(a.id, waveFrame);
           }
         }
         paceClock += deltaMs;
@@ -509,7 +587,8 @@ export const createLife = (stage: Stage): Life => {
             const seat = stage.seatOf(a.id);
             const side = seat === undefined ? undefined : besideSeat(seat);
             const to = paceSide ? side : seat;
-            if (to !== undefined) go(a.id, to, "down-stand");
+            // At the desk it scratches its head; beside it, it just stands (R4).
+            if (to !== undefined) go(a.id, to, paceSide ? "down-stand" : "scratch");
           }
         }
       }
