@@ -3,6 +3,8 @@ import { TILE, TileKind, type Layout } from "../layout/types.js";
 import { furnitureFrame } from "../sprites/atlas.js";
 import type { OfficeTextures } from "./textures.js";
 
+const LIVE: ReadonlySet<string> = new Set(["desk", "chair", "plant"]);
+
 /** The floor frame for a tile (quiet two-tone patterns alternate by position). */
 const tileFrame = (kind: number, x: number, y: number): string | undefined => {
   switch (kind) {
@@ -41,9 +43,10 @@ export const buildStaticLayer = (layout: Layout, textures: OfficeTextures): Cont
       layer.addChild(s);
     }
   }
-  const pieces = [...layout.furniture].sort(
-    (a, b) => Number(b.kind === "rug") - Number(a.kind === "rug") || a.y - b.y || a.x - b.x,
-  );
+  // Desks, chairs and plants are the redesign's art, drawn among the people so depth sorts them (R3).
+  const pieces = [...layout.furniture]
+    .filter((f) => !LIVE.has(f.kind))
+    .sort((a, b) => Number(b.kind === "rug") - Number(a.kind === "rug") || a.y - b.y || a.x - b.x);
   for (const f of pieces) {
     const s = new Sprite(textures.frame(furnitureFrame(f)));
     s.position.set(f.x * TILE, f.y * TILE);

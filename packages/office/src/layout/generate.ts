@@ -150,7 +150,8 @@ export const generateLayout = (input: LayoutInput): Layout => {
     ] as const) {
       const desk = { x: px + dx, y: py + dy };
       const seat = { x: desk.x, y: desk.y + 1 };
-      put("desk", desk.x, desk.y, variant);
+      // Two tiles wide (the redesign's desks, R3): the pod's two desks meet as one long shared desk.
+      put("desk", desk.x, desk.y, variant, 2, 1);
       put("chair", seat.x, seat.y, variant);
       desks.push({ desk, seat });
       seats.add(at(seat.x, seat.y));
