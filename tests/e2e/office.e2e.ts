@@ -298,3 +298,27 @@ test("with reduced motion an agent waiting on the user holds a hand up, still (r
     )
     .toBe("hand-up");
 });
+
+test("the right panel: the team's status, the lead's card and quick actions (redesign R5)", async ({
+  page,
+}) => {
+  await open(page);
+  const panel = page.getByRole("complementary", { name: "The team and quick actions" });
+  await expect(panel).toBeVisible();
+  const team = panel.getByTestId("panel-team");
+  await expect(team.getByRole("button")).toHaveCount(4);
+  // Pointing at a row marks its agent in the office.
+  const office = page.getByTestId("office");
+  await team.getByRole("button", { name: /Ravi/u }).hover();
+  await expect(office).toHaveAttribute("data-selected", "ravi");
+  // A row opens the agent's drawer.
+  await team.getByRole("button", { name: /Kabir/u }).click();
+  await expect(page.getByRole("dialog", { name: "Kabir" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  // The lead's card names the lead and where the spec stands.
+  await expect(panel.getByTestId("panel-lead")).toContainText("Asha");
+  await expect(panel.getByTestId("panel-lead")).not.toContainText("Nothing said yet");
+  // A quick action leads to its screen.
+  await panel.getByRole("link", { name: "Send a PRD or notes" }).click();
+  await expect(page).toHaveURL(/\/prd$/u);
+});
