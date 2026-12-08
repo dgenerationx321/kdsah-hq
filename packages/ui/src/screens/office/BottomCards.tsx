@@ -54,47 +54,72 @@ export const activeTasks = (state: ProjectState): TaskRow[] =>
 export const recentOf = (events: readonly ClientEvent[], n = 5): ClientEvent[] =>
   events.filter((e) => !QUIET.has(e.type)).slice(0, n);
 
-/** The newest events, read again at most every two seconds while the stream moves. */
+/**
+ * The newest events, read again at most every two seconds while the stream moves; a failed read is
+ * tried again after five seconds. Only the latest answer counts (an older, slower one never wins).
+ */
 const useRecentEvents = (projectId: string): ClientEvent[] => {
   const hq = useHq();
   const lastEventId = useHqState((s) => s.connections[projectId]?.lastEventId ?? 0);
   const [events, setEvents] = useState<ClientEvent[]>([]);
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const first = useRef(true);
+  const lastRead = useRef(0);
+  const asked = useRef(0);
+  const [retry, setRetry] = useState(0);
   useEffect(() => {
-    if (timer.current !== undefined) return;
-    timer.current = setTimeout(
-      () => {
-        timer.current = undefined;
-        first.current = false;
-        const api = hq.api();
-        if (api === undefined) return;
-        api.events(projectId, undefined, 30).then(
-          (page) => {
-            setEvents(page.events);
-          },
-          () => undefined,
-        );
-      },
-      first.current ? 0 : 2000,
-    );
-  }, [hq, projectId, lastEventId]);
-  useEffect(
-    () => () => {
-      clearTimeout(timer.current);
-    },
-    [],
-  );
+    const wait = Math.max(0, lastRead.current + 2000 - Date.now());
+    const timer = setTimeout(() => {
+      lastRead.current = Date.now();
+      const api = hq.api();
+      if (api === undefined) return;
+      const mine = (asked.current += 1);
+      // A page big enough that the chatter (tool calls, usage) still leaves five events to show.
+      api.events(projectId, undefined, 200).then(
+        (page) => {
+          if (mine === asked.current) setEvents(page.events);
+        },
+        () => {
+          setTimeout(() => {
+            setRetry((n) => n + 1);
+          }, 5000);
+        },
+      );
+    }, wait);
+    // The effect owns its timer: cleared on every change and on unmount (StrictMode mounts twice).
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [hq, projectId, lastEventId, retry]);
   return events;
 };
 
 const Question = ({ projectId, state }: { projectId: string; state: ProjectState }) => {
   const t = useT();
   const q = newestQuestion(state);
-  if (q === undefined) return <p className="text-sm text-text-muted">{t("cards.question.none")}</p>;
+  const box = useRef<HTMLDivElement>(null);
+  const shown = useRef(q?.id);
+  // A question decided (or replaced) takes its focused button with it: focus stays in this card.
+  useEffect(() => {
+    if (shown.current !== undefined && shown.current !== q?.id) {
+      const lost = document.activeElement === null || document.activeElement === document.body;
+      if (lost) box.current?.focus();
+    }
+    shown.current = q?.id;
+  }, [q?.id]);
+  if (q === undefined) {
+    return (
+      <p ref={box} tabIndex={-1} className="text-sm text-text-muted outline-none">
+        {t("cards.question.none")}
+      </p>
+    );
+  }
   const asker = q.agentId === undefined ? undefined : state.agents[q.agentId];
   return (
-    <div className="flex flex-col gap-2" data-testid="card-question">
+    <div
+      ref={box}
+      tabIndex={-1}
+      className="flex flex-col gap-2 outline-none"
+      data-testid="card-question"
+    >
       {asker === undefined ? null : (
         <button
           type="button"
@@ -106,7 +131,8 @@ const Question = ({ projectId, state }: { projectId: string; state: ProjectState
           {asker.name}
         </button>
       )}
-      <QuestionCard projectId={projectId} action={q} state={state} />
+      {/* Keyed by the question: a new one never inherits the answer typed for the last. */}
+      <QuestionCard key={q.id} projectId={projectId} action={q} state={state} />
     </div>
   );
 };
@@ -150,16 +176,21 @@ const Tasks = ({ projectId, state }: { projectId: string; state: ProjectState })
             const who = task.assignee === undefined ? undefined : state.agents[task.assignee];
             return (
               <li key={task.id} className="flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  className="min-w-0 truncate text-left hover:underline"
-                  disabled={who === undefined}
-                  onClick={() => {
-                    if (who !== undefined) openAgent(projectId, who.id);
-                  }}
-                >
-                  <span className="num text-text-muted">{task.id}</span> {task.title}
-                </button>
+                {who === undefined ? (
+                  <span className="min-w-0 truncate">
+                    <span className="num text-text-muted">{task.id}</span> {task.title}
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    className="min-w-0 truncate text-left hover:underline"
+                    onClick={() => {
+                      openAgent(projectId, who.id);
+                    }}
+                  >
+                    <span className="num text-text-muted">{task.id}</span> {task.title}
+                  </button>
+                )}
                 <span className="shrink-0 text-xs text-text-muted">
                   {who === undefined ? "" : `${who.name} · `}
                   {t(`plan.col.${task.status}` as MessageKey)}

@@ -13,11 +13,15 @@ button, recent activity, and active tasks.
    opens the drawer) and answered right there.
    - It is the Inbox's own `QuestionCard`, so the approval rules do not change: an answer is confirmed
      with the passkey, as in the Inbox.
+   - The card is keyed by the question, so a newer question never inherits a typed answer.
+   - Focus stays in the card when the question is decided.
    - When no question waits, the card says so.
 2. **Recent activity.** The last five events worth reading, newest first, described as the Timeline
    describes them (in Hindi and English).
    - The chatter stays out: each tool call, usage, blocked hosts, issued credentials.
-   - The events are read again at most every two seconds while the stream moves.
+   - The events are read again at most every two seconds while the stream moves, from a page of 200,
+     so the chatter still leaves five to show.
+   - A failed read is tried again after five seconds, and an older answer never overwrites a newer one.
    - A link leads to the whole Timeline.
 3. **Active tasks.** Up to five tasks under way, furthest along first, each with its id, title, assignee
    and stage (the Plan's column names). A task opens its agent's drawer, and a link leads to the Plan.
