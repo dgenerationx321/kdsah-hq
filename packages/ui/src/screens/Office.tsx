@@ -17,6 +17,7 @@ import { usePrefs } from "../app/prefs.js";
 import { Link, navigate, projectPath, type Screen } from "../app/router.js";
 import type { MessageKey } from "../i18n/en.js";
 import { useThemeTokens } from "../app/theme-tokens.js";
+import { useUnseenAgents } from "../components/attention.js";
 import { Button } from "../components/Button.js";
 import { Kbd } from "../components/Kbd.js";
 import { DataPanel } from "../components/Panel.js";
@@ -141,6 +142,8 @@ export const Office = ({ projectId }: { projectId: string }) => {
       ) as Partial<Record<RoomKind, string>>,
     [t],
   );
+  // Agents waiting on something the user has not seen in the Inbox wave until it is seen (R4).
+  const unseen = useUnseenAgents(projectId, state?.actions);
   const statusKey = Object.values(agents ?? {})
     .map((a) => `${a.id}:${a.status}`)
     .sort()
@@ -168,6 +171,7 @@ export const Office = ({ projectId }: { projectId: string }) => {
     sounds,
     roomLabels,
     statuses,
+    unseen,
   });
   latest.current = {
     team,
@@ -178,6 +182,7 @@ export const Office = ({ projectId }: { projectId: string }) => {
     sounds,
     roomLabels,
     statuses,
+    unseen,
   };
   const earned = useMemo(() => (life === undefined ? [] : achievementsOf(life)), [life]);
   const marks = useMarks(office, ready, hover, selected, agents, state?.tasks);
@@ -224,6 +229,7 @@ export const Office = ({ projectId }: { projectId: string }) => {
         handle.setBackground(latest.current.background);
         handle.select(latest.current.selected);
         handle.setStatuses(latest.current.statuses);
+        handle.setWaving(latest.current.unseen === "" ? [] : latest.current.unseen.split(" "));
         handle.setRoomLabels(latest.current.roomLabels);
         const at = new Date();
         handle.setShade(nightShade(at.getHours(), at.getMinutes()));
@@ -248,6 +254,7 @@ export const Office = ({ projectId }: { projectId: string }) => {
           el.dataset.shade = String(s.shade);
           el.dataset.selected = s.selected ?? "";
           el.dataset.points = JSON.stringify(s.points);
+          el.dataset.frames = JSON.stringify(s.frames);
           el.dataset.rooms = JSON.stringify(s.rooms);
           el.dataset.zoom = String(s.zoom);
           el.dataset.resolution = String(s.resolution);
@@ -300,6 +307,9 @@ export const Office = ({ projectId }: { projectId: string }) => {
   useEffect(() => {
     office.current?.setStatuses(statuses);
   }, [statuses]);
+  useEffect(() => {
+    office.current?.setWaving(unseen === "" ? [] : unseen.split(" "));
+  }, [unseen]);
   useEffect(() => {
     office.current?.setRoomLabels(roomLabels);
   }, [roomLabels]);

@@ -15,7 +15,6 @@ import { generateLayout } from "../layout/generate.js";
 import { TILE, type Layout, type Point, type RoomKind } from "../layout/types.js";
 import { createPathfinder, type Pathfinder } from "../path/pathfinder.js";
 import type { PathWorker } from "../path/protocol.js";
-import type { AgentFrame } from "../sprites/art.js";
 import { buildOfficeAtlas } from "../sprites/atlas.js";
 import type { Cue, Scene } from "../life/director.js";
 import { createLife, type Life, type LifeSummary } from "./life.js";
@@ -30,6 +29,7 @@ import {
   tagStatusOf,
   fitZoom,
   personAt,
+  type OfficeFrame,
   walkAt,
   type OfficeAgent,
 } from "./plan.js";
@@ -75,6 +75,8 @@ export interface OfficeStats {
   shade: number;
   /** The selected agent's id, if any (its ring is shown). */
   selected: string | undefined;
+  /** Each agent's frame now (R4: whether it types, waves, celebrates...). */
+  frames: Record<string, string>;
   /** Each visible agent's centre, in CSS pixels from the canvas's top-left (to point at it). */
   points: Record<string, { x: number; y: number }>;
   /** Each room label's centre, in CSS pixels (R3b). */
@@ -95,7 +97,7 @@ export interface OfficeHandle {
    */
   walk(agentId: string, to: Point): Promise<void>;
   /** Puts an agent on a tile with a frame, at once. */
-  place(agentId: string, to: Point, frame?: AgentFrame): void;
+  place(agentId: string, to: Point, frame?: OfficeFrame): void;
   /** The seat of an agent's desk, if it has one. */
   seatOf(agentId: string): Point | undefined;
   setReducedMotion(on: boolean): void;
@@ -117,6 +119,8 @@ export interface OfficeHandle {
   resetView(): void;
   /** How far the view is zoomed in from the fitted office (1 = fitted). */
   readonly zoomLevel: number;
+  /** Agents waiting on the user for something the user has not seen yet: they wave (R4). */
+  setWaving(agentIds: readonly string[]): void;
   /** Each agent's status, for its name tag (R3b). */
   setStatuses(statuses: Readonly<Record<string, AgentStatus>>): void;
   /** The rooms' labels in the user's language. */
@@ -145,7 +149,7 @@ interface Body {
   agent: OfficeAgent;
   sprite: Sprite;
   tile: Point;
-  frame: AgentFrame;
+  frame: OfficeFrame;
   desk: number | undefined;
   /**
    * Where the agent stands in the old 16-pixel frame (the tile's left edge, 4 px above it): what bubbles
@@ -218,6 +222,7 @@ const build = (
       : { onRoom: (kind: RoomKind) => (dragged ? undefined : options.onRoom?.(kind)) }),
   });
   let statuses: Readonly<Record<string, AgentStatus>> = {};
+  let waving: ReadonlySet<string> = new Set();
   let roomLabels: Partial<Record<RoomKind, string>> = options.roomLabels ?? {};
   const scratch = new PixiPoint();
   /** Labels for the rooms that have one, at their room's top-left corner. */
@@ -385,7 +390,7 @@ const build = (
     app.ticker.maxFPS = walkers.size > 0 || lifeMoving ? 60 : 30;
   };
 
-  const show = (body: Body, x: number, y: number, frame: AgentFrame, mirror = false): void => {
+  const show = (body: Body, x: number, y: number, frame: OfficeFrame, mirror = false): void => {
     body.frame = frame;
     const s = body.sprite;
     s.texture = avatars.frame(body.agent, POSE_OF[frame]);
@@ -661,6 +666,7 @@ const build = (
       if (body !== undefined) body.sprite.visible = on;
     },
     walking: (id) => walkers.has(id),
+    waving: (id) => waving.has(id),
     seatOf: (id) => {
       const desk = desks.get(id);
       return desk === undefined ? undefined : layout.desks[desk]?.seat;
@@ -714,7 +720,7 @@ const build = (
     });
   }
 
-  const place = (agentId: string, to: Point, frame: AgentFrame = "down-stand"): void => {
+  const place = (agentId: string, to: Point, frame: OfficeFrame = "down-stand"): void => {
     const body = bodies.get(agentId);
     if (destroyed || body === undefined) return;
     interrupt(body);
@@ -771,6 +777,13 @@ const build = (
     get zoomLevel() {
       return userZoom;
     },
+    setWaving(ids) {
+      if (destroyed) return;
+      const next = new Set(ids);
+      if (next.size === waving.size && [...next].every((id) => waving.has(id))) return;
+      waving = next;
+      life.refresh();
+    },
     setStatuses(next) {
       if (destroyed) return;
       statuses = next;
@@ -821,6 +834,7 @@ const build = (
         rooms: tags.roomCentres(),
         zoom: userZoom,
         resolution: destroyed ? 0 : app.renderer.resolution,
+        frames: Object.fromEntries([...bodies].map(([id, b]) => [id, b.frame])),
         points: Object.fromEntries(
           [...bodies]
             .filter(([, b]) => b.sprite.visible && !destroyed)

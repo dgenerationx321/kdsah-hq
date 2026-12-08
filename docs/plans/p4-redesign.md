@@ -49,7 +49,7 @@ screenshots in light and dark and in Hindi and English, axe), and `performance.e
 
 ## Stopped at / next step
 
-- R1, R2: done (PRs #110, #111).
-- R3a: the art in the office (PR #112, ADR 0077).
-- R3b: room labels, name tags with status, hover with the task, zoom and pan (ADR 0078).
-- Next: R4, reactions (events → poses: wave, hand up, celebrate, scratch, chai).
+- R1, R2, R3a: done (PRs #110, #111, #112).
+- R3b: labels, tags, hover, zoom (PR #113, ADR 0078).
+- R4: reactions: wave until seen, hand up with reduced motion, celebrate, scratch, chai (ADR 0079).
+- Next: R5, the right panel.
