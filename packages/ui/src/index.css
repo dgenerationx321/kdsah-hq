@@ -118,3 +118,64 @@
     text-align: left;
   }
 }
+
+/*
+ * A count that waits for the user rose (the Needs you counter, the Inbox badge; ADR 0074): three short
+ * beats, 3 s in all, then still (under the 5 s of WCAG 2.2.2). The element scales a little and a hard
+ * accent ring (a pseudo-element, so the focus ring is never touched) steps out; no blur or glow.
+ * Reduced motion: no animation at all (the durations are 0 ms; and below).
+ */
+@layer components {
+  .attention {
+    position: relative;
+    animation: hq-attention calc(var(--dur-slow) * 4) var(--ease-enter) 3;
+  }
+
+  .attention::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border: 2px solid var(--accent);
+    border-radius: inherit;
+    opacity: 0;
+    pointer-events: none;
+    animation: hq-attention-ring calc(var(--dur-slow) * 4) var(--ease-enter) 3;
+  }
+
+  @keyframes hq-attention {
+    0%,
+    100% {
+      transform: scale(1);
+    }
+    40% {
+      transform: scale(1.12);
+    }
+  }
+
+  @keyframes hq-attention-ring {
+    0% {
+      inset: 0;
+      opacity: 0;
+    }
+    40% {
+      inset: -4px;
+      opacity: 1;
+    }
+    100% {
+      inset: -6px;
+      opacity: 0;
+    }
+  }
+
+  :root[data-motion="reduced"] .attention,
+  :root[data-motion="reduced"] .attention::after {
+    animation: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :root:not([data-motion="full"]) .attention,
+    :root:not([data-motion="full"]) .attention::after {
+      animation: none;
+    }
+  }
+}
