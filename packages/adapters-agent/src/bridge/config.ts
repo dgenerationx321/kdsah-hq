@@ -1,6 +1,7 @@
-import { chmodSync, copyFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { HqError } from "@kdsah-hq/shared";
 
 /** HQ's private folder inside a clone's git dir: never part of the worktree, never tracked. */
@@ -84,17 +85,61 @@ export const gitCredentialBin = (): string => {
   }
 };
 
-/** Where an sbx agent's copy of the hook bridge lives (the workspace is mounted at the same path). */
+/** Where an sbx agent's copy of the hook bridge lives (the workspace is mounted into the VM). */
 export const VM_BRIDGE = join(".git", "kdsah-hq", "bin", "hook-bridge.mjs");
+/** The Python 3 copy, for a VM image without Node (ADR 0069). */
+export const VM_BRIDGE_PY = join(".git", "kdsah-hq", "bin", "hook-bridge.py");
+/** The launcher the hook command runs in the VM: Node if present, else Python 3 (ADR 0069). */
+export const VM_LAUNCHER = join(".git", "kdsah-hq", "bin", "hook-bridge.sh");
+
+/** The package's files that run inside a VM (`vm/`), next to `src/` and `dist/`. */
+const vmFile = (name: string): string =>
+  fileURLToPath(new URL(`../../vm/${name}`, import.meta.url));
 
 /**
- * For an agent that runs inside an sbx VM (ADR 0019): HQ's install paths do not exist there, so the
- * dependency-free hook bridge is copied into the clone's git dir and run with the VM's own `node`.
- * Returns the copy's absolute path.
+ * A host path as the sbx VM sees it (ADR 0069): sbx mounts a Windows folder `D:/a/b` at `/d/a/b`;
+ * on macOS and Linux the path is the same.
  */
-export const copyBridgeInto = (workspace: string, bridgePath: string): string => {
+export const vmPath = (hostPath: string, platform: NodeJS.Platform = process.platform): string => {
+  if (platform !== "win32") return hostPath;
+  const slashed = hostPath.replaceAll("\\", "/");
+  const drive = /^([A-Za-z]):\/(.*)$/u.exec(slashed);
+  return drive === null ? slashed : `/${(drive[1] ?? "").toLowerCase()}/${drive[2] ?? ""}`;
+};
+
+/**
+ * The inverse of `vmPath` (ADR 0069): a path an sbx agent reports (its cwd, a file it names) as the
+ * Windows host sees it — `/d/a/b` becomes `D:\a\b`. Anything else (a VM-only path such as `/tmp`, a
+ * relative path) is returned as it is; on macOS and Linux every path is the same.
+ */
+export const hostPathFromVm = (
+  path: string,
+  platform: NodeJS.Platform = process.platform,
+): string => {
+  if (platform !== "win32") return path;
+  const drive = /^\/([A-Za-z])(\/.*)?$/u.exec(path);
+  if (drive === null) return path;
+  return `${(drive[1] ?? "").toUpperCase()}:${(drive[2] ?? "/").replaceAll("/", "\\")}`;
+};
+
+/**
+ * For an agent that runs inside an sbx VM (ADR 0019, ADR 0069): HQ's install paths do not exist there,
+ * so the dependency-free hook bridge (its Node and Python 3 copies) and a launcher are copied into the
+ * clone's git dir. Returns how the hook command runs it, with paths as the VM sees them.
+ */
+export const copyBridgeInto = (
+  workspace: string,
+  bridgePath: string,
+  platform: NodeJS.Platform = process.platform,
+): { nodePath: string; bridgePath: string } => {
   const target = join(workspace, VM_BRIDGE);
   mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
   copyFileSync(bridgePath, target);
-  return target;
+  // Always LF: the VM's sh refuses a launcher with CRLF line ends (a Windows checkout could have them).
+  const lf = (name: string, to: string): void => {
+    writeFileSync(to, readFileSync(vmFile(name), "utf8").replaceAll("\r\n", "\n"));
+  };
+  lf("hook-bridge.py", join(workspace, VM_BRIDGE_PY));
+  lf("hook-bridge.sh", join(workspace, VM_LAUNCHER));
+  return { nodePath: "sh", bridgePath: vmPath(join(workspace, VM_LAUNCHER), platform) };
 };

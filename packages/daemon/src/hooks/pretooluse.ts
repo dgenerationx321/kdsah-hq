@@ -11,6 +11,7 @@ import {
   type GuardDecision,
   type ToolCall,
 } from "@kdsah-hq/core";
+import { hostPathFromVm } from "@kdsah-hq/adapters-agent";
 import { runGit } from "@kdsah-hq/adapters-git";
 import type { HqEvent } from "@kdsah-hq/shared";
 import { currentTask, type AgentCaller } from "../agents/identify.js";
@@ -113,11 +114,15 @@ const realLocation = (path: string, cwd: string): string | undefined => {
  * name for HQ's folder (`/proc/self/root`, an 8.3 short name, a volume GUID) is judged by its target
  * (ADR 0009). Both the given and the real path must pass.
  */
-const withRealPaths = (call: ToolCall, cwd: string): ToolCall => {
+const withRealPaths = (
+  call: ToolCall,
+  cwd: string,
+  toHost: (path: string) => string = (p) => p,
+): ToolCall => {
   if (call.kind !== "read" && call.kind !== "write") return call;
   // Each path is judged where it really leads; the guard's own folders are real paths too, so a
   // folder reached through an alias (macOS /var → /private/var, an 8.3 name) still matches.
-  return { ...call, paths: call.paths.map((p) => realLocation(p, cwd) ?? p) };
+  return { ...call, paths: call.paths.map((p) => realLocation(toHost(p), cwd) ?? p) };
 };
 
 /** A folder's real path (as `realLocation`), or the folder itself when nothing resolves. */
@@ -181,9 +186,13 @@ export const decidePreToolUse = async (
   const workspace = real(join(env.home.agentsDir(projectId), agent.id));
   const task = currentTask(caller);
   const tool = payload.tool_name;
-  const cwd = payload.cwd === undefined ? workspace : real(payload.cwd);
+  // An sbx agent on a Windows host names paths as its VM sees them (`/d/…`, ADR 0069): judge them
+  // where they lead on the host.
+  const toHost = (path: string): string =>
+    agent.sandboxMode === "sbx" ? hostPathFromVm(path) : path;
+  const cwd = payload.cwd === undefined ? workspace : real(toHost(payload.cwd));
   const given = tool === undefined ? undefined : normaliseToolCall(tool, payload.tool_input);
-  const call = given === undefined ? undefined : withRealPaths(given, cwd);
+  const call = given === undefined ? undefined : withRealPaths(given, cwd, toHost);
   const defaultBranch = defaultBranchOf(runtime);
   const ctx: GuardContext = {
     role: agent.role,

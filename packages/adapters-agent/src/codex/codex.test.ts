@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { AgentIdSchema, type Agent } from "@kdsah-hq/shared";
-import { tokenFilePath } from "../bridge/config.js";
+import { tokenFilePath, VM_LAUNCHER, vmPath } from "../bridge/config.js";
 import { CODEX_FIRST_PROMPT, CODEX_WINDOWS_SHIM, createCodexAdapter } from "./adapter.js";
 import { isCodexAuthError, isCodexRateLimited } from "./signals.js";
 import { tomlInline } from "./toml.js";
@@ -159,7 +159,7 @@ describe("Codex launch (ADR 0016)", () => {
 });
 
 describe("Codex in sbx (ADR 0019)", () => {
-  it("talks HTTP MCP with the token from the sandbox env, and runs the bridge copy with the VM's node", async () => {
+  it("talks HTTP MCP with the token from the sandbox env, and runs the bridge copy through the VM launcher (ADR 0069)", async () => {
     const ws = workspace();
     const sbxAgent = { ...agent, sandboxMode: "sbx" } as unknown as Agent;
     const tools = join(ws, "host-tools");
@@ -182,8 +182,8 @@ describe("Codex in sbx (ADR 0019)", () => {
       'mcp_servers.kdsah-hq={ url = "http://host.docker.internal:7420/mcp", bearer_token_env_var = "HQ_AGENT_TOKEN", required = true, startup_timeout_sec = 20, tool_timeout_sec = 120 }',
     );
     const pre = values.find((v) => v.startsWith("hooks.PreToolUse=")) ?? "";
-    expect(pre).toContain("'node'");
-    expect(pre).toContain("hook-bridge.mjs");
+    expect(pre).toContain(`'sh' '${vmPath(join(ws, VM_LAUNCHER))}'`);
+    expect(pre).toContain(vmPath(join(ws, ".git", "kdsah-hq", "agent.json")));
     expect(pre).not.toContain("commandWindows");
     expect(command.join(" ")).not.toContain(TOKEN);
   });

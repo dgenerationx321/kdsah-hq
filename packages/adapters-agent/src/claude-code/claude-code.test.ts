@@ -1,12 +1,29 @@
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { AgentIdSchema, type Agent } from "@kdsah-hq/shared";
-import { bridgeCommand, hookBridgeBin, tokenFilePath, writeTokenFile } from "../bridge/config.js";
+import {
+  bridgeCommand,
+  hookBridgeBin,
+  tokenFilePath,
+  VM_BRIDGE,
+  VM_BRIDGE_PY,
+  VM_LAUNCHER,
+  vmPath,
+  writeTokenFile,
+} from "../bridge/config.js";
 import {
   CLAUDE_MCP,
   CLAUDE_SETTINGS,
@@ -125,7 +142,7 @@ describe("Claude Code configuration (ADR 0015)", () => {
 });
 
 describe("Claude Code in sbx (ADR 0019)", () => {
-  it("reaches HQ at the URL given for the agent and runs the bridge copy with the VM's node", async () => {
+  it("reaches HQ at the URL given for the agent and runs the bridge copy through the VM launcher (ADR 0069)", async () => {
     const ws = tempDir();
     const bridge = join(ws, "host-bridge.js");
     writeFileSync(bridge, "// bridge");
@@ -138,9 +155,13 @@ describe("Claude Code in sbx (ADR 0019)", () => {
     });
     await adapter.writeConfig(sbxAgent, ws);
     const settings = readFileSync(join(ws, CLAUDE_SETTINGS), "utf8");
-    expect(settings).toContain("'node'");
-    expect(settings).toContain("hook-bridge.mjs");
+    // The launcher picks the VM's Node or Python 3; every path is the VM's view of the mount.
+    expect(settings).toContain(`'sh' '${vmPath(join(ws, VM_LAUNCHER))}'`);
+    expect(settings).toContain(`'${vmPath(join(ws, ".git", "kdsah-hq", "agent.json"))}'`);
     expect(settings).toContain("host.docker.internal:7420");
+    for (const file of [VM_BRIDGE, VM_BRIDGE_PY, VM_LAUNCHER]) {
+      expect(existsSync(join(ws, file)), file).toBe(true);
+    }
     expect(readFileSync(join(ws, CLAUDE_MCP), "utf8")).toContain(
       "http://host.docker.internal:7420/mcp",
     );
@@ -323,7 +344,37 @@ describe("Claude Code usage — edge cases (review of PR #26)", () => {
   });
 });
 
-describe("hook bridge", () => {
+/** A Python 3 on this machine for the VM's bridge copy (ADR 0069), or undefined (the bare-Linux CI image). */
+const python3 = ["python3", "python"].find((bin) => {
+  const probe = spawnSync(bin, ["-c", "import sys; print(sys.version_info[0])"], {
+    encoding: "utf8",
+  });
+  return probe.status === 0 && probe.stdout.trim() === "3";
+});
+
+const BRIDGES: { name: string; command: () => string[] }[] = [
+  { name: "node", command: () => [process.execPath, hookBridgeBin()] },
+  ...(python3 === undefined
+    ? []
+    : [
+        {
+          name: "python3",
+          // Isolated mode, as the VM launcher runs it.
+          command: () => [
+            python3,
+            "-I",
+            fileURLToPath(new URL("../../vm/hook-bridge.py", import.meta.url)),
+          ],
+        },
+      ]),
+];
+
+/** Proxy settings of the machine running the tests never reach the stub HQ on 127.0.0.1. */
+const NO_PROXY_ENV = Object.fromEntries(
+  Object.entries(process.env).filter(([name]) => !/_proxy$/iu.test(name)),
+);
+
+describe.each(BRIDGES)("hook bridge ($name)", ({ command }) => {
   const stub = async (respond: (path: string) => [number, string]) => {
     const seen: { path: string; body: string; auth: string }[] = [];
     const server = createServer((req, res) => {
@@ -350,10 +401,11 @@ describe("hook bridge", () => {
     env: Record<string, string> = {},
   ): Promise<{ code: number; stdout: string }> =>
     new Promise((resolve) => {
+      const [bin = "", ...script] = command();
       const child = spawn(
-        process.execPath,
-        [hookBridgeBin(), args.hqUrl, args.agentId ?? "meera", args.tokenFile, hook],
-        { env: { ...process.env, ...env } },
+        bin,
+        [...script, args.hqUrl, args.agentId ?? "meera", args.tokenFile, hook],
+        { env: { ...NO_PROXY_ENV, ...env } },
       );
       let stdout = "";
       child.stdout.on("data", (c: Buffer) => (stdout += c.toString()));
@@ -432,6 +484,14 @@ describe("hook bridge", () => {
       { HQ_RESUME_PROMPT_B64: Buffer.from("Line one\nLine two").toString("base64") },
     );
     expect(encoded.stdout).toContain("Line one\\nLine two");
+    // A damaged value never costs the agent its role.
+    const damaged = await runBridge(
+      { hqUrl: hq.url, tokenFile },
+      "SessionStart",
+      payloads.SessionStart,
+      { HQ_RESUME_PROMPT_B64: "%%%not base64" },
+    );
+    expect(damaged.stdout).toContain("the role");
   });
 
   it("refuses tool use when its token file is damaged or the agent id is not valid", async () => {

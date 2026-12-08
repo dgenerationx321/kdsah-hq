@@ -7,7 +7,8 @@ import {
   hqGitDir,
   mcpProxyBin,
   tokenFilePath,
-  VM_BRIDGE,
+  VM_LAUNCHER,
+  vmPath,
   writePrivate,
   writeTokenFile,
 } from "../bridge/config.js";
@@ -79,11 +80,14 @@ export const createCodexAdapter = (options: CodexAdapterOptions): AgentAdapter =
   const overrides = (agent: Agent): string[] => {
     const hqUrl = options.hqUrl(agent).replace(/\/+$/u, "");
     const workspace = options.workspaceOf(agent.id);
-    const tokenFile = tokenFilePath(workspace);
-    // Inside an sbx VM (Linux) HQ's install paths do not exist: the bridge copy runs with the VM's node.
+    // Inside an sbx VM (Linux) HQ's install paths do not exist: the bridge copy runs through its
+    // launcher (Node or Python 3), with every path as the VM sees it (ADR 0069).
     const sbx = agent.sandboxMode === "sbx";
-    const hookNode = sbx ? "node" : nodePath();
-    const bridgePath = sbx ? join(workspace, VM_BRIDGE) : (options.bridgePath ?? hookBridgeBin());
+    const tokenFile = sbx ? vmPath(tokenFilePath(workspace)) : tokenFilePath(workspace);
+    const hookNode = sbx ? "sh" : nodePath();
+    const bridgePath = sbx
+      ? vmPath(join(workspace, VM_LAUNCHER))
+      : (options.bridgePath ?? hookBridgeBin());
     const hooks = CODEX_HOOKS.flatMap((hook) => {
       const input = { nodePath: hookNode, bridgePath, hqUrl, agentId: agent.id, tokenFile, hook };
       const entry: Record<string, TomlValue> = {
