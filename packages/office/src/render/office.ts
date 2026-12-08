@@ -207,7 +207,8 @@ const build = (
   let room = makeRoom();
   let paths = createPathfinder(layout, options.createWorker);
   keepPaths(paths);
-  world.addChild(room, propsLayer, people, shade, bubbleLayer);
+  // Props above the people (R3): a parcel waiting at a desk sits on the desk, the ring over the feet.
+  world.addChild(room, people, propsLayer, shade, bubbleLayer);
   propsLayer.addChild(ring);
   ring.texture = textures.frame("prop:ring");
 
@@ -223,6 +224,8 @@ const build = (
   const monitorSprites: Sprite[] = [];
   const chairSprites: Sprite[] = [];
   const plantSprites: Sprite[] = [];
+  /** Desks whose chair is turned away (their agent is away). */
+  const turnedDesks = new Set<number>();
   /** Desks whose monitor shows work; until a scene says otherwise, every occupied desk. */
   let monitorsOn: Set<number> | undefined;
   /** Agents walking out through the door before they go (§2.1 stopped). */
@@ -259,7 +262,8 @@ const build = (
     const at = personAt(x, y, frame);
     s.position.set(at.left, at.top);
     s.zIndex = at.z;
-    body.anchor = { x: x * TILE, y: y * TILE - 4 };
+    // The old 16-pixel frame's origin, moved with the person (a seated one sits half a tile right).
+    body.anchor = { x: at.left + 2, y: y * TILE - 4 };
   };
 
   /** Stops an agent's walk where it is now (its tile becomes the one it was on). */
@@ -327,7 +331,10 @@ const build = (
         chairSprites[i] = chair;
         people.addChild(chair);
       }
-      chair.position.set(d.seat.x * TILE + 6, d.seat.y * TILE + 7);
+      // An away agent's chair is pushed back and turned (§2.1 offline), the desk's own chair.
+      const away = turnedDesks.has(i);
+      chair.rotation = away ? 0.35 : 0;
+      chair.position.set(d.seat.x * TILE + (away ? 10 : 6), d.seat.y * TILE + (away ? 9 : 7));
       chair.zIndex = d.seat.y * TILE + 3;
     });
     for (const s of plantSprites) s.destroy();
@@ -374,6 +381,8 @@ const build = (
       pool.push(body.sprite);
       bodies.delete(id);
       leaving.delete(id);
+      // Its frames go with it (a walk out ends after setTeam, so it frees them here).
+      avatars.keep([...bodies.values()].map((b) => b.agent));
     };
     for (const [id, body] of bodies) {
       if (ids.has(id) || leaving.has(id)) continue;
@@ -506,6 +515,13 @@ const build = (
       return desk === undefined ? undefined : layout.desks[desk]?.seat;
     },
     deskOf: (id) => desks.get(id),
+    turnChair: (id, away) => {
+      const desk = desks.get(id);
+      if (desk === undefined) return;
+      if (away) turnedDesks.add(desk);
+      else turnedDesks.delete(desk);
+      drawFurniture();
+    },
     setMonitor: (desk, on) => {
       monitorsOn ??= new Set();
       if (on) monitorsOn.add(desk);
