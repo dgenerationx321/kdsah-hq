@@ -58,7 +58,7 @@ export const hi: Messages = {
   "panel.actions": "तुरंत के काम",
   "panel.actions.prd": "PRD या नोट्स भेजें",
   "panel.actions.inbox": "इनबॉक्स खोलें",
-  "panel.actions.commands": "कमांड",
+  "panel.actions.commands": "कमांड खोलें",
   "topbar.switch": "{name}: प्रोजेक्ट बदलें",
   "topbar.projects": "प्रोजेक्ट",
   "topbar.current": "यही वाला",

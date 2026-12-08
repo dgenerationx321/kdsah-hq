@@ -58,7 +58,7 @@ export const en = {
   "panel.actions": "Quick actions",
   "panel.actions.prd": "Send a PRD or notes",
   "panel.actions.inbox": "Open the Inbox",
-  "panel.actions.commands": "Commands",
+  "panel.actions.commands": "Open commands",
   "topbar.switch": "{name}: switch project",
   "topbar.projects": "Projects",
   "topbar.current": "This one",
