@@ -180,3 +180,64 @@ for (const theme of ["dark", "light"] as const) {
     });
   }
 }
+
+test("rooms are labelled and open their screen; the view zooms and moves (redesign R3b)", async ({
+  page,
+}) => {
+  await open(page);
+  const office = page.getByTestId("office");
+  const canvas = office.locator("canvas");
+  const box = await canvas.boundingBox();
+  if (box === null) throw new Error("no canvas");
+  const rooms = async () =>
+    JSON.parse((await office.getAttribute("data-rooms")) ?? "{}") as Record<
+      string,
+      { x: number; y: number }
+    >;
+  await expect.poll(async () => Object.keys(await rooms()).length).toBe(7);
+  // Zoom in with the button and the keyboard; the whole office comes back with "Whole office" and 0.
+  await page.getByRole("button", { name: "Zoom in" }).click();
+  await expect.poll(async () => Number(await office.getAttribute("data-zoom"))).toBeGreaterThan(1);
+  await office.focus();
+  await page.keyboard.press("+");
+  const zoomed = Number(await office.getAttribute("data-zoom"));
+  await expect
+    .poll(async () => Number(await office.getAttribute("data-zoom")))
+    .toBeGreaterThanOrEqual(zoomed);
+  // A drag moves the view (the war room's label moves with it) and opens no drawer.
+  const before = (await rooms()).warRoom;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 120, box.y + box.height / 2 + 60, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(async () => (await rooms()).warRoom?.x).not.toBe(before?.x);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await office.focus();
+  await page.keyboard.press("0");
+  await expect(office).toHaveAttribute("data-zoom", "1");
+  // The war room's label opens the plan.
+  await expect.poll(async () => (await rooms()).warRoom).toBeDefined();
+  const war = (await rooms()).warRoom;
+  if (war === undefined) throw new Error("no war room label");
+  await page.mouse.click(box.x + war.x, box.y + war.y);
+  await expect(page).toHaveURL(/\/plan$/u);
+});
+
+test("hovering an agent shows its name and the task it works on (redesign R3b)", async ({
+  page,
+}) => {
+  await open(page);
+  const office = page.getByTestId("office");
+  await expect.poll(async () => (await office.getAttribute("data-points")) ?? "{}").not.toBe("{}");
+  const points = JSON.parse((await office.getAttribute("data-points")) ?? "{}") as Record<
+    string,
+    { x: number; y: number }
+  >;
+  const box = await office.locator("canvas").boundingBox();
+  if (box === null) throw new Error("no canvas");
+  // Meera works on M2-T01 (the demo seed): her label names the task.
+  const meera = points.meera;
+  if (meera === undefined) throw new Error("no Meera");
+  await page.mouse.move(box.x + meera.x, box.y + meera.y);
+  await expect(page.getByTestId("office-marks")).toContainText("Meera · M2-T01");
+});

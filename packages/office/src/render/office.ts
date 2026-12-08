@@ -1,9 +1,18 @@
 // PixiJS compiles shaders with `new Function` unless this polyfill is loaded first; the UI's CSP allows no
 // eval (ADR 0046), so it comes before anything else from pixi.js.
 import "pixi.js/unsafe-eval";
-import { Application, Container, CullerPlugin, extensions, Graphics, Sprite } from "pixi.js";
+import {
+  Application,
+  Container,
+  CullerPlugin,
+  extensions,
+  Graphics,
+  Point as PixiPoint,
+  Sprite,
+} from "pixi.js";
+import type { AgentStatus } from "@kdsah-hq/shared";
 import { generateLayout } from "../layout/generate.js";
-import { TILE, type Layout, type Point } from "../layout/types.js";
+import { TILE, type Layout, type Point, type RoomKind } from "../layout/types.js";
 import { createPathfinder, type Pathfinder } from "../path/pathfinder.js";
 import type { PathWorker } from "../path/protocol.js";
 import type { AgentFrame } from "../sprites/art.js";
@@ -15,13 +24,16 @@ import {
   ART_SCALE,
   POSE_OF,
   assignDesks,
+  LABELLED_ROOMS,
   deskKindOf,
+  tagStatusOf,
   fitZoom,
   personAt,
   walkAt,
   type OfficeAgent,
 } from "./plan.js";
 import { buildStaticLayer } from "./static-layer.js";
+import { createTagLayer } from "./tags.js";
 import { createTextures, type OfficeTextures } from "./textures.js";
 
 extensions.add(CullerPlugin);
@@ -41,6 +53,12 @@ export interface OfficeOptions {
   onSelect?: (agentId: string) => void;
   /** The pointer moved onto an agent, or off it (undefined). */
   onHover?: (agentId: string | undefined) => void;
+  /** The font for name tags and room labels (the UI's font token). */
+  fontFamily?: string;
+  /** Each room's label in the user's language (R3b); rooms without one have none. */
+  roomLabels?: Partial<Record<RoomKind, string>>;
+  /** A room's label was clicked (its screen opens). */
+  onRoom?: (kind: RoomKind) => void;
 }
 
 export interface OfficeStats {
@@ -58,6 +76,10 @@ export interface OfficeStats {
   selected: string | undefined;
   /** Each visible agent's centre, in CSS pixels from the canvas's top-left (to point at it). */
   points: Record<string, { x: number; y: number }>;
+  /** Each room label's centre, in CSS pixels (R3b). */
+  rooms: Partial<Record<RoomKind, { x: number; y: number }>>;
+  /** How far the view is zoomed in from the fitted office (1 = fitted). */
+  zoom: number;
 }
 
 export interface OfficeHandle {
@@ -84,6 +106,18 @@ export interface OfficeHandle {
   setShade(level: number): void;
   /** Where an agent is drawn, in CSS pixels from the canvas's top-left (for labels over it). */
   pointOf(agentId: string): { x: number; y: number } | undefined;
+  /** Zooms by a factor (clamped from the fitted view to 4×), around a point on the canvas (CSS px). */
+  zoomBy(factor: number, around?: { x: number; y: number }): void;
+  /** Moves the view by CSS pixels (clamped so the office stays in view). */
+  panBy(dx: number, dy: number): void;
+  /** Back to the whole office, fitted. */
+  resetView(): void;
+  /** How far the view is zoomed in from the fitted office (1 = fitted). */
+  readonly zoomLevel: number;
+  /** Each agent's status, for its name tag (R3b). */
+  setStatuses(statuses: Readonly<Record<string, AgentStatus>>): void;
+  /** The rooms' labels in the user's language. */
+  setRoomLabels(labels: Partial<Record<RoomKind, string>>): void;
   /** Room kept free at the top of the canvas (the HUD floating over it): the office fits below. */
   setInset(top: number): void;
   /** Frees everything; the handle does nothing afterwards. */
@@ -173,6 +207,38 @@ const build = (
   const textures = createTextures(buildOfficeAtlas());
   keepTextures(textures);
   const avatars = createAvatarTextures();
+  const tags = createTagLayer({
+    fontFamily: options.fontFamily ?? "system-ui, sans-serif",
+    // A drag that ends on a label is a pan, not a click.
+    ...(options.onRoom === undefined
+      ? {}
+      : { onRoom: (kind: RoomKind) => (dragged ? undefined : options.onRoom?.(kind)) }),
+  });
+  let statuses: Readonly<Record<string, AgentStatus>> = {};
+  let roomLabels: Partial<Record<RoomKind, string>> = options.roomLabels ?? {};
+  const scratch = new PixiPoint();
+  /** Labels for the rooms that have one, at their room's top-left corner. */
+  const showRoomLabels = (): void => {
+    tags.setRooms(
+      LABELLED_ROOMS.flatMap((kind) => {
+        const text = roomLabels[kind];
+        return text === undefined ? [] : [{ kind, text }];
+      }),
+    );
+    placeRoomLabels();
+  };
+  const placeRoomLabels = (): void => {
+    for (const r of layout.rooms) {
+      if (roomLabels[r.kind] === undefined) continue;
+      // On the wall above the room (its top-left), clear of what stands inside.
+      scratch.set(r.rect.x * TILE + 3, r.rect.y * TILE - 14);
+      tags.placeRoom(r.kind, world.toGlobal(scratch));
+    }
+  };
+  /** An agent's tag: its name and its status's shape. */
+  const tagOf = (body: Body): void => {
+    tags.setTag(body.agent.id, body.agent.name, tagStatusOf(statuses[body.agent.id] ?? "idle"));
+  };
   const world = new Container({ label: "office-world" });
   // The room takes no pointer events and is not walked by the culler (it is one cached texture).
   const people = new Container({ label: "office-agents", sortableChildren: true });
@@ -195,7 +261,7 @@ const build = (
         .fill({ color: 0x1b1f3a, alpha: Math.min(0.6, shadeLevel) });
     }
   };
-  app.stage.addChild(world);
+  app.stage.addChild(world, tags.container);
 
   let layout = generateLayout({ seed: options.seed, desks: options.team.length });
   const makeRoom = (): Container => {
@@ -232,16 +298,77 @@ const build = (
   const leaving = new Set<string>();
   let lifeMoving = false;
 
+  /** The user's view (R3b): how far zoomed in from the fitted office, and how far moved (CSS px). */
+  let userZoom = 1;
+  let pan = { x: 0, y: 0 };
+  const MAX_ZOOM = 4;
   const fit = (): void => {
     const height = Math.max(1, app.screen.height - insetTop);
-    const zoom = fitZoom(layout, app.screen.width, height);
+    const base = fitZoom(layout, app.screen.width, height);
+    const zoom = base * userZoom;
+    const w = layout.cols * TILE * zoom;
+    const h = layout.rows * TILE * zoom;
+    // Centred when it fits; otherwise moved by the pan, never past the office's edges.
+    const limitX = Math.max(0, (w - app.screen.width) / 2);
+    const limitY = Math.max(0, (h - height) / 2);
+    pan = {
+      x: Math.min(limitX, Math.max(-limitX, pan.x)),
+      y: Math.min(limitY, Math.max(-limitY, pan.y)),
+    };
     world.scale.set(zoom);
     world.position.set(
-      Math.round((app.screen.width - layout.cols * TILE * zoom) / 2),
-      Math.round(insetTop + (height - layout.rows * TILE * zoom) / 2),
+      Math.round((app.screen.width - w) / 2 + pan.x),
+      Math.round(insetTop + (height - h) / 2 + pan.y),
     );
+    placeRoomLabels();
   };
-  app.renderer.on("resize", fit);
+  const zoomBy = (factor: number, around?: { x: number; y: number }): void => {
+    const next = Math.min(MAX_ZOOM, Math.max(1, userZoom * factor));
+    if (next === userZoom) return;
+    // The point under the pointer stays under it.
+    const cx = around?.x ?? app.screen.width / 2;
+    const cy = around?.y ?? app.screen.height / 2;
+    const ratio = next / userZoom;
+    const midX = app.screen.width / 2;
+    const midY = insetTop + (app.screen.height - insetTop) / 2;
+    pan = {
+      x: (pan.x - (cx - midX)) * ratio + (cx - midX),
+      y: (pan.y - (cy - midY)) * ratio + (cy - midY),
+    };
+    userZoom = next;
+    fit();
+  };
+  // Wheel zooms, a drag on the canvas pans; a drag never counts as a click on an agent.
+  let dragFrom: { x: number; y: number; px: number; py: number } | undefined;
+  let dragged = false;
+  const onWheel = (e: WheelEvent): void => {
+    e.preventDefault();
+    const r = app.canvas.getBoundingClientRect();
+    zoomBy(e.deltaY < 0 ? 1.2 : 1 / 1.2, { x: e.clientX - r.left, y: e.clientY - r.top });
+  };
+  const onDown = (e: PointerEvent): void => {
+    dragFrom = { x: e.clientX, y: e.clientY, px: pan.x, py: pan.y };
+    dragged = false;
+  };
+  const onMove = (e: PointerEvent): void => {
+    if (dragFrom === undefined || (e.buttons & 1) === 0) return;
+    const dx = e.clientX - dragFrom.x;
+    const dy = e.clientY - dragFrom.y;
+    if (!dragged && Math.hypot(dx, dy) < 5) return;
+    dragged = true;
+    pan = { x: dragFrom.px + dx, y: dragFrom.py + dy };
+    fit();
+  };
+  const onUp = (): void => {
+    dragFrom = undefined;
+  };
+  app.canvas.addEventListener("wheel", onWheel, { passive: false });
+  app.canvas.addEventListener("pointerdown", onDown);
+  window.addEventListener("pointermove", onMove);
+  window.addEventListener("pointerup", onUp);
+  app.renderer.on("resize", () => {
+    fit();
+  });
   // `resizeTo` follows window resizes only; the host can change size on its own (a scrollbar appears).
   const resizer = new ResizeObserver(() => {
     if (!destroyed) app.resize();
@@ -289,7 +416,7 @@ const build = (
       s.eventMode = "static";
       s.cursor = "pointer";
       s.on("pointertap", () => {
-        select(agent.id);
+        if (!dragged) select(agent.id);
       });
       s.removeAllListeners("pointerover");
       s.removeAllListeners("pointerout");
@@ -381,6 +508,7 @@ const build = (
       pool.push(body.sprite);
       bodies.delete(id);
       leaving.delete(id);
+      tags.removeTag(id);
       // Its frames go with it (a walk out ends after setTeam, so it frees them here).
       avatars.keep([...bodies.values()].map((b) => b.agent));
     };
@@ -433,6 +561,7 @@ const build = (
       bodies.set(agent.id, body);
       show(body, tile.x, tile.y, seat === undefined ? "down-stand" : "type-0");
     }
+    for (const body of bodies.values()) tagOf(body);
     drawFurniture();
     // Agents who are gone (and not still walking out) free their frames.
     avatars.keep([...bodies.values()].map((b) => b.agent));
@@ -467,6 +596,15 @@ const build = (
         walkers.delete(id);
         w.done();
       }
+    }
+    // Name tags follow the heads (screen space, so the text stays crisp).
+    for (const [id, body] of bodies) {
+      if (!body.sprite.visible) {
+        tags.placeTag(id, undefined);
+        continue;
+      }
+      scratch.set(body.anchor.x + 8, body.sprite.y + 1);
+      tags.placeTag(id, world.toGlobal(scratch));
     }
     // The ring (after the walkers moved) follows the selected agent.
     const chosen = selected === undefined ? undefined : bodies.get(selected);
@@ -535,6 +673,7 @@ const build = (
   app.ticker.add(tick);
   setTeam(options.team);
   fit();
+  showRoomLabels();
   pace();
 
   async function walkTo(agentId: string, to: Point): Promise<void> {
@@ -602,6 +741,33 @@ const build = (
       }
       pace();
     },
+    zoomBy(factor, around) {
+      if (!destroyed) zoomBy(factor, around);
+    },
+    panBy(dx, dy) {
+      if (destroyed) return;
+      pan = { x: pan.x + dx, y: pan.y + dy };
+      fit();
+    },
+    resetView() {
+      if (destroyed) return;
+      userZoom = 1;
+      pan = { x: 0, y: 0 };
+      fit();
+    },
+    get zoomLevel() {
+      return userZoom;
+    },
+    setStatuses(next) {
+      if (destroyed) return;
+      statuses = next;
+      for (const body of bodies.values()) tagOf(body);
+    },
+    setRoomLabels(labels) {
+      if (destroyed) return;
+      roomLabels = labels;
+      showRoomLabels();
+    },
     select(agentId) {
       selected = agentId;
     },
@@ -639,6 +805,8 @@ const build = (
         scene: life.summary(),
         shade: shadeLevel,
         selected,
+        rooms: tags.roomCentres(),
+        zoom: userZoom,
         points: Object.fromEntries(
           [...bodies]
             .filter(([, b]) => b.sprite.visible && !destroyed)
@@ -653,6 +821,10 @@ const build = (
       if (destroyed) return;
       destroyed = true;
       document.removeEventListener("visibilitychange", onVisibility);
+      app.canvas.removeEventListener("wheel", onWheel);
+      app.canvas.removeEventListener("pointerdown", onDown);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
       resizer.disconnect();
       for (const w of walkers.values()) w.done();
       walkers.clear();
@@ -660,6 +832,7 @@ const build = (
       paths.dispose();
       app.ticker.remove(tick);
       life.destroy();
+      tags.destroy();
       app.destroy({ removeView: true }, { children: true });
       textures.destroy();
       avatars.destroy();

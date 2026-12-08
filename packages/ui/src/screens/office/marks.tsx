@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { AgentRow } from "@kdsah-hq/shared";
+import type { AgentRow, TaskRow } from "@kdsah-hq/shared";
 import type { OfficeHandle } from "@kdsah-hq/office/render";
 import { useFormat } from "../../app/format.js";
 import { useT } from "../../app/prefs.js";
@@ -31,12 +31,13 @@ export const useMarks = (
   hover: string | undefined,
   selected: string | undefined,
   agents: Readonly<Record<string, AgentRow>> | undefined,
+  tasks?: Readonly<Record<string, TaskRow>>,
 ): Mark[] => {
   const t = useT();
   const f = useFormat();
   const [marks, setMarks] = useState<Mark[]>([]);
-  const latest = useRef({ selected, agents });
-  latest.current = { selected, agents };
+  const latest = useRef({ selected, agents, tasks });
+  latest.current = { selected, agents, tasks };
   useEffect(() => {
     if (!ready) return;
     const read = (): void => {
@@ -49,7 +50,20 @@ export const useMarks = (
         const p = handle.pointOf(id);
         const name = people[id]?.name;
         if (p !== undefined && name !== undefined) {
-          next.push({ id, x: p.x, y: p.y, text: name, kind: "name" });
+          // The agent under the pointer also says what it works on (R3b): its active task.
+          const task =
+            id === hover
+              ? Object.values(latest.current.tasks ?? {}).find(
+                  (k) =>
+                    k.assignee === id &&
+                    k.status !== "done" &&
+                    k.status !== "todo" &&
+                    k.status !== "cancelled" &&
+                    k.status !== "reverted",
+                )
+              : undefined;
+          const text = task === undefined ? name : `${name} · ${task.id} ${task.title}`;
+          next.push({ id, x: p.x, y: p.y, text, kind: "name" });
         }
       }
       for (const a of Object.values(people)) {

@@ -1,6 +1,6 @@
-import type { RoleId } from "@kdsah-hq/shared";
+import type { AgentStatus, RoleId } from "@kdsah-hq/shared";
 import { hashSeed } from "../layout/rng.js";
-import { TILE, type Layout, type Point } from "../layout/types.js";
+import { TILE, type Layout, type Point, type RoomKind } from "../layout/types.js";
 import type { AgentFrame } from "../sprites/art.js";
 import type { AvatarPose } from "../sprites/avatar.js";
 import { VARIANTS } from "../sprites/palette.js";
@@ -138,3 +138,49 @@ export const personAt = (
 /** A desk's look, fixed per project and desk: mostly two monitors, every third desk a laptop. */
 export const deskKindOf = (seed: string, desk: number): "monitors" | "laptop" =>
   hashSeed(`${seed}:desk:${String(desk)}`) % 3 === 0 ? "laptop" : "monitors";
+
+/** How an agent's status reads on its name tag (R3b): a shape and a colour, never colour alone. */
+export type TagStatus = "working" | "idle" | "needsYou" | "stuck" | "paused" | "away" | "starting";
+
+export const tagStatusOf = (status: AgentStatus): TagStatus => {
+  switch (status) {
+    case "working":
+      return "working";
+    case "needs_input":
+      return "needsYou";
+    case "stuck":
+      return "stuck";
+    case "paused":
+      return "paused";
+    case "offline":
+    case "stopped":
+      return "away";
+    case "provisioning":
+    case "signing_in":
+      return "starting";
+    case "idle":
+      return "idle";
+  }
+};
+
+/** Each tag status's glyph (its shape) and colour (the office palette: mint, marigold, coral, muted). */
+export const TAG_LOOK: Readonly<Record<TagStatus, { glyph: string; color: number }>> = {
+  working: { glyph: "●", color: 0x3fae7d },
+  idle: { glyph: "○", color: 0x9aa0b8 },
+  needsYou: { glyph: "!", color: 0xf2a53a },
+  stuck: { glyph: "?", color: 0xe0604f },
+  paused: { glyph: "‖", color: 0x9aa0b8 },
+  away: { glyph: "–", color: 0x6a7090 },
+  starting: { glyph: "…", color: 0x9aa0b8 },
+};
+
+/** The rooms that get a label (the corridor is just the way through). */
+export const LABELLED_ROOMS = [
+  "warRoom",
+  "qaLab",
+  "securityRoom",
+  "reviewDesk",
+  "devFloor",
+  "userDesk",
+  "chaiLounge",
+] as const satisfies readonly RoomKind[];
