@@ -40,8 +40,8 @@ export const scheduleProject = (
   const { registry } = deps;
   const project = registry.runtime(projectId);
   // The machine limit counts concurrent agents across projects (§1.4): every agent running a session
-  // for work, plus every agent holding a working task — in paused projects too, since pausing assigns
-  // nothing new but does not stop the agents already running.
+  // for work, plus every agent holding a working task — in paused projects too: an agent may still be
+  // stopping, and a pause that failed to stop one leaves it running (ADR 0073).
   const runningEverywhere = machineRunning(registry, deps.projects());
   const tasks = project.engine.state("tasks");
   const assignments = tick({

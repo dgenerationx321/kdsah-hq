@@ -79,3 +79,8 @@ Open, to be done with P4-04 (security review) before sbx is used for real work:
   every host-side git command in agent clones and remove or harden them.
 - **CI office fps (software GPU).** The floor of 24 failed on several runs on 2026-12-07 (17–19) while
   GitHub Actions was degraded, then passed on re-runs; the user chose to keep the test as it is.
+
+Found later in the same run (Lite): a pause did not stop the agents, and a decision sent to the lead
+while paused was never delivered after the resume (fix: `fix/pause-stops-agents`, ADR 0073). The user
+also asked for the "Needs you" counter and the sidebar badge to draw attention when a new item arrives
+(`feat/needs-you-attention`).

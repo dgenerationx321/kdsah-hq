@@ -12,6 +12,7 @@ import {
   type AgentView,
   type ProjectSnapshot,
 } from "@kdsah-hq/shared";
+import type { AgentSupervisor } from "../../agents/supervisor.js";
 import { redactEvent, toAgentView } from "../../agents/view.js";
 import { limitsView, lobbyLine } from "../../projects/lobby.js";
 import { eventsBefore, messagesBefore } from "../../storage/sqlite/history-queries.js";
@@ -32,6 +33,8 @@ export const registerProjectRoutes = (
   networkErrorOf: (projectId: string) => string | null = () => null,
   /** Agents running on this machine (ADR 0045); absent: computed over every project, no limit known. */
   limits?: () => LimitsView,
+  /** Runs the project's agents: a pause stops them (ADR 0073). */
+  supervisor?: AgentSupervisor,
 ): void => {
   // Each project with its Lobby line (ADR 0045); older clients read only the summary fields.
   app.get("/api/projects", (request, reply) => {
@@ -94,8 +97,8 @@ export const registerProjectRoutes = (
     return sendRegistration(reply, await registry.register(parsed.data));
   });
 
-  app.post<{ Params: IdParams }>("/api/projects/:id/pause", (request, reply) =>
-    reply.send(pauseProject(registry, request.params.id)),
+  app.post<{ Params: IdParams }>("/api/projects/:id/pause", async (request, reply) =>
+    reply.send(await pauseProject(registry, supervisor, request.params.id)),
   );
 
   // A spent budget keeps the project paused until its limit is raised (ADR 0032 §5).

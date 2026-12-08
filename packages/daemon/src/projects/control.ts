@@ -17,8 +17,20 @@ export interface EmergencyStopResult {
   failed: string[];
 }
 
-export const pauseProject = (registry: ProjectRegistry, projectId: string): ProjectSummary =>
-  registry.pause(registry.get(projectId).id);
+/**
+ * Pauses a project (§1.4, ADR 0073): its agents are stopped and their sandboxes ended, so it frees RAM.
+ * A project this daemon runs no agents for is only recorded as paused.
+ */
+export const pauseProject = async (
+  registry: ProjectRegistry,
+  supervisor: AgentSupervisor | undefined,
+  projectId: string,
+): Promise<ProjectSummary> => {
+  const { id } = registry.get(projectId);
+  if (supervisor?.isWired(id) === true) await supervisor.pause(id);
+  else registry.pause(id);
+  return registry.get(id);
+};
 
 /** Resumes a project; a spent budget keeps it paused until its limit is raised (ADR 0032 §5). */
 export const resumeProject = (registry: ProjectRegistry, projectId: string): ProjectSummary => {
