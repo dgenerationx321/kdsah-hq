@@ -1,6 +1,6 @@
 # Fix: sbx hooks without Node, on the VM's paths (ADR 0069)
 
-Status: In review · Branch: `fix/sbx-hook-bridge`
+Status: Done (PR #100, merged 2026-12-08) · Branch: `fix/sbx-hook-bridge`
 
 Found in the user's first real sbx run (Windows): every hook in the lead's sandbox printed
 `/bin/sh: node: not found`. The `claude` sbx template has no Node; on Windows the workspace is also

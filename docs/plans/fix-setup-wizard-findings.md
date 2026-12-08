@@ -1,6 +1,6 @@
 # Fix: setup wizard findings from the first local run (ADR 0070)
 
-Status: In review · Branch: `fix/setup-wizard-findings`
+Status: Done (PR #101, merged 2026-12-08) · Branch: `fix/setup-wizard-findings`
 
 From the user's first local run (Windows): the repository step was green with no GitHub token, the test
 run waited silently (recovery failed: no token), the AI-accounts step did not say a subscription signs in
