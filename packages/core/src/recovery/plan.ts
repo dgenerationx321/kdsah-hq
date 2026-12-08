@@ -34,12 +34,15 @@ const PRIORITY: readonly TaskStatus[] = [
 const RESTARTABLE = ["working", "idle", "needs_input", "provisioning"];
 
 /**
- * Whether an agent with work and no session is restarted: one of the states above, or stopped with its
- * project (offline, reason `project`: a pause or an emergency stop), which comes back once the project
- * runs again (ADR 0073). Any other offline reason (a failed start, a sign-in) is left to the watchdog.
+ * Whether an agent with work and no session is restarted: one of the states above, or offline because its
+ * session ended without the agent being at fault (ADR 0073):
+ * - reason `project`: stopped with its project (a pause or an emergency stop), back once the project runs;
+ * - reason `session_lost`: its session ended with HQ (Lite sessions stop when HQ stops) or did not start.
+ * Any other offline reason (a sign-in, a rate limit) is left to its own path and the watchdog.
  */
 const restartable = (agent: { status: string; reason?: string }): boolean =>
-  RESTARTABLE.includes(agent.status) || (agent.status === "offline" && agent.reason === "project");
+  RESTARTABLE.includes(agent.status) ||
+  (agent.status === "offline" && (agent.reason === "project" || agent.reason === "session_lost"));
 
 /** The resume prompt (§2.5): what the agent needs to continue without its old context. */
 export const resumePrompt = (task: TaskRow, lastHandoff?: string): string =>

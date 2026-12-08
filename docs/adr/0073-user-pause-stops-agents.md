@@ -43,7 +43,9 @@ The project waited forever. In the same paused state, new input still woke the l
 
 2. **Resume brings agents back at once.** `resumeProject` calls `supervisor.resumed`, which runs the
    recovery pass in the project's queue (as at daemon start). `planRecovery` now also restarts an agent
-   with work that is offline with reason `project` (stopped by a pause or an emergency stop), with its
+   with work that is offline with reason `project` (stopped by a pause or an emergency stop) or
+   `session_lost` (its Lite session ended when HQ stopped, so after a daemon restart it waited for the
+   watchdog; found in the same run), with its
    resume prompt and no watchdog strike. Any other offline reason is still left to the watchdog. A lead
    with unread messages is started by the lead pass.
 3. **A live idle lead with unread messages gets the one fixed nudge.** This applies when its messages
