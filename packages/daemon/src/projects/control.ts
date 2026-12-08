@@ -33,7 +33,11 @@ export const pauseProject = async (
 };
 
 /** Resumes a project; a spent budget keeps it paused until its limit is raised (ADR 0032 §5). */
-export const resumeProject = (registry: ProjectRegistry, projectId: string): ProjectSummary => {
+export const resumeProject = (
+  registry: ProjectRegistry,
+  supervisor: AgentSupervisor | undefined,
+  projectId: string,
+): ProjectSummary => {
   const { id } = registry.get(projectId);
   const spent = overBudget(budgetStatus(registry.runtime(id), registry.config(id)));
   if (spent !== undefined) {
@@ -45,7 +49,10 @@ export const resumeProject = (registry: ProjectRegistry, projectId: string): Pro
       },
     );
   }
-  return registry.resume(id);
+  const summary = registry.resume(id);
+  // Agents the pause stopped come back with their work now, not a watchdog window later (ADR 0073).
+  if (supervisor?.isWired(id) === true) supervisor.resumed(id);
+  return summary;
 };
 
 /** A project this daemon runs no agents for: recorded and paused, nothing to stop. */

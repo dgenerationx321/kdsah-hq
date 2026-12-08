@@ -24,6 +24,7 @@ assigning work.
   Used by:
   - the pause route (`http/routes/projects.ts`, which now gets the supervisor from `http/server.ts`);
   - Telegram's pause button (`notify/telegram.ts`).
+- Resume: `resumeProject` calls `supervisor.resumed` (the recovery pass at once). `core/recovery/plan.ts` restarts agents offline with reason `project` (review finding: otherwise they waited for a 15–30 minute watchdog window and came back with a strike).
 - ADR 0073; ADR 0027 point 4 notes the amendment.
 
 **Tests** (`agents/task-flow.test.ts`):
@@ -31,6 +32,8 @@ assigning work.
 - pause stops every agent (offline, reason `project`), nobody restarts while paused, a second pause
   records nothing new, and resume restarts the agent with work;
 - a live idle lead with an unread message is nudged once;
-- a paused project's lead is not woken, and the nudge comes after the resume.
+- a paused project's lead is not woken, and the nudge comes after the resume;
+- the pause test uses the real watchdog windows, so only the resume can bring the agent back in time, and no `watchdog.stuck` is recorded;
+- core: `planRecovery` restarts an agent offline with reason `project`, and no other offline reason.
 
 **Checks:** lint, typecheck, unit, scenario.

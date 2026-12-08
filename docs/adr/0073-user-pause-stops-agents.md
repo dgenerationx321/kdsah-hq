@@ -41,14 +41,24 @@ The project waited forever. In the same paused state, new input still woke the l
    A project whose agents this daemon does not run is only recorded as paused. If an agent cannot be
    stopped, the request fails with a 500 and the project stays paused.
 
-2. **Resume** is unchanged: the watchdog restarts each agent that has work (reason `project`), and the
-   lead pass starts a lead that has unread messages.
+2. **Resume brings agents back at once.** `resumeProject` calls `supervisor.resumed`, which runs the
+   recovery pass in the project's queue (as at daemon start). `planRecovery` now also restarts an agent
+   with work that is offline with reason `project` (stopped by a pause or an emergency stop), with its
+   resume prompt and no watchdog strike. Any other offline reason is still left to the watchdog. A lead
+   with unread messages is started by the lead pass.
 3. **A live idle lead with unread messages gets the one fixed nudge.** This applies when its messages
    are older than `leadMailRetryMs` (default 30 s, so the nudge sent with the message itself is read
    first). The rate limit is the same 2 minutes as starting a lead (ADR 0039). It covers a nudge that was
    skipped or lost, while paused or otherwise.
 4. **`supervisor.wake` does nothing in a paused project.** The message waits, and point 3 delivers it
    after the resume.
+
+Known limits:
+
+- A lead that never drains its mail gets the nudge every 2 minutes. This covers both a nudge sent with
+  the message that was not read and a lead stuck at a prompt.
+- A rate-limited agent (`paused`) that the user pauses loses its reset time. It is restarted on resume
+  and, if the provider still refuses, paused again by the rate-limit check.
 
 ## Consequences
 

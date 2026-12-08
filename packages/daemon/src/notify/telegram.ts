@@ -129,7 +129,7 @@ export const createTelegramService = (options: TelegramServiceOptions): Telegram
         await pauseProject(registry, supervisor, a.projectId);
         return;
       case "resume":
-        resumeProject(registry, a.projectId);
+        resumeProject(registry, supervisor, a.projectId);
         return;
       case "emergency-stop":
         await emergencyStopProject(registry, supervisor, a.projectId);

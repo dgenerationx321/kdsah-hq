@@ -184,6 +184,12 @@ export interface AgentSupervisor {
    * agent could not be stopped (the project stays paused; see the daemon log).
    */
   pause(projectId: string): Promise<void>;
+  /**
+   * After a resume (ADR 0073): the recovery pass runs at once, in the project's queue, so agents stopped
+   * by the pause come back with their work now, without a watchdog strike. Never throws; a failure is
+   * logged and retried by the poll, as at daemon start.
+   */
+  resumed(projectId: string): void;
   /** A Notification or Stop hook that may report a rate limit (ADR 0033). */
   detectRateLimit(
     projectId: string,
@@ -2014,6 +2020,14 @@ export const createAgentSupervisor = (deps: {
         if (agent.status !== "stopped" && !alreadyRevoked) revoke(project, id, agent.id, "project");
       }
       await queued(id, () => stopProjectNow(id));
+    },
+
+    resumed(projectId) {
+      if (lookup(projectId) === undefined || stopping) return;
+      void queued(projectId, () => runRecovery(projectId)).catch((error: unknown) => {
+        if (!stopping)
+          logger.warn({ err: error, projectId }, "recovery after resume failed; will retry");
+      });
     },
 
     async stopAll() {

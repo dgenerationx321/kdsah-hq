@@ -205,6 +205,18 @@ describe("planRecovery (§2.5, ADR 0006)", () => {
     expect(planRecovery(idle.state(), new Map())).toEqual([]);
   });
 
+  it("restarts an agent stopped with its project (pause, emergency stop) but no other offline one (ADR 0073)", () => {
+    const offline = (reason: string) =>
+      world([
+        ...inProgress(),
+        stored("agent.state", { status: "offline", reason, resetAt: undefined }),
+      ]);
+    expect(planRecovery(offline("project").state(), new Map())).toEqual([
+      expect.objectContaining({ kind: "restart", agentId: "meera", taskId: "M1-T01" }),
+    ]);
+    expect(planRecovery(offline("user").state(), new Map())).toEqual([]);
+  });
+
   it("gives the task back (branch kept) when its agent was stopped", () => {
     const w = world([
       ...inProgress(),

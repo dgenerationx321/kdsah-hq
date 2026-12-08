@@ -521,8 +521,9 @@ describe("watchdog and emergency stop (P2-13)", () => {
     await until(() => s.sessions.isAlive("meera"), "the watchdog to start the agent again");
   });
 
-  it("pause stops every agent and frees its session; resume starts the agent with work again", async () => {
-    const s = await setup({ wiring: fast });
+  it("pause stops every agent and frees its session; resume starts the agent with work again at once", async () => {
+    // The real watchdog windows (15+ minutes): only the resume itself can bring the agent back in time.
+    const s = await setup();
     await s.daemon.supervisor?.startAgent(s.projectId, "meera");
     await until(() => s.sessions.isAlive("meera"), "the agent to start");
     const res = await h.api(s.daemon, `/api/projects/${s.projectId}/pause`, { method: "POST" });
@@ -544,7 +545,9 @@ describe("watchdog and emergency stop (P2-13)", () => {
     ).toBe(200);
     expect(events(s).filter((e) => e.type === "project.paused")).toHaveLength(1);
     await h.api(s.daemon, `/api/projects/${s.projectId}/resume`, { method: "POST" });
-    await until(() => s.sessions.isAlive("meera"), "the watchdog to start the agent again");
+    await until(() => s.sessions.isAlive("meera"), "the resume to start the agent again", 15_000);
+    // Back from a pause, not from being stuck: no watchdog strike.
+    expect(events(s).some((e) => e.type === "watchdog.stuck")).toBe(false);
   });
 
   /** A live lead that sits idle, its terminal writes recorded (no real session needed). */

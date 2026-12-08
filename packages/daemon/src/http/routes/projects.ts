@@ -103,7 +103,7 @@ export const registerProjectRoutes = (
 
   // A spent budget keeps the project paused until its limit is raised (ADR 0032 §5).
   app.post<{ Params: IdParams }>("/api/projects/:id/resume", (request, reply) =>
-    reply.send(resumeProject(registry, request.params.id)),
+    reply.send(resumeProject(registry, supervisor, request.params.id)),
   );
 
   app.get<{ Params: IdParams }>("/api/projects/:id/snapshot", (request, reply) => {
