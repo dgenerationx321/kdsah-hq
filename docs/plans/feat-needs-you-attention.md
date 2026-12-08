@@ -1,6 +1,6 @@
 # Needs you draws the eye: the counter and the Inbox badge pulse (ADR 0074, OQ-35)
 
-Status: In progress · Branch: `feat/needs-you-attention`
+Status: Done (PR #106, merged 2026-12-08) · Branch: `feat/needs-you-attention`
 
 The user's request in the first local run: when something needs them, the "Needs you" counter and the
 sidebar badge should blink so attention goes there.

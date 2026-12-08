@@ -80,7 +80,20 @@ Open, to be done with P4-04 (security review) before sbx is used for real work:
 - **CI office fps (software GPU).** The floor of 24 failed on several runs on 2026-12-07 (17–19) while
   GitHub Actions was degraded, then passed on re-runs; the user chose to keep the test as it is.
 
-Found later in the same run (Lite): a pause did not stop the agents, and a decision sent to the lead
-while paused was never delivered after the resume (fix: `fix/pause-stops-agents`, ADR 0073). The user
-also asked for the "Needs you" counter and the sidebar badge to draw attention when a new item arrives
-(`feat/needs-you-attention`).
+Found later in the same run (Lite), all fixed and merged on 2026-12-08:
+
+- **Pause and resume (#105, ADR 0073).**
+  - A pause did not stop the agents. It now stops them.
+  - A decision sent to the lead while paused was never delivered after the resume. A live, idle lead
+    with unread messages now gets the nudge.
+  - Resume brings back the agents that have work at once.
+  - After an HQ restart, an agent whose Lite session ended with HQ now comes back at once instead of
+    after the watchdog window.
+- **Needs you attention (#106, ADR 0074, OQ-35, the user's request).** The "Needs you" counter and the
+  sidebar badge pulse when a new item arrives.
+- **Lost folder trust (#107, ADR 0075).** A Lite agent could wait at Claude Code's trust question because
+  another Claude Code session rewrote `~/.claude.json` and dropped its entry. HQ now restarts it, which
+  writes the entry again.
+- **Local test flake, kept as it is.** The ADR 0047 test "also on a full machine" sometimes fails at
+  cleanup on this Windows machine (`EPERM` on its temp folder). The same commit passed 4 of 4 runs in
+  another worktree, and the GitHub Windows runner passes it.
