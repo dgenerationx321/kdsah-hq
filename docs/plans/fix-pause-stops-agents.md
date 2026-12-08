@@ -1,6 +1,6 @@
 # Pause stops agents; the lead's unread messages always reach it (ADR 0073)
 
-Status: In progress · Branch: `fix/pause-stops-agents`
+Status: Done (PR #105, merged 2026-12-08) · Branch: `fix/pause-stops-agents`
 
 **Found in the user's first local run (Lite).**
 

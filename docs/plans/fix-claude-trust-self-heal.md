@@ -1,6 +1,6 @@
 # A session held at Claude Code's trust question restarts with its trust written again (ADR 0075)
 
-Status: In progress · Branch: `fix/claude-trust-self-heal`
+Status: Done (PR #107, merged 2026-12-08) · Branch: `fix/claude-trust-self-heal`
 
 **Found in the user's first local run (Lite).** A newly hired developer (Pooja) waited at Claude Code's
 "trust this folder?" question in its read-only terminal. Its trust entry was missing from `~/.claude.json`
