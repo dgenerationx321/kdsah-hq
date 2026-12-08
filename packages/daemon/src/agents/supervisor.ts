@@ -113,6 +113,8 @@ export interface AgentWiring {
   clockMs?: number;
   /** How long an assigned agent may sit idle before HQ reaches it again (ADR 0047; default 30 s). */
   assignedRetryMs?: number;
+  /** How long a new session may stay `provisioning` before HQ checks what holds it (ADR 0075; default 20 s). */
+  startCheckMs?: number;
   /** How long a live idle lead's message may stay unread before HQ nudges it (ADR 0073; default 30 s). */
   leadMailRetryMs?: number;
   /** Each role's idle window in minutes (default: the role file's `watchdog.idle_minutes`; tests). */
@@ -469,6 +471,7 @@ export const createAgentSupervisor = (deps: {
       }
       deps.mirrors?.attach(projectId, agentId, runtime.sessionHost);
       watchOutput(projectId, agent);
+      started.set(key(projectId, agentId), { at: Date.now(), prompt });
     } catch (error: unknown) {
       unwatchOutput(projectId, agentId);
       // No session: its sandbox (a Lite proxy) goes too, and the token minted for it must not stay
@@ -484,6 +487,63 @@ export const createAgentSupervisor = (deps: {
   };
 
   const machineMax = wiring.machineMax ?? defaultMachineMax();
+
+  /** Each session's start (project/agent): when, and the prompt it was given, for a repair restart. */
+  const started = new Map<string, { at: number; prompt: string | undefined }>();
+  /** Repair restarts per agent (project/agent): when the last one ran and how many so far. */
+  const repairs = new Map<string, { at: number; count: number }>();
+  const MAX_REPAIRS = 3;
+
+  /**
+   * A session that never reported in (still `provisioning` after `startCheckMs`) because something its
+   * adapter set up outside the workspace was undone since — Claude Code's folder trust, lost to another
+   * Claude Code session rewriting its config, leaves the session waiting at the trust question
+   * (ADR 0075). HQ restarts it, which writes the config again: at most every minute and three times per
+   * agent, then it is left to the watchdog (and logged once).
+   */
+  const startCheckNow = async (projectId: string): Promise<void> => {
+    if (registry.get(projectId).status !== "active") return;
+    const project = registry.runtime(projectId);
+    const runtime = runtimeFor(projectId);
+    const stillHeld = (agentId: string): boolean =>
+      project.engine.state("agents")[agentId]?.status === "provisioning";
+    for (const agent of Object.values(project.engine.state("agents"))) {
+      const k = key(projectId, agent.id);
+      // A session that reported in ends the agent's repairs: a later loss gets its three tries again.
+      if (agent.status !== "provisioning") {
+        repairs.delete(k);
+        continue;
+      }
+      const start = started.get(k);
+      if (start === undefined || Date.now() - start.at < (wiring.startCheckMs ?? 20_000)) continue;
+      // The cheap limits first: reading Claude Code's config (often megabytes) only when a repair may run.
+      const done = repairs.get(k) ?? { at: 0, count: 0 };
+      if (done.count > MAX_REPAIRS || Date.now() - done.at < 60_000) continue;
+      const adapter = runtime.adapterFor(agent);
+      const workspace = join(home.agentsDir(projectId), agent.id);
+      if (adapter.startBlocked?.({ ...agent }, workspace) !== true) continue;
+      if (!(await runtime.sessionHost.isAlive(agent.id))) continue; // recovery and the watchdog own it
+      // Hooks are not queued: the session may have reported in during the awaits. Never kill a healthy one.
+      if (!stillHeld(agent.id)) continue;
+      if (done.count === MAX_REPAIRS) {
+        repairs.set(k, { at: done.at, count: done.count + 1 });
+        logger.warn(
+          { projectId, agentId: agent.id },
+          "agent still waits at Claude Code's trust question after 3 restarts: close other Claude Code windows, then restart HQ",
+        );
+        continue;
+      }
+      repairs.set(k, { at: Date.now(), count: done.count + 1 });
+      logger.warn(
+        { projectId, agentId: agent.id, attempt: done.count + 1 },
+        "agent waits at its CLI's first-run question (its folder trust was lost); restarting it",
+      );
+      // One agent's failed restart (a passkey reset, a pause) must not stop the others' checks.
+      await startAgentNow(projectId, agent.id, start.prompt).catch((error: unknown) => {
+        logger.warn({ err: error, projectId, agentId: agent.id }, "could not restart a held agent");
+      });
+    }
+  };
 
   /** When each milestone review was last asked for (project/milestone): reminders at most every 10 min. */
   const reviewAskedAt = new Map<string, number>();
@@ -776,6 +836,9 @@ export const createAgentSupervisor = (deps: {
     });
     await assignedIdleNow(projectId).catch((error: unknown) => {
       logger.warn({ err: error, projectId }, "could not reach an idle assigned agent");
+    });
+    await startCheckNow(projectId).catch((error: unknown) => {
+      logger.warn({ err: error, projectId }, "could not check an agent's start");
     });
     const { assignments, events } = scheduleProject(projectId, {
       registry,

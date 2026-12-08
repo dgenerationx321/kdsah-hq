@@ -195,6 +195,31 @@ describe("Claude Code in sbx (ADR 0019)", () => {
   });
 });
 
+describe("Claude Code start held by a lost folder trust (ADR 0075)", () => {
+  it("is blocked only for a local workspace whose trust is known to be gone", () => {
+    const trust = new Map<string, boolean | undefined>();
+    const adapter = createClaudeCodeAdapter({
+      hqUrl: () => "http://127.0.0.1:7420",
+      tokenFor: () => TOKEN,
+      isFolderTrusted: (dir) => trust.get(dir),
+    });
+    const lite = { ...agent, sandboxMode: "lite" } as unknown as Agent;
+    const sbx = { ...agent, sandboxMode: "sbx" } as unknown as Agent;
+    trust.set("/ws", false);
+    expect(adapter.startBlocked?.(lite, "/ws")).toBe(true);
+    expect(adapter.startBlocked?.(sbx, "/ws")).toBe(false);
+    trust.set("/ws", true);
+    expect(adapter.startBlocked?.(lite, "/ws")).toBe(false);
+    trust.set("/ws", undefined);
+    expect(adapter.startBlocked?.(lite, "/ws")).toBe(false);
+    const untold = createClaudeCodeAdapter({
+      hqUrl: () => "http://127.0.0.1:7420",
+      tokenFor: () => TOKEN,
+    });
+    expect(untold.startBlocked?.(lite, "/ws")).toBe(false);
+  });
+});
+
 describe("Claude Code usage (§1.14)", () => {
   it("takes one entry per message — the last line of a streamed response — and resumes by offset", () => {
     const transcript = join(FIXTURES, "transcript.jsonl");

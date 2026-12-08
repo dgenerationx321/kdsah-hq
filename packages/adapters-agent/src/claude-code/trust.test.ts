@@ -11,7 +11,12 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { claudeConfigPath, setClaudeFolderTrust, trustKey } from "./trust.js";
+import {
+  claudeConfigPath,
+  isClaudeFolderTrusted,
+  setClaudeFolderTrust,
+  trustKey,
+} from "./trust.js";
 
 /** OQ-14: HQ marks only its agent's folder as trusted in a copy of Claude Code's config (never the real one). */
 
@@ -30,6 +35,34 @@ const read = (path: string): Record<string, unknown> =>
   JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
 
 describe("Claude Code folder trust (OQ-14)", () => {
+  it("reads the trust back: lost when another Claude Code session rewrote the file (ADR 0075)", () => {
+    const ws = "/home/me/.kdsah-hq/projects/shop/agents/pooja";
+    const path = configFile(JSON.stringify({ projects: {} }));
+    expect(isClaudeFolderTrusted(path, ws, "linux")).toBe(false);
+    setClaudeFolderTrust(path, ws, true, "linux");
+    expect(isClaudeFolderTrusted(path, ws, "linux")).toBe(true);
+    // Another session writes its own older copy back: the entry is gone.
+    writeFileSync(
+      path,
+      JSON.stringify({ projects: { "/home/me/own": { hasTrustDialogAccepted: true } } }),
+    );
+    expect(isClaudeFolderTrusted(path, ws, "linux")).toBe(false);
+    expect(isClaudeFolderTrusted(configFile(), ws, "linux")).toBe(false);
+    // A file HQ cannot read is unknown, never "lost": HQ does not act on a guess.
+    expect(isClaudeFolderTrusted(configFile("{ not json"), ws, "linux")).toBeUndefined();
+    expect(
+      isClaudeFolderTrusted(
+        configFile(
+          JSON.stringify({
+            projects: { [trustKey("D:\\hq\\a", "win32")]: { hasTrustDialogAccepted: true } },
+          }),
+        ),
+        "D:\\hq\\a",
+        "win32",
+      ),
+    ).toBe(true);
+  });
+
   it("adds the folder's trust and keeps everything else in the file", () => {
     const path = configFile(
       JSON.stringify({
