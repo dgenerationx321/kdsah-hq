@@ -172,6 +172,7 @@ static layer or the shared atlas, never one texture per object.
 
 **Status:**
 
-- V1 walls and floors: in `feat/office-v2-walls` (ADR 0083).
+- V1 walls and floors: done, merged in #119 (ADR 0083).
+- V2 room props: in `feat/office-v2-props` (ADR 0084).
 
-Stopped at: V1 implemented; next, its PR, then V2 room props.
+Stopped at: V2 implemented; next, its PR, then V3 (name pills, bubbles, light and shadow).
