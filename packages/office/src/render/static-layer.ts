@@ -7,6 +7,21 @@ import type { OfficeTextures } from "./textures.js";
 
 /** Chairs move with their agent (turned away) and sit over it: drawn among the people (R3). */
 const LIVE: ReadonlySet<string> = new Set(["chair"]);
+/** Standing pieces that cast a soft shadow on the floor (Office v2, V3). */
+const CASTS: ReadonlySet<string> = new Set([
+  "desk",
+  "plant",
+  "testBench",
+  "serverRack",
+  "shelf",
+  "lectern",
+  "inboxDesk",
+  "chaiCounter",
+  "fridge",
+  "waterCooler",
+  "meetingTable",
+  "sofa",
+]);
 /** The redesign's art is drawn at half scale (ART_SCALE in plan.ts). */
 const HALF = 0.5;
 
@@ -54,6 +69,15 @@ export const buildStaticLayer = (
   const pieces = [...layout.furniture]
     .filter((f) => !LIVE.has(f.kind))
     .sort((a, b) => Number(b.kind === "rug") - Number(a.kind === "rug") || a.y - b.y || a.x - b.x);
+  // Soft shadows under standing pieces, before any of them (one sprite each, in the cached layer).
+  for (const f of pieces) {
+    if (!CASTS.has(f.kind)) continue;
+    const s = new Sprite(textures.frame("room2:shadow"));
+    // Two px wider than the footprint on each side, centred on it.
+    s.scale.set((f.w * TILE + 4) / 32, HALF);
+    s.position.set(f.x * TILE - 2, (f.y + f.h) * TILE - 4);
+    layer.addChild(s);
+  }
   for (const f of pieces) {
     if (f.kind === "desk") {
       const i = layout.desks.findIndex((d) => d.desk.x === f.x && d.desk.y === f.y);

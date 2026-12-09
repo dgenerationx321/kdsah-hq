@@ -254,3 +254,28 @@ export const FACE_KINDS: readonly FaceKind[] = ["plain", "window", "lamp"];
 export const FLOOR_VARIANTS = 4;
 export const FACE_VARIANTS = 2;
 export { noise as roomNoise };
+
+/** A soft round shadow under a standing piece, 32 px wide (scaled across the piece's footprint). */
+export const furnitureShadowImage = (): PixelImage => {
+  const s = createSurface(S, 10);
+  for (let y = 0; y < 10; y += 1)
+    for (let x = 0; x < S; x += 1) {
+      const d = ((x + 0.5 - S / 2) / (S / 2)) ** 2 + ((y + 0.5 - 5) / 5) ** 2;
+      if (d <= 1) s.px(x, y, [27, 31, 58, Math.round(70 * (1 - d * 0.6))]);
+    }
+  return s.img;
+};
+
+/** Daylight falling on the floor below a window: a soft patch that widens and fades. */
+export const windowLightImage = (): PixelImage => {
+  const h = 40;
+  const s = createSurface(S, h);
+  for (let y = 0; y < h; y += 1) {
+    const spread = 6 + Math.floor((y / h) * 8);
+    const a = Math.round(52 * (1 - y / h));
+    for (let x = Math.max(0, 16 - spread); x < Math.min(S, 16 + spread); x += 1) {
+      s.px(x, y, [255, 246, 220, a]);
+    }
+  }
+  return s.img;
+};

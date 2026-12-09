@@ -25,9 +25,13 @@ describe("office v2 room art", () => {
         const img = images[piece.frame];
         expect(img, piece.frame).toBeDefined();
         expect(img?.w).toBe(ROOM_TILE);
-        expect(img?.h).toBe(
-          piece.frame.startsWith("room2:face:") ? ROOM_TILE + FACE_DROP : ROOM_TILE,
-        );
+        // Faces reach into the row in front; daylight spreads a little further down.
+        const tall = piece.frame.startsWith("room2:face:")
+          ? ROOM_TILE + FACE_DROP
+          : piece.frame === "room2:light"
+            ? 40
+            : ROOM_TILE;
+        expect(img?.h).toBe(tall);
       }
     }
   });
@@ -121,6 +125,24 @@ describe("office v2 room art", () => {
         ],
       ]
     `);
+  });
+
+  it("lets daylight fall only below the outer north wall's windows (V3)", () => {
+    for (const [x, y] of everyTile()) {
+      const light = roomFrames(layout, x, y).find((p) => p.frame === "room2:light");
+      if (light === undefined) continue;
+      expect(y).toBe(1);
+      expect(frames(x, 0)[0]).toMatch(/:window:/u);
+      expect(light).toEqual({ frame: "room2:light", pass: 2, dy: FACE_DROP / 2 });
+    }
+    expect(everyTile().some(([x, y]) => frames(x, y).includes("room2:light"))).toBe(true);
+    expect(images["room2:light"]).toBeDefined();
+    // Where decor hangs there is no window, so no daylight below it.
+    for (const f of layout.furniture.filter((f) => f.kind === "wallDecor" && f.y === 0)) {
+      expect(frames(f.x, 0)[0]).toMatch(/:plain:/u);
+      expect(frames(f.x, 1)).not.toContain("room2:light");
+    }
+    expect(images["room2:shadow"]).toBeDefined();
   });
 
   it("frames doorways, keeps the belt's own art, and is the same on every run", () => {

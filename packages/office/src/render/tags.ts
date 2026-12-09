@@ -1,6 +1,6 @@
 import { Container, Rectangle, Sprite, Texture, type Point as PixiPoint } from "pixi.js";
 import type { RoomKind } from "../layout/types.js";
-import { TAG_LOOK, type TagStatus } from "./plan.js";
+import { ROOM_ICONS, TAG_LOOK, type TagStatus } from "./plan.js";
 
 /**
  * Name tags over the people and labels on the rooms (the redesign, R3b), drawn in screen space (not
@@ -29,7 +29,7 @@ export interface TagLayer {
   placeTag(id: string, at: PixiPoint | undefined): void;
   /** Room labels: text per room. */
   setRooms(labels: readonly { kind: RoomKind; text: string }[]): void;
-  /** Moves a room's label to a screen point (its top-left). */
+  /** Moves a room's label so its centre is at a screen point. */
   placeRoom(kind: RoomKind, at: PixiPoint): void;
   /** Each room label's centre on the canvas (CSS px), for tests and pointing. */
   roomCentres(): Partial<Record<RoomKind, { x: number; y: number }>>;
@@ -100,7 +100,9 @@ export const createTagLayer = (opts: {
   };
 
   const roomPiece = (kind: RoomKind, text: string): Piece => {
-    const w = width(text, 11, 600) + 12;
+    const icon = (ROOM_ICONS as Partial<Record<RoomKind, readonly string[]>>)[kind];
+    const iconW = icon === undefined ? 0 : 7 + 4;
+    const w = width(text, 11, 600) + 12 + iconW;
     return {
       key: `room:${kind}`,
       w,
@@ -116,12 +118,39 @@ export const createTagLayer = (opts: {
         ctx.lineWidth = SCALE;
         ctx.stroke();
         ctx.globalAlpha = 1;
+        // The room's pixel icon, then its name (the icon never stands alone: the name says it too).
+        if (icon !== undefined) {
+          ctx.fillStyle = ACCENT;
+          icon.forEach((row, iy) => {
+            for (let ix = 0; ix < row.length; ix += 1) {
+              if (row[ix] === "#") {
+                ctx.fillRect(x + (6 + ix) * SCALE, y + (5 + iy) * SCALE, SCALE, SCALE);
+              }
+            }
+          });
+        }
         ctx.fillStyle = TEXT;
         ctx.textBaseline = "middle";
         ctx.font = font(11, 600);
-        ctx.fillText(text, x + 6 * SCALE, y + 9 * SCALE);
+        ctx.fillText(text, x + (6 + iconW) * SCALE, y + 9 * SCALE);
       },
     };
+  };
+
+  /** Each room label's centre as last asked (screen px), and its painted width (CSS px). */
+  const roomAnchor = new Map<RoomKind, { x: number; y: number }>();
+  const roomWidth = new Map<RoomKind, number>();
+  /**
+   * Puts a room label centred on its anchor, never above the canvas's top edge (the top rooms' wall
+   * lies at the office's very top).
+   */
+  const positionRoom = (kind: RoomKind): void => {
+    const at = roomAnchor.get(kind);
+    const s = roomSprites.get(kind);
+    if (at === undefined || s === undefined) return;
+    const w = roomWidth.get(kind) ?? 0;
+    const y = Math.max(at.y, ROOM_H / 2 + 2);
+    s.position.set(Math.round(at.x - w / 2), Math.round(y - ROOM_H / 2));
   };
 
   /** The one canvas and texture, kept while their size fits (a repaint then only re-uploads it). */
@@ -171,6 +200,11 @@ export const createTagLayer = (opts: {
     }
     for (const [id, s] of tagSprites) s.texture = frames.get(`tag:${id}`) ?? Texture.EMPTY;
     for (const [kind, s] of roomSprites) s.texture = frames.get(`room:${kind}`) ?? Texture.EMPTY;
+    // Widths change with the font (a web font arriving, another language): centre the labels again.
+    for (const p of pieces) {
+      if (p.key.startsWith("room:")) roomWidth.set(p.key.slice(5) as RoomKind, p.w);
+    }
+    for (const kind of roomSprites.keys()) positionRoom(kind);
   };
 
   /** Repaints at most once per frame, however many tags changed. */
@@ -224,8 +258,11 @@ export const createTagLayer = (opts: {
         s.destroy();
         roomSprites.delete(kind);
         roomState.delete(kind);
+        roomAnchor.delete(kind);
+        roomWidth.delete(kind);
       }
       for (const { kind, text } of labels) {
+        if (roomState.get(kind) !== text) roomWidth.delete(kind);
         roomState.set(kind, text);
         if (roomSprites.has(kind)) continue;
         const s = new Sprite();
@@ -244,7 +281,12 @@ export const createTagLayer = (opts: {
       later();
     },
     placeRoom(kind, at) {
-      roomSprites.get(kind)?.position.set(Math.round(at.x), Math.round(at.y));
+      roomAnchor.set(kind, { x: at.x, y: at.y });
+      if (!roomWidth.has(kind)) {
+        const text = roomState.get(kind);
+        if (text !== undefined) roomWidth.set(kind, roomPiece(kind, text).w);
+      }
+      positionRoom(kind);
     },
     roomCentres() {
       return Object.fromEntries(

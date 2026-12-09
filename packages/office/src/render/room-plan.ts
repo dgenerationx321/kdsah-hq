@@ -72,6 +72,12 @@ const isBelt = (layout: Layout, x: number, y: number): boolean =>
 export const floorFrame = (look: FloorLook, x: number, y: number): string =>
   `room2:floor:${look}:${String(Math.floor(roomNoise(x, y, 11) * FLOOR_VARIANTS))}`;
 
+/** Whether decor hangs on a wall tile. */
+const hangsAt = (layout: Layout, x: number, y: number): boolean =>
+  layout.furniture.some(
+    (f) => (f.kind === "wallDecor" || f.kind === "clock") && f.x === x && f.y === y,
+  );
+
 /** What a wall face shows: windows on the outer north wall, a lamp now and then inside. */
 const faceKind = (x: number, y: number): FaceKind => {
   if (y === 0) return x % 3 === 1 ? "window" : "plain";
@@ -105,11 +111,8 @@ export const roomFrames = (layout: Layout, x: number, y: number): RoomPiece[] =>
     if (!isWall(layout, x, y + 1) && !isBelt(layout, x, y + 1)) {
       const facing = facingRoom(layout, x, y + 1);
       const variant = String(Math.floor(roomNoise(x, y, 12) * FACE_VARIANTS));
-      const hangs = layout.furniture.some(
-        (f) => (f.kind === "wallDecor" || f.kind === "clock") && f.x === x && f.y === y,
-      );
       // Decor hangs on a plain stretch of wall: no window or lamp behind it.
-      const look = hangs ? "plain" : faceKind(x, y);
+      const look = hangsAt(layout, x, y) ? "plain" : faceKind(x, y);
       const frame = `room2:face:${WAINSCOT_OF[facing]}:${look}:${variant}`;
       return [{ frame, pass: 1, dy: 0 }];
     }
@@ -127,6 +130,10 @@ export const roomFrames = (layout: Layout, x: number, y: number): RoomPiece[] =>
   // A face above covers this row's top: its shadow starts under the face.
   const under = y > 0 && layout.tiles[(y - 1) * layout.cols + x] === TileKind.wall;
   if (under) pieces.push({ frame: "room2:shade:top", pass: 2, dy: DROP });
+  // Daylight below a window of the outer north wall (a wall with decor has none).
+  if (under && y === 1 && faceKind(x, 0) === "window" && !hangsAt(layout, x, 0)) {
+    pieces.push({ frame: "room2:light", pass: 2, dy: DROP });
+  }
   // Inside its own tile, under the face above (which covers its top).
   if (isWall(layout, x - 1, y)) pieces.push({ frame: "room2:shade:left", pass: 0, dy: 0 });
   return pieces;

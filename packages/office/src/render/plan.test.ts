@@ -14,6 +14,7 @@ import {
   facingFor,
   fitZoom,
   personAt,
+  ROOM_ICONS,
   variantOf,
   walkAt,
   type OfficeAgent,
@@ -151,5 +152,17 @@ describe("reactions (R4)", () => {
       expect(AVATAR_POSES).toContain(POSE_OF[f]);
     }
     expect(POSE_OF["wave-0"]).not.toBe(POSE_OF["wave-1"]);
+  });
+
+  it("gives every labelled room a 7 by 7 pixel icon for its name pill (V3)", () => {
+    for (const kind of LABELLED_ROOMS) {
+      const icon = ROOM_ICONS[kind];
+      expect(icon).toHaveLength(7);
+      for (const row of icon) expect(row).toMatch(/^[#.]{7}$/u);
+      expect(icon.join("")).toContain("#");
+    }
+    expect(new Set(LABELLED_ROOMS.map((k) => ROOM_ICONS[k].join(""))).size).toBe(
+      LABELLED_ROOMS.length,
+    );
   });
 });
