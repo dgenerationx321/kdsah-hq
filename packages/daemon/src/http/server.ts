@@ -28,6 +28,7 @@ import type { ProviderFactory } from "../git/providers.js";
 import { registerGitCredentialRoute } from "./routes/git-credential.js";
 import { registerActionRoutes } from "./routes/actions.js";
 import { registerInputRoutes } from "./routes/input.js";
+import { registerLeadChatRoutes } from "./routes/lead-chat.js";
 import { registerApprovalRoutes } from "./routes/approvals.js";
 import { registerStackRoutes } from "./routes/stack.js";
 import type { StackService } from "../setup/stack.js";
@@ -196,6 +197,7 @@ export const buildServer = async (deps: ServerDeps): Promise<FastifyInstance> =>
   });
   registerTelegramRoutes(app, deps.telegram);
   registerInputRoutes(app, deps.registry, deps.home, deps.supervisor);
+  registerLeadChatRoutes(app, { registry: deps.registry, supervisor: deps.supervisor });
   registerAccountRoutes(app, deps.accounts, deps.registry);
   registerGitCredentialRoute(app, deps.registry, deps.accounts);
   await registerWsHub(app, deps.registry, deps.ws, deps.terminals, limits);

@@ -186,4 +186,6 @@ Office v2 done. Speech bubbles keep their R4 art for now.
 
 Sections 7 and 8 are complete (2026-12-09).
 
-Stopped at: waiting for the user to choose what comes next: the 3D office prototype (on hold) or P4-01 (npm, needs the user's approval).
+**Lead chat (OQ-39, ADR 0089), the user's request of 2026-12-10:** in `feat/lead-chat`.
+
+Stopped at: lead chat implemented; next, its PR. Then the user chooses: the 3D office prototype (on hold) or P4-01 (npm, needs the user's approval).

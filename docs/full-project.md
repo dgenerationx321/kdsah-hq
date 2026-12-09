@@ -1119,6 +1119,7 @@ The daemon binds to 127.0.0.1 only; browser calls carry the per-start browser to
 | GET    | `/api/projects/:id/messages`             | UI                | Message history by agent or thread, paged (ADR 0008, ADR 0045) |
 | GET    | `/api/limits`                            | UI                | Agents running on this machine and per AI account (ADR 0045) |
 | POST   | `/api/projects/:id/actions/:actionId`    | UI                | Resolve an Inbox item (approve, edit, deny + payload); needs a passkey approval (ADR 0011); budget and sign-in items are marked done with `approve` (ADR 0051) |
+| GET/POST | `/api/projects/:id/lead-chat`          | UI                | The owner's chat with the lead: list (with read times, replying) and send; never an approval (ADR 0089) |
 | GET    | `/api/projects/:id/prs/:number/diff`     | UI                | The PR's diff at the head a merge approval binds to, with size limits (ADR 0051) |
 | POST   | `/api/approvals/options`                 | UI                | A passkey challenge bound to one decision, its payload and the PR head (ADR 0011); refused if the PR moved past the `head` the user saw (ADR 0051); `{ skip: true }` when the user's passkey window covers it (ADR 0082) |
 | GET/PUT | `/api/approvals/policy`                 | UI                | How long a passkey approval lasts and whether a window is open; a change always needs the passkey (ADR 0082) |

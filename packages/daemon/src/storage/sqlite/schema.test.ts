@@ -93,18 +93,22 @@ describe("migrations", () => {
     });
   });
 
-  it("upgrade a version 1 database: migration 2 adds the message indexes (ADR 0008)", () => {
+  it("upgrade a version 1 database: later migrations add the message indexes (ADR 0008, ADR 0089)", () => {
     const path = join(temp.dir, "v1.db");
     const sqlite = new Database(path);
     migrate(sqlite, PROJECT_DB_MIGRATIONS.slice(0, 1), "project.db");
     sqlite.close();
     const upgraded = open("v1.db");
-    expect(upgraded.schemaVersion).toBe(2);
+    expect(upgraded.schemaVersion).toBe(PROJECT_DB_MIGRATIONS.length);
     const indexes = upgraded.sqlite
       .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'messages'")
       .all();
     expect(indexes).toEqual(
-      expect.arrayContaining([{ name: "idx_messages_thread" }, { name: "idx_messages_inbox" }]),
+      expect.arrayContaining([
+        { name: "idx_messages_thread" },
+        { name: "idx_messages_inbox" },
+        { name: "idx_messages_pair" },
+      ]),
     );
   });
 
