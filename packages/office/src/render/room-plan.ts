@@ -53,6 +53,17 @@ const isWall = (layout: Layout, x: number, y: number): boolean => {
   return layout.tiles[y * layout.cols + x] === TileKind.wall;
 };
 
+/**
+ * The room a wall's face looks into: the room in front, or for a doorway in front, the room beside it
+ * (a door lies in no room).
+ */
+const facingRoom = (layout: Layout, x: number, y: number): RoomKind =>
+  roomAt(layout, x, y) ??
+  roomAt(layout, x - 1, y) ??
+  roomAt(layout, x + 1, y) ??
+  roomAt(layout, x, y + 1) ??
+  "corridor";
+
 /** Belt tiles keep their own animated art (the corridor's floor is drawn under nothing else). */
 const isBelt = (layout: Layout, x: number, y: number): boolean =>
   layout.tiles[y * layout.cols + x] === TileKind.belt;
@@ -90,8 +101,9 @@ export const roomFrames = (layout: Layout, x: number, y: number): RoomPiece[] =>
   if (isBelt(layout, x, y)) return [];
   const kind = layout.tiles[y * layout.cols + x];
   if (kind === TileKind.wall) {
-    if (!isWall(layout, x, y + 1)) {
-      const facing = roomAt(layout, x, y + 1) ?? "corridor";
+    // A face only where people can stand in front of it: not over the belt leaving the map.
+    if (!isWall(layout, x, y + 1) && !isBelt(layout, x, y + 1)) {
+      const facing = facingRoom(layout, x, y + 1);
       const variant = String(Math.floor(roomNoise(x, y, 12) * FACE_VARIANTS));
       const frame = `room2:face:${WAINSCOT_OF[facing]}:${faceKind(x, y)}:${variant}`;
       return [{ frame, pass: 1, dy: 0 }];
@@ -108,8 +120,9 @@ export const roomFrames = (layout: Layout, x: number, y: number): RoomPiece[] =>
   const room = roomAt(layout, x, y) ?? "corridor";
   const pieces: RoomPiece[] = [{ frame: floorFrame(FLOOR_OF[room], x, y), pass: 0, dy: 0 }];
   // A face above covers this row's top: its shadow starts under the face.
-  const under = layout.tiles[(y - 1) * layout.cols + x] === TileKind.wall;
+  const under = y > 0 && layout.tiles[(y - 1) * layout.cols + x] === TileKind.wall;
   if (under) pieces.push({ frame: "room2:shade:top", pass: 2, dy: DROP });
-  if (isWall(layout, x - 1, y)) pieces.push({ frame: "room2:shade:left", pass: 2, dy: 0 });
+  // Inside its own tile, under the face above (which covers its top).
+  if (isWall(layout, x - 1, y)) pieces.push({ frame: "room2:shade:left", pass: 0, dy: 0 });
   return pieces;
 };

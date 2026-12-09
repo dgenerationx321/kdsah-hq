@@ -37,7 +37,8 @@ describe("office v2 room art", () => {
       if (kindAt(x, y) !== TileKind.wall) continue;
       const below = y + 1 < layout.rows ? kindAt(x, y + 1) : TileKind.wall;
       const shown = frames(x, y);
-      if (below === TileKind.wall) expect(shown[0]).toBe("room2:cap");
+      // The belt leaving the map has no room to stand in: the wall over it shows its cap.
+      if (below === TileKind.wall || below === TileKind.belt) expect(shown[0]).toBe("room2:cap");
       else expect(shown[0]).toMatch(/^room2:face:/u);
     }
   });
@@ -72,6 +73,54 @@ describe("office v2 room art", () => {
     if (war === undefined) throw new Error("war room");
     const shade = roomFrames(layout, war.x + 1, war.y).find((p) => p.frame === "room2:shade:top");
     expect(shade).toEqual({ frame: "room2:shade:top", pass: 2, dy: FACE_DROP / 2 });
+  });
+
+  it("frames each doorway the way its wall runs", () => {
+    for (const r of layout.rooms.filter((r) => ["warRoom", "qaLab"].includes(r.kind))) {
+      const x = r.rect.x + Math.floor(r.rect.w / 2);
+      expect(frames(x, r.rect.y + r.rect.h)).toEqual(["room2:door:across"]);
+    }
+    const user = layout.rooms.find((r) => r.kind === "userDesk")?.rect;
+    if (user === undefined) throw new Error("user desk");
+    expect(frames(user.x - 1, user.y + 1)).toEqual(["room2:door:along"]);
+    // The face above that door is panelled for a room beside it, never the corridor's slate.
+    expect(frames(user.x - 1, user.y)[0]).not.toMatch(/:slate:/u);
+  });
+
+  it("puts no face over the belt where it leaves the map", () => {
+    const beltY =
+      everyTile().find(([x, y]) => x === layout.cols - 1 && kindAt(x, y) === TileKind.belt)?.[1] ??
+      -1;
+    expect(beltY).toBeGreaterThan(0);
+    expect(frames(layout.cols - 1, beltY - 1)[0]).toBe("room2:cap");
+  });
+
+  it("draws shadows only on the floor, never over a wall face", () => {
+    for (const [x, y] of everyTile()) {
+      for (const piece of roomFrames(layout, x, y)) {
+        if (piece.frame === "room2:shade:top")
+          expect(piece).toMatchObject({ pass: 2, dy: FACE_DROP / 2 });
+        if (piece.frame === "room2:shade:left") expect(piece.pass).toBe(0);
+        if (piece.frame.startsWith("room2:face:")) expect(piece.pass).toBe(1);
+      }
+    }
+  });
+
+  it("keeps the same art for the same project (a change of the variation shows here)", () => {
+    expect([frames(2, 2), frames(3, 0), frames(10, 8), frames(5, 14)]).toMatchInlineSnapshot(`
+      [
+        [
+          "room2:floor:teal:3",
+        ],
+        [
+          "room2:face:teal:plain:0",
+        ],
+        [],
+        [
+          "room2:floor:oak:3",
+        ],
+      ]
+    `);
   });
 
   it("frames doorways, keeps the belt's own art, and is the same on every run", () => {
