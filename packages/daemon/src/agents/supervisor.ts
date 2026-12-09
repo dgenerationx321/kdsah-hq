@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { createAutoMerger } from "./auto-merge.js";
 import { basename, dirname, extname, join } from "node:path";
 import {
   eventsForChecks,
@@ -882,10 +883,13 @@ export const createAgentSupervisor = (deps: {
     }
   };
 
+  /** PRs Autopilot merged whose merge is not recorded yet, per project (ADR 0086). */
+  const autoMerged = new Map<string, Set<number>>();
   const reconcileNow = async (projectId: string): Promise<void> => {
     const project = registry.runtime(projectId);
     const runtime = runtimeFor(projectId);
     const prs = await runtime.provider.listPullRequests();
+    const mine = autoMerged.get(projectId) ?? new Set<number>();
     append(
       project,
       reconcilePrs(
@@ -895,8 +899,12 @@ export const createAgentSupervisor = (deps: {
           actions: project.engine.state("actions"),
         },
         prs,
+        mine,
       ),
     );
+    for (const n of [...mine]) {
+      if (project.engine.state("pullRequests")[String(n)]?.state === "merged") mine.delete(n);
+    }
 
     for (const task of Object.values(project.engine.state("tasks"))) {
       if (task.prNumber === undefined) continue;
@@ -1140,6 +1148,8 @@ export const createAgentSupervisor = (deps: {
     actionId: string,
     decision: "approve" | "deny",
     expectedHead: string | undefined,
+    /** Who decided: the user (approval 3), or Autopilot by the user's standing choice (ADR 0086). */
+    by: "user" | "autopilot" = "user",
   ): Promise<ActionRow> => {
     const project = registry.runtime(projectId);
     const action = project.engine.state("actions")[actionId];
@@ -1172,8 +1182,8 @@ export const createAgentSupervisor = (deps: {
     const resolve = (resolution: "approved" | "denied"): void => {
       if (project.engine.state("actions")[actionId]?.status === "open") {
         project.store.append(
-          { type: "action.resolved", actionId: actionId, resolution, by: "user" },
-          { actor: "user" },
+          { type: "action.resolved", actionId: actionId, resolution, by },
+          { actor: by === "user" ? "user" : "hq" },
         );
       }
     };
@@ -1213,7 +1223,18 @@ export const createAgentSupervisor = (deps: {
           },
         );
       }
-      await provider.merge(action.prNumber, checked);
+      const mine = autoMerged.get(projectId) ?? new Set<number>();
+      if (by === "autopilot") {
+        mine.add(action.prNumber);
+        autoMerged.set(projectId, mine);
+      }
+      try {
+        await provider.merge(action.prNumber, checked);
+      } catch (error) {
+        // Not merged: a later merge of this PR (the user's) must not be taken for Autopilot's.
+        mine.delete(action.prNumber);
+        throw error;
+      }
       try {
         await reconcileNow(projectId); // records pr.merged, done, and resolves the item
       } finally {
@@ -1902,7 +1923,16 @@ export const createAgentSupervisor = (deps: {
   const wiredProjects = (): string[] =>
     registry.list().flatMap((project) => (lookup(project.id) === undefined ? [] : [project.id]));
 
-  return {
+  // Autopilot merge (OQ-37, ADR 0086): after each poll's reconcile, inside the project's queue.
+  const autoMerger = createAutoMerger({
+    registry,
+    logger,
+    prDiff: (projectId, prNumber) => supervisor.prDiff(projectId, prNumber),
+    merge: (projectId, actionId, head) =>
+      resolveMergeNow(projectId, actionId, "approve", head, "autopilot"),
+  });
+
+  const supervisor: AgentSupervisor = {
     isWired: (projectId) => lookup(projectId) !== undefined,
     recoveryError: (projectId) => pendingRecovery.get(projectId)?.error,
     machineMax,
@@ -1976,6 +2006,7 @@ export const createAgentSupervisor = (deps: {
             const pending = pendingRecovery.get(projectId);
             if (pending === undefined) {
               await reconcileNow(projectId);
+              await autoMerger.run(projectId);
               return;
             }
             if (Date.now() < pending.nextAt) return; // backing off
@@ -2183,4 +2214,5 @@ export const createAgentSupervisor = (deps: {
       );
     },
   };
+  return supervisor;
 };

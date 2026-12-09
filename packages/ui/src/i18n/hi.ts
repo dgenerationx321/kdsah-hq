@@ -730,6 +730,9 @@ export const hi: Messages = {
   "settings.budget.hint": "सिर्फ़ API खर्च। खाली मतलब कोई सीमा नहीं। 80 % पर चेतावनी, 100 % पर रोक।",
   "settings.autopilot": "Autopilot की सीमाएँ",
   "settings.maxAgents": "सबसे बड़ी टीम जो यह मंज़ूर कर सकता है",
+  "settings.autoMerge": "हर गेट पास करने वाले पुल रिक्वेस्ट मर्ज करें (Autopilot)",
+  "settings.autoMerge.hint":
+    "Autopilot में जाँचें और QA, Security और Review गेट पास होते ही HQ पुल रिक्वेस्ट ख़ुद मर्ज करता है और आपको बताता है। जो पुल रिक्वेस्ट सीक्रेट, CI या HQ की अपनी सेटिंग्स छूता है, या जिसका पूरा डिफ़ HQ देख नहीं पाता, वह फिर भी आपका इंतज़ार करता है। हर मर्ज टाइमलाइन में दर्ज होता है।",
   "settings.maxAgents.hint": "लीड समेत। खाली: हर टीम बदलाव आपका इंतज़ार करता है।",
   "settings.roles": "ज़रूरत पर जोड़ी जा सकने वाली भूमिकाएँ",
   "settings.roles.hint": "भूमिका id, कॉमा से अलग, जैसे: qa, security-engineer",
@@ -751,6 +754,7 @@ export const hi: Messages = {
   "settings.widen.dailyBudget": "रोज़ का बजट बढ़ाया या हटाया गया",
   "settings.widen.projectBudget": "प्रोजेक्ट बजट बढ़ाया या हटाया गया",
   "settings.widen.maxAgents": "Autopilot बड़ी टीमें मंज़ूर कर सकेगा",
+  "settings.widen.autoMerge": "Autopilot हर गेट पास करने वाले पुल रिक्वेस्ट ख़ुद मर्ज कर सकेगा",
   "settings.widen.roles": "Autopilot ये भूमिकाएँ जोड़ सकेगा: {roles}",
   "settings.widen.preset": "नेटवर्क प्रीसेट खुलकर {preset} हो रहा है",
   "settings.widen.domains": "नई अनुमत वेबसाइटें: {domains}",

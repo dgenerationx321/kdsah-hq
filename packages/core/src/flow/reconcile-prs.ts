@@ -32,7 +32,12 @@ export const taskIdFromTitle = (title: string): TaskId | undefined => {
  * - a PR merged on the provider → `pr.merged`; a task in `ready_to_merge` becomes `done`, and an open
  *   merge item for that PR is resolved (the merge already happened, e.g. on GitHub).
  */
-export const reconcilePrs = (state: ReconcileState, prs: readonly PR[]): HqEvent[] => {
+export const reconcilePrs = (
+  state: ReconcileState,
+  prs: readonly PR[],
+  /** PRs Autopilot just merged (OQ-37, ADR 0086): recorded as its merges, not the user's. */
+  autoMerged: ReadonlySet<number> = new Set(),
+): HqEvent[] => {
   const events: HqEvent[] = [];
   const status = new Map<string, TaskStatus>(
     Object.values(state.tasks).map((task) => [task.id, task.status]),
@@ -80,7 +85,7 @@ export const reconcilePrs = (state: ReconcileState, prs: readonly PR[]): HqEvent
         prNumber: pr.number,
         ...(linked === undefined ? {} : { taskId: linked }),
         mergeSha: pr.mergeSha ?? pr.headSha,
-        by: "user",
+        by: autoMerged.has(pr.number) ? "auto" : "user",
       });
       if (linked !== undefined && status.get(linked) === "ready_to_merge") {
         move(linked, "ready_to_merge", "done");
@@ -91,7 +96,7 @@ export const reconcilePrs = (state: ReconcileState, prs: readonly PR[]): HqEvent
             type: "action.resolved",
             actionId: action.id,
             resolution: "approved",
-            by: "user",
+            by: autoMerged.has(pr.number) ? "autopilot" : "user",
           });
         }
       }

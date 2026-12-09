@@ -19,6 +19,8 @@ export interface Draft {
   maxAgents: string;
   /** On-demand roles Autopilot may add, separated by commas or spaces. */
   roles: string;
+  /** Autopilot merges PRs that pass every gate (OQ-37, ADR 0086). */
+  autoMerge: boolean;
   preset: NetworkPreset;
   /** The project's allowed websites, one per line. */
   domains: string;
@@ -36,6 +38,7 @@ export const toDraft = (s: ProjectSettings): Draft => ({
   projectBudgetUsd: text(s.limits.projectBudgetUsd),
   maxAgents: text(s.limits.maxAgents),
   roles: s.limits.allowedOnDemandRoles.join(", "),
+  autoMerge: s.limits.autoMerge === true,
   preset: s.network.preset,
   domains: s.network.project.join("\n"),
 });
@@ -102,6 +105,7 @@ export const fromDraft = (
         ...(projectBudgetUsd === undefined ? {} : { projectBudgetUsd }),
         ...(maxAgents === undefined ? {} : { maxAgents }),
         allowedOnDemandRoles: roles,
+        ...(d.autoMerge ? { autoMerge: true } : {}),
       },
       network: { preset: d.preset, project: domains },
     },
@@ -138,6 +142,8 @@ export const wideningText = (
       return { key: "settings.widen.projectBudget" };
     case "maxAgents":
       return { key: "settings.widen.maxAgents" };
+    case "autoMerge":
+      return { key: "settings.widen.autoMerge" };
     case "roles":
       return { key: "settings.widen.roles", vars: { roles: w.roles.join(", ") } };
     case "preset":
