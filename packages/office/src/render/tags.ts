@@ -151,6 +151,34 @@ export const createTagLayer = (opts: {
     const w = roomWidth.get(kind) ?? 0;
     const y = Math.max(at.y, ROOM_H / 2 + 2);
     s.position.set(Math.round(at.x - w / 2), Math.round(y - ROOM_H / 2));
+    declutter();
+  };
+
+  /**
+   * Zoomed far out the pills (a fixed size on screen) would overlap: a pill that would cover one placed
+   * before it is hidden until there is room again (Office v2, V4). Rooms keep their order.
+   */
+  const declutter = (): void => {
+    const shown: { x0: number; y0: number; x1: number; y1: number }[] = [];
+    for (const [kind, sprite] of roomSprites) {
+      // Not placed yet (no room of that kind in this layout): not on show, never in the way.
+      if (!roomAnchor.has(kind)) {
+        sprite.visible = false;
+        continue;
+      }
+      const w = roomWidth.get(kind) ?? 0;
+      const box = {
+        x0: sprite.x - 2,
+        y0: sprite.y - 2,
+        x1: sprite.x + w + 2,
+        y1: sprite.y + ROOM_H + 2,
+      };
+      const clash = shown.some(
+        (b) => box.x0 < b.x1 && b.x0 < box.x1 && box.y0 < b.y1 && b.y0 < box.y1,
+      );
+      sprite.visible = !clash;
+      if (!clash) shown.push(box);
+    }
   };
 
   /** The one canvas and texture, kept while their size fits (a repaint then only re-uploads it). */
@@ -290,10 +318,13 @@ export const createTagLayer = (opts: {
     },
     roomCentres() {
       return Object.fromEntries(
-        [...roomSprites].map(([kind, s]) => {
-          const b = s.getBounds();
-          return [kind, { x: Math.round(b.x + b.width / 2), y: Math.round(b.y + b.height / 2) }];
-        }),
+        // Only labels on show (a hidden one cannot be pointed at).
+        [...roomSprites]
+          .filter(([, s]) => s.visible)
+          .map(([kind, s]) => {
+            const b = s.getBounds();
+            return [kind, { x: Math.round(b.x + b.width / 2), y: Math.round(b.y + b.height / 2) }];
+          }),
       );
     },
     destroy() {

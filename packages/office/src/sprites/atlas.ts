@@ -20,6 +20,7 @@ import {
   whiteboard,
   type PixelImage,
 } from "./image.js";
+import { BUBBLE_KINDS, bubbleImage } from "./bubbles.js";
 import { COLORS, PROP_VARIANTS, SURFACES, VARIANTS } from "./palette.js";
 import {
   doorImage,
@@ -185,6 +186,7 @@ export const officeImages = (): Record<string, PixelImage> => {
   images["room2:shade:top"] = floorShadeImage("top");
   images["room2:shade:left"] = floorShadeImage("left");
   images["room2:shadow"] = furnitureShadowImage();
+  for (const kind of BUBBLE_KINDS) images[`bubble2:${kind}`] = bubbleImage(kind);
   images["room2:light"] = windowLightImage();
   // Office v2 props (§8, V2), drawn at half scale.
   for (const n of PROP_WIDTHS.whiteboard)
