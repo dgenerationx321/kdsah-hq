@@ -182,6 +182,8 @@ Office v2 done. Speech bubbles keep their R4 art for now.
 
 **Questions to the lead first (OQ-38, ADR 0087):** done, merged in #123.
 
-**Office v2 V4, bubbles and pills (ADR 0088):** in `feat/office-v2-bubbles`. The user put the 3D office idea on hold until the redesign is finished.
+**Office v2 V4, bubbles and pills (ADR 0088):** done, merged in #124. The user put the 3D office idea on hold until the redesign is finished.
 
-Stopped at: V4 implemented; next, its PR. Then sections 7 and 8 are complete; Phase 4 continues with its plan (P4-01 npm waits for the user).
+Sections 7 and 8 are complete (2026-12-09).
+
+Stopped at: waiting for the user to choose what comes next: the 3D office prototype (on hold) or P4-01 (npm, needs the user's approval).
