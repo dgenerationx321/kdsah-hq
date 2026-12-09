@@ -42,6 +42,21 @@ export const DEFAULT_NOTIFICATIONS: NotificationSettings = {
 };
 
 /**
+ * How long one passkey approval lasts (OQ-36, ADR 0082, the user's choice): every time, a window after
+ * the last passkey, or never asked at all (the user's informed choice; Lite mode's warning applies).
+ */
+export const PasskeyWindowSchema = z.enum(["always", "15m", "1h", "8h", "never"]);
+export type PasskeyWindow = z.infer<typeof PasskeyWindowSchema>;
+/** Each window's length in milliseconds (`always` 0, `never` without end). */
+export const PASSKEY_WINDOW_MS: Readonly<Record<PasskeyWindow, number>> = {
+  always: 0,
+  "15m": 15 * 60_000,
+  "1h": 60 * 60_000,
+  "8h": 8 * 60 * 60_000,
+  never: Number.POSITIVE_INFINITY,
+};
+
+/**
  * `~/.kdsah-hq/settings.json`: this machine's choices (§1.17 wizard), never committed. `sandboxMode` is
  * where hired agents run; until it is chosen HQ hires no one (ADR 0037, OQ-24). `notifications` are the
  * Telegram choices (ADR 0056).
@@ -63,6 +78,8 @@ export const SettingsJsonSchema = z.strictObject({
     .optional(),
   /** The setup wizard was finished on this machine (§1.17, ADR 0064); the UI stops offering it first. */
   setup: z.strictObject({ finishedAt: z.iso.datetime() }).optional(),
+  /** How long a passkey approval lasts (OQ-36, ADR 0082); absent: every time. */
+  approvals: z.strictObject({ passkeyWindow: PasskeyWindowSchema }).optional(),
 });
 export type SettingsJson = z.infer<typeof SettingsJsonSchema>;
 

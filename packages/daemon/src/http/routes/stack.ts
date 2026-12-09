@@ -5,7 +5,7 @@ import {
   hqErrorFromZod,
   type StackView,
 } from "@kdsah-hq/shared";
-import type { ApprovalService } from "../../approvals/approval-service.js";
+import type { WindowedApprovals } from "../../approvals/passkey-window.js";
 import type { ProjectRegistry } from "../../projects/registry.js";
 import type { StackService } from "../../setup/stack.js";
 
@@ -20,7 +20,7 @@ interface IdParams {
  */
 export const registerStackRoutes = (
   app: FastifyInstance,
-  deps: { registry: ProjectRegistry; approvals: ApprovalService; stack: StackService },
+  deps: { registry: ProjectRegistry; approvals: WindowedApprovals; stack: StackService },
 ): void => {
   const { registry, approvals, stack } = deps;
 

@@ -46,6 +46,18 @@ export const en = {
   "office.zoomIn": "Zoom in",
   "office.zoomOut": "Zoom out",
   "office.zoomFit": "Whole office",
+  "settings.passkey": "How often to ask for the passkey",
+  "settings.passkey.body":
+    "After you confirm one decision with your passkey, HQ can stop asking for a while. Changing this asks for the passkey once.",
+  "settings.passkey.always": "Every time",
+  "settings.passkey.15m": "15 minutes",
+  "settings.passkey.1h": "1 hour",
+  "settings.passkey.8h": "8 hours",
+  "settings.passkey.never": "Never",
+  "settings.passkey.neverWarn":
+    "With Never, no decision asks for the passkey, merges included. In Lite mode agents run as you on this computer, so a faulty or hijacked agent could approve its own work. In sbx mode this risk is much smaller.",
+  "settings.passkey.openUntil": "No passkey needed until {time}.",
+  "settings.passkey.save": "Save",
   "cards.label": "Under the office: a question, what happened, the work in progress",
   "cards.question": "A question for you",
   "cards.question.none": "No question waits on you.",

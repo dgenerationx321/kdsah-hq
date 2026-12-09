@@ -629,7 +629,7 @@ The main threat is an agent being steered by text it reads (PRD, repo files, web
 | ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | Prompt injection via PRD, repo, docs or web | Agents cannot merge, grant access, read secrets, create agents or change budgets; risky actions go through the user's Inbox |
 | Agent impersonating the lead                | Per-agent tokens; identity from token, never from a header                                                                  |
-| Agent approving its own work (Lite mode)    | Every approval needs the user's passkey with user verification, bound to the decision, payload and PR head; agents start only after a passkey exists; a passkey list changed outside HQ freezes approvals. Code running as the user can still patch HQ itself, so Lite is for trusted work and sbx is the hard boundary (ADR 0011) |
+| Agent approving its own work (Lite mode)    | Every approval needs the user's passkey with user verification, bound to the decision, payload and PR head; agents start only after a passkey exists; a passkey list changed outside HQ freezes approvals. Code running as the user can still patch HQ itself, so Lite is for trusted work and sbx is the hard boundary (ADR 0011). The user may let one confirmation last 15 min, 1 h or 8 h, or never ask; changing that always needs the passkey and the audit records how each decision passed (ADR 0082, OQ-36) |
 | Writing outside the task                    | `PreToolUse` file-scope check against task `files` and locks                                                                |
 | Pushing to the default branch               | Provider protection + pre-push hook + hook check                                                                            |
 | Token theft from the workspace              | sbx: git and AI tokens never enter the VM (only the agent's own HQ token, carrying only its powers; ADR 0019). Lite: credential helper, no token in env or files; issuance audited and limited, but code running as the user can still ask the helper (fine-grained single-repo token; ADR 0018) |
@@ -734,7 +734,7 @@ The wizard detects the OS, shows only that OS's commands, verifies each step wit
 3. Sandbox mode: sbx or Lite (with plain-language trade-off).
 4. Connect repo (local, URL, or new) and git credentials; offer default-branch protection.
 5. Connect AI accounts (Claude subscription / API key, ChatGPT / OpenAI key).
-6. Create your passkey: your fingerprint, face or device PIN approves every merge (agents start only after one exists, ADR 0011; OQ-29).
+6. Create your passkey: your fingerprint, face or device PIN approves every merge (agents start only after one exists, ADR 0011; OQ-29). Settings can let one confirmation last a while, or never ask (ADR 0082).
 7. Confirm the network domains of the detected stack (they are added only once confirmed, with the passkey; OQ-20, ADR 0064).
 8. Optional Telegram pairing.
 9. Optional test run: the lead adds one line (which the user can edit) to the README through a PR, proving the whole loop — the one task the lead may write, README only (OQ-32). It comes before the PRD so the lead is free.
@@ -1119,7 +1119,8 @@ The daemon binds to 127.0.0.1 only; browser calls carry the per-start browser to
 | GET    | `/api/limits`                            | UI                | Agents running on this machine and per AI account (ADR 0045) |
 | POST   | `/api/projects/:id/actions/:actionId`    | UI                | Resolve an Inbox item (approve, edit, deny + payload); needs a passkey approval (ADR 0011); budget and sign-in items are marked done with `approve` (ADR 0051) |
 | GET    | `/api/projects/:id/prs/:number/diff`     | UI                | The PR's diff at the head a merge approval binds to, with size limits (ADR 0051) |
-| POST   | `/api/approvals/options`                 | UI                | A passkey challenge bound to one decision, its payload and the PR head (ADR 0011); refused if the PR moved past the `head` the user saw (ADR 0051) |
+| POST   | `/api/approvals/options`                 | UI                | A passkey challenge bound to one decision, its payload and the PR head (ADR 0011); refused if the PR moved past the `head` the user saw (ADR 0051); `{ skip: true }` when the user's passkey window covers it (ADR 0082) |
+| GET/PUT | `/api/approvals/policy`                 | UI                | How long a passkey approval lasts and whether a window is open; a change always needs the passkey (ADR 0082) |
 | GET/POST | `/api/passkeys`, `/api/passkeys/options` | UI              | List / register passkeys (ADR 0011)                   |
 | POST   | `/api/passkeys/reset`                    | CLI (local token) | Stop every agent, then remove every passkey (ADR 0011) |
 | POST   | `/api/projects/:id/agents/:agentId/stop` | UI                | Stop one agent: it leaves the team, its task returns to todo with the branch kept, no replacement until the next approved team; not the lead (ADR 0044) |

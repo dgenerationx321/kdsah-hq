@@ -82,6 +82,35 @@ test("a widening change says why, and the passkey confirms it", async ({ page })
   expect(await passkey.signCount()).toBeGreaterThan(before);
 });
 
+test("how often the passkey is asked: a change is itself confirmed, never warns (ADR 0082)", async ({
+  page,
+}) => {
+  const passkey = await usePasskey(page);
+  await open(page);
+  const form = page.getByTestId("passkey-window");
+  await expect(form.getByRole("radio", { name: "Every time" })).toBeChecked();
+  const save = form.getByRole("button", { name: "Save" });
+  await expect(save).toBeDisabled();
+  await form.getByText("Never", { exact: true }).click();
+  await expect(form.getByRole("note")).toContainText("merges included");
+  await form.getByText("15 minutes", { exact: true }).click();
+  await expect(form.getByRole("note")).toHaveCount(0);
+  const before = await passkey.signCount();
+  await save.click();
+  await expect.poll(() => passkey.signCount()).toBeGreaterThan(before);
+  await expect(form.getByRole("radio", { name: "15 minutes" })).toBeChecked();
+  await expect(save).toBeDisabled();
+  await page.reload();
+  await expect(form.getByRole("radio", { name: "15 minutes" })).toBeChecked();
+  // Back to the default, so the next tests are asked for the passkey as before.
+  await form.getByText("Every time", { exact: true }).click();
+  const again = await passkey.signCount();
+  await save.click();
+  await expect.poll(() => passkey.signCount()).toBeGreaterThan(again);
+  await page.reload();
+  await expect(form.getByRole("radio", { name: "Every time" })).toBeChecked();
+});
+
 test("this computer: where agents run, and notifications with quiet hours", async ({ page }) => {
   await open(page);
   const sandbox = page.getByTestId("sandbox-mode");

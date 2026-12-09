@@ -8,7 +8,7 @@ import {
   type SettingsView,
 } from "@kdsah-hq/shared";
 import type { AgentSupervisor } from "../../agents/supervisor.js";
-import type { ApprovalService } from "../../approvals/approval-service.js";
+import type { WindowedApprovals } from "../../approvals/passkey-window.js";
 import type { ProjectRegistry } from "../../projects/registry.js";
 import { readFileSettings, settingsHash } from "../../projects/settings.js";
 
@@ -65,7 +65,7 @@ export const registerSettingsRoutes = (
   app: FastifyInstance,
   deps: {
     registry: ProjectRegistry;
-    approvals: ApprovalService;
+    approvals: WindowedApprovals;
     supervisor: AgentSupervisor | undefined;
   },
 ): void => {

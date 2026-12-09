@@ -2,7 +2,9 @@ import type { Writable } from "node:stream";
 import type { FastifyInstance } from "fastify";
 import { HqError, type Clock, type SecretStore } from "@kdsah-hq/shared";
 import { createAccountRepository, type AccountRepository } from "../accounts/repository.js";
-import { createApprovalService, type ApprovalService } from "../approvals/approval-service.js";
+import { createApprovalService } from "../approvals/approval-service.js";
+import { withPasskeyWindow, type WindowedApprovals } from "../approvals/passkey-window.js";
+import { readPasskeyWindow } from "../settings/machine.js";
 import { createPasskeyStore } from "../approvals/passkey-store.js";
 import { randomToken } from "../crypto.js";
 import { ensureHome, type HqHome } from "../home.js";
@@ -88,7 +90,7 @@ export interface RunningDaemon {
   /** Connected accounts (metadata in global.db, secrets in the SecretStore). */
   accounts: AccountRepository;
   /** Passkey approvals (ADR 0011). */
-  approvals: ApprovalService;
+  approvals: WindowedApprovals;
   globalDb: GlobalDb;
   registry: ProjectRegistry;
   supervisor: AgentSupervisor | undefined;
@@ -183,12 +185,16 @@ export const startDaemon = async (options: StartDaemonOptions): Promise<RunningD
       globalDb.close();
     });
     let boundPortForApprovals = 0;
-    const approvals = createApprovalService({
-      store: createPasskeyStore(globalDb),
-      clock,
-      port: () => boundPortForApprovals,
-      logger: logger.port,
-    });
+    // How long one passkey approval lasts is this machine's setting (OQ-36, ADR 0082).
+    const approvals = withPasskeyWindow(
+      createApprovalService({
+        store: createPasskeyStore(globalDb),
+        clock,
+        port: () => boundPortForApprovals,
+        logger: logger.port,
+      }),
+      { clock, window: () => readPasskeyWindow(home) },
+    );
     const secretStore = options.secretStore ?? createKeychainSecretStore({ registry: secrets });
     const accounts = createAccountRepository({ globalDb, secrets: secretStore, clock });
     const providers = options.providers ?? createProviderFactory({ accounts });

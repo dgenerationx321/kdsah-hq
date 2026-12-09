@@ -9,6 +9,7 @@ import { DataPanel } from "../components/Panel.js";
 import { Switch } from "../components/Switch.js";
 import { useHq, useHqState } from "../data/react.js";
 import { MachineForm } from "./settings/MachineForm.js";
+import { PasskeyWindowForm } from "./settings/PasskeyWindowForm.js";
 import { TelegramSection } from "./settings/TelegramSection.js";
 import { NetworkSection } from "./settings/NetworkSection.js";
 import { ProjectForm } from "./settings/ProjectForm.js";
@@ -132,6 +133,7 @@ export const Settings = ({ projectId }: { projectId: string }) => {
         // this file elsewhere, and the sandbox choice is read from the view itself.
         <MachineForm view={machine} onSaved={setMachine} />
       )}
+      <PasskeyWindowForm />
       <DataPanel title={t("settings.browser")}>
         <div className="flex flex-col gap-3">
           <p className="max-w-prose text-xs text-text-muted">{t("settings.browser.body")}</p>

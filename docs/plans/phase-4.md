@@ -98,3 +98,17 @@ Found later in the same run (Lite), all fixed and merged on 2026-12-08:
 - **Local test flake, kept as it is.** The ADR 0047 test "also on a full machine" sometimes fails at
   cleanup on this Windows machine (`EPERM` on its temp folder). The same commit passed 4 of 4 runs in
   another worktree, and the GitHub Windows runner passes it.
+
+## 7. Less approval friction (the user's requests, 2026-12-09)
+
+1. **Passkey window (OQ-36, ADR 0082).** Done in `feat/passkey-window`.
+   - Settings has "How often to ask for the passkey": every time, 15 min, 1 h, 8 h or never.
+   - Covered by unit tests (window, never, tamper, add-passkey) and an HTTP test (the local token alone
+     cannot switch it off; never is audited).
+2. **Office v2, next.** The office itself, not only the avatars, made like the user's reference:
+   - a 3/4 view with thick walls;
+   - a floor per room, many props, name pills with icons, a corridor;
+   - our colours (no purple), the spec's seven rooms.
+3. **Autopilot merge (OQ-37)**, then **questions to the lead first (OQ-38)**.
+
+Stopped at: passkey window implemented and tested; next, open its PR, then office v2.

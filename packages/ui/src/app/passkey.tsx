@@ -25,7 +25,7 @@ export interface PasskeyAction {
    */
   run<R>(
     request: ApprovalRequest,
-    send: (api: Api, proof: ApprovalProof) => Promise<R>,
+    send: (api: Api, proof: ApprovalProof | undefined) => Promise<R>,
   ): Promise<R | undefined>;
   reset(): void;
 }
@@ -45,7 +45,7 @@ export const usePasskeyAction = (): PasskeyAction => {
   const run = useCallback(
     async <R,>(
       request: ApprovalRequest,
-      send: (api: Api, proof: ApprovalProof) => Promise<R>,
+      send: (api: Api, proof: ApprovalProof | undefined) => Promise<R>,
     ): Promise<R | undefined> => {
       if (running.current) return undefined;
       const api = hq.api();

@@ -46,6 +46,18 @@ export const hi: Messages = {
   "office.zoomIn": "ज़ूम इन",
   "office.zoomOut": "ज़ूम आउट",
   "office.zoomFit": "पूरा ऑफ़िस",
+  "settings.passkey": "पासकी कितनी बार माँगें",
+  "settings.passkey.body":
+    "एक फ़ैसला पासकी से पक्का करने के बाद HQ कुछ समय तक नहीं पूछेगा। इसे बदलने के लिए एक बार पासकी लगेगी।",
+  "settings.passkey.always": "हर बार",
+  "settings.passkey.15m": "15 मिनट",
+  "settings.passkey.1h": "1 घंटा",
+  "settings.passkey.8h": "8 घंटे",
+  "settings.passkey.never": "कभी नहीं",
+  "settings.passkey.neverWarn":
+    "कभी नहीं चुनने पर किसी भी फ़ैसले पर पासकी नहीं माँगी जाएगी, मर्ज पर भी नहीं। Lite मोड में एजेंट इसी कंप्यूटर पर आपके नाम से चलते हैं, इसलिए कोई ख़राब या हैक हुआ एजेंट अपना ही काम मंज़ूर कर सकता है। sbx मोड में यह ख़तरा बहुत कम है।",
+  "settings.passkey.openUntil": "{time} तक पासकी की ज़रूरत नहीं।",
+  "settings.passkey.save": "सहेजें",
   "cards.label": "ऑफ़िस के नीचे: एक सवाल, क्या हुआ, चल रहा काम",
   "cards.question": "आपके लिए एक सवाल",
   "cards.question.none": "कोई सवाल आपका इंतज़ार नहीं कर रहा।",

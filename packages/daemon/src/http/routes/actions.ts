@@ -27,7 +27,7 @@ import {
   type TeamDecision,
 } from "../../actions/team.js";
 import type { AgentSupervisor } from "../../agents/supervisor.js";
-import type { ApprovalService } from "../../approvals/approval-service.js";
+import type { WindowedApprovals } from "../../approvals/passkey-window.js";
 import { actionBinding, openAction } from "../../approvals/binding.js";
 import type { HqHome } from "../../home.js";
 import type { ProjectRegistry } from "../../projects/registry.js";
@@ -155,7 +155,7 @@ export const registerActionRoutes = (
   app: FastifyInstance,
   registry: ProjectRegistry,
   supervisor: AgentSupervisor | undefined,
-  approvals: ApprovalService,
+  approvals: WindowedApprovals,
   clock: Clock,
   /** The machine's agent limit, for checking an edited team (§1.9). */
   machineMax: () => number,

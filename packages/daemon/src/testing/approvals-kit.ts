@@ -38,10 +38,13 @@ export const resolveAction = async (
   });
   // No challenge for a missing or resolved item: that answer is the result.
   if (!asked.ok) return asked;
-  const { challengeId, options } = (await asked.json()) as {
-    challengeId: string;
-    options: PublicKeyCredentialRequestOptionsJSON;
-  };
+  const answer = (await asked.json()) as
+    { challengeId: string; options: PublicKeyCredentialRequestOptionsJSON } | { skip: true };
+  // The user's passkey window covers it (ADR 0082): sent without a confirmation.
+  if ("skip" in answer) {
+    return h.api(daemon, `/api/projects/${projectId}/actions/${actionId}`, { body });
+  }
+  const { challengeId, options } = answer;
   return h.api(daemon, `/api/projects/${projectId}/actions/${actionId}`, {
     body: { ...body, approval: { challengeId, response: auth.assert(options) } },
   });
@@ -76,5 +79,29 @@ export const putSettings = async (
   return h.api(daemon, `/api/projects/${projectId}/settings`, {
     method: "PUT",
     body: { settings, ...extra, approval: { challengeId, response: auth.assert(options) } },
+  });
+};
+
+/** Sets how long a passkey approval lasts (ADR 0082), confirmed with `auth` when given. */
+export const putPasskeyWindow = async (
+  h: Harness,
+  daemon: RunningDaemon,
+  window: string,
+  auth?: TestAuthenticator,
+): Promise<Response> => {
+  if (auth === undefined) {
+    return h.api(daemon, "/api/approvals/policy", { method: "PUT", body: { window } });
+  }
+  const asked = await h.api(daemon, "/api/approvals/options", {
+    body: { purpose: "approval-policy", window },
+  });
+  if (!asked.ok) return asked;
+  const { challengeId, options } = (await asked.json()) as {
+    challengeId: string;
+    options: PublicKeyCredentialRequestOptionsJSON;
+  };
+  return h.api(daemon, "/api/approvals/policy", {
+    method: "PUT",
+    body: { window, approval: { challengeId, response: auth.assert(options) } },
   });
 };
