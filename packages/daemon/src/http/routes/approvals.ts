@@ -4,6 +4,7 @@ import type { RegistrationResponseJSON } from "@simplewebauthn/server";
 import { wideningChanges } from "@kdsah-hq/core";
 import {
   ApprovalProofSchema,
+  PasskeyWindowSchema,
   HqError,
   ProjectSettingsSchema,
   hqErrorFromZod,
@@ -11,7 +12,7 @@ import {
   ResolveDecisionSchema,
   StackDomainDecisionSchema,
 } from "@kdsah-hq/shared";
-import type { ApprovalService } from "../../approvals/approval-service.js";
+import type { WindowedApprovals } from "../../approvals/passkey-window.js";
 import { actionBinding, openAction } from "../../approvals/binding.js";
 import type { AgentSupervisor } from "../../agents/supervisor.js";
 import type { ProjectRegistry } from "../../projects/registry.js";
@@ -61,6 +62,8 @@ const ApprovalOptionsBody = z.union([
       .optional(),
   }),
   z.strictObject({ purpose: z.literal("add-passkey") }),
+  // Changing how long a passkey approval lasts (OQ-36, ADR 0082): always the passkey.
+  z.strictObject({ purpose: z.literal("approval-policy"), window: PasskeyWindowSchema }),
   // A settings change that widens what HQ may do (ADR 0043).
   z.strictObject({
     projectId: z.string().min(1).max(100),
@@ -74,6 +77,11 @@ const ApprovalOptionsBody = z.union([
     decisions: z.array(StackDomainDecisionSchema).min(1).max(200),
   }),
 ]);
+
+const PutApprovalPolicyBody = z.strictObject({
+  window: PasskeyWindowSchema,
+  approval: ApprovalProofSchema.optional(),
+});
 
 const parse = <T>(schema: z.ZodType<T>, body: unknown, what: string): T => {
   const parsed = schema.safeParse(body);
@@ -89,7 +97,7 @@ const parse = <T>(schema: z.ZodType<T>, body: unknown, what: string): T => {
 export const registerApprovalRoutes = (
   app: FastifyInstance,
   deps: {
-    approvals: ApprovalService;
+    approvals: WindowedApprovals;
     registry: ProjectRegistry;
     supervisor: AgentSupervisor | undefined;
     stack?: StackService;
@@ -127,6 +135,9 @@ export const registerApprovalRoutes = (
     if ("purpose" in body && body.purpose === "add-passkey") {
       return approvals.approvalOptions({ kind: "add-passkey" });
     }
+    if ("purpose" in body && body.purpose === "approval-policy") {
+      return approvals.approvalOptions({ kind: "approval-policy", window: body.window });
+    }
     if ("purpose" in body && body.purpose === "stack-domains") {
       const project = registry.get(body.projectId);
       if (stack === undefined) {
@@ -159,6 +170,23 @@ export const registerApprovalRoutes = (
       });
     }
     return approvals.approvalOptions(binding);
+  });
+
+  // How long one passkey approval lasts (OQ-36, ADR 0082): the setting and whether a window is open.
+  app.get("/api/approvals/policy", () => approvals.windowState());
+
+  // Changing it always needs the passkey, so no agent can turn the passkey off for the user.
+  app.put("/api/approvals/policy", async (request) => {
+    const body = parse(PutApprovalPolicyBody, request.body, "The passkey setting");
+    await approvals.verify(body.approval, { kind: "approval-policy", window: body.window });
+    const saved = approvals.setWindow(body.window);
+    if (saved) request.log.info({ window: body.window }, "passkey window changed");
+    else
+      request.log.warn(
+        { window: body.window },
+        "passkey window changed for this run only: settings.json could not be written",
+      );
+    return approvals.windowState();
   });
 
   // Recovery when every passkey is lost: stop every agent first, so none can register its own.

@@ -1,6 +1,7 @@
 import type {
   ApprovalProof,
   JsonValue,
+  PasskeyWindow,
   ProjectSettings,
   ResolveDecision,
   StackDomainDecision,
@@ -26,7 +27,9 @@ export type ApprovalRequest =
     }
   | { purpose: "add-passkey" }
   | { projectId: string; purpose: "settings"; settings: ProjectSettings }
-  | { projectId: string; purpose: "stack-domains"; decisions: StackDomainDecision[] };
+  | { projectId: string; purpose: "stack-domains"; decisions: StackDomainDecision[] }
+  /** Changing how long a passkey approval lasts (ADR 0082): always confirmed. */
+  | { purpose: "approval-policy"; window: PasskeyWindow };
 
 /** A passkey as `GET /api/passkeys` lists it. */
 export interface PasskeySummary {
@@ -208,11 +211,16 @@ export const confirmWithPasskey = async (
   api: Api,
   request: ApprovalRequest,
   credentials: Credentials = browserCredentials(),
-): Promise<ApprovalProof> => {
-  const { challengeId, options } = await api.send<{
-    challengeId: string;
-    options: RequestOptionsJSON;
-  }>("POST", "/api/approvals/options", request);
+  /** Called once a challenge came back, before the device is asked (may throw to stop). */
+  onChallenge: () => void = () => undefined,
+): Promise<ApprovalProof | undefined> => {
+  const answer = await api.send<
+    { challengeId: string; options: RequestOptionsJSON } | { skip: true }
+  >("POST", "/api/approvals/options", request);
+  // The user's passkey window (or "never") covers this decision: no prompt, no proof (ADR 0082).
+  if ("skip" in answer) return undefined;
+  const { challengeId, options } = answer;
+  onChallenge();
   const credential = await credentials.get({ publicKey: toRequestOptions(options) });
   if (credential === null) throw new Error("The device returned no passkey");
   return {

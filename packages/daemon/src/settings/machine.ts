@@ -6,6 +6,7 @@ import {
   SETTINGS_JSON_VERSION,
   SettingsJsonSchema,
   type MachineSettingsView,
+  type PasskeyWindow,
   type SettingsJson,
 } from "@kdsah-hq/shared";
 import type { HqHome } from "../home.js";
@@ -66,5 +67,19 @@ export const readTelegramPairing = (home: HqHome): SettingsJson["telegram"] => {
     return parseSettingsJson(readFileSync(path, "utf8")).telegram;
   } catch {
     return undefined;
+  }
+};
+
+/**
+ * How long one passkey approval lasts on this machine (OQ-36, ADR 0082). A file that cannot be read
+ * counts as "every time": a broken setting never removes the passkey.
+ */
+export const readPasskeyWindow = (home: HqHome): PasskeyWindow => {
+  const path = pathOf(home);
+  if (!existsSync(path)) return "always";
+  try {
+    return parseSettingsJson(readFileSync(path, "utf8")).approvals?.passkeyWindow ?? "always";
+  } catch {
+    return "always";
   }
 };

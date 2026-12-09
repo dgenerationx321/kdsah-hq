@@ -4,7 +4,7 @@ import type { AccountRepository } from "../accounts/repository.js";
 import { defaultMachineMax } from "../agents/scheduling.js";
 import { limitsView } from "../projects/lobby.js";
 import type { AgentSupervisor } from "../agents/supervisor.js";
-import type { ApprovalService } from "../approvals/approval-service.js";
+import type { WindowedApprovals } from "../approvals/passkey-window.js";
 import type { HqHome } from "../home.js";
 import { registerHookRoutes } from "../hooks/route.js";
 import { registerMcpRoutes } from "../mcp/route.js";
@@ -46,7 +46,7 @@ export interface ServerDeps {
   port: () => number;
   registry: ProjectRegistry;
   /** Passkey approvals for every approval point (ADR 0011). */
-  approvals: ApprovalService;
+  approvals: WindowedApprovals;
   /** Connected accounts (`POST`/`GET /api/accounts`). */
   accounts: AccountRepository;
   /** HQ's home folder (the guard keeps agents out of it and finds their workspaces). */

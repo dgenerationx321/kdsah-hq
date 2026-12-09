@@ -7,6 +7,8 @@ import type { HqError, RegisterProjectResult } from "@kdsah-hq/shared";
 import type { AgentWiring } from "../agents/supervisor.js";
 import { createAgentWorld, fixtureEvent } from "../testing/agent-world.js";
 import { createHarness } from "../testing/harness.js";
+import { updateMachineSettings } from "../settings/machine.js";
+import { putPasskeyWindow, putSettings } from "../testing/approvals-kit.js";
 import { createTestAuthenticator } from "../testing/test-authenticator.js";
 
 let h = createHarness();
@@ -60,6 +62,63 @@ describe("passkey approvals over HTTP", () => {
     // The user's real passkey does approve it (the merge itself fails later: no provider wired).
     const real = await w.resolve(actionId, { decision: "approve" });
     expect(real.status).not.toBe(403);
+  });
+
+  it("skips the passkey only after the user chose a window with the passkey (ADR 0082)", async () => {
+    const w = await createAgentWorld(h, { agents: fakeWiring({ alive: false }).wiring });
+    const actionId = openMerge(w);
+    const url = `/api/projects/${w.project.id}/actions/${actionId}`;
+    // The local token alone (what a Lite agent can read) cannot switch the passkey off.
+    expect((await putPasskeyWindow(h, w.daemon, "never")).status).toBe(403);
+    expect((await h.api(w.daemon, url, { body: { decision: "approve" } })).status).toBe(403);
+    // The user's passkey can.
+    const set = await putPasskeyWindow(h, w.daemon, "never", w.passkey);
+    expect(set.status).toBe(200);
+    expect(await set.json()).toEqual({ window: "never" });
+    const asked = await h.api(w.daemon, "/api/approvals/options", {
+      body: { projectId: w.project.id, actionId, decision: "approve" },
+    });
+    expect(await asked.json()).toEqual({ skip: true });
+    // The merge is let through (it fails later only because no provider is wired), and audited.
+    expect((await h.api(w.daemon, url, { body: { decision: "approve" } })).status).not.toBe(403);
+    const audit = [...w.runtime.store.since(0)].flatMap((e) =>
+      e.type === "approval.confirmed" ? [e.passkeyId] : [],
+    );
+    expect(audit).toContain("policy:never");
+    // Changing it back still needs the passkey.
+    expect((await putPasskeyWindow(h, w.daemon, "always")).status).toBe(403);
+  });
+
+  it("ignores a settings file edited while HQ runs: the setting is pinned (ADR 0082)", async () => {
+    const w = await createAgentWorld(h, { agents: fakeWiring({ alive: false }).wiring });
+    const actionId = openMerge(w);
+    // What a Lite agent can do: write "never" into ~/.kdsah-hq/settings.json behind HQ's back.
+    updateMachineSettings(w.home, { approvals: { passkeyWindow: "never" } });
+    const asked = await h.api(w.daemon, "/api/approvals/options", {
+      body: { projectId: w.project.id, actionId, decision: "approve" },
+    });
+    expect(await asked.json()).toHaveProperty("challengeId");
+    const url = `/api/projects/${w.project.id}/actions/${actionId}`;
+    expect((await h.api(w.daemon, url, { body: { decision: "approve" } })).status).toBe(403);
+    expect(await (await h.api(w.daemon, "/api/approvals/policy")).json()).toEqual({
+      window: "always",
+    });
+  });
+
+  it("lets a widening settings change through under never, and audits it (ADR 0082)", async () => {
+    const w = await createAgentWorld(h, { agents: fakeWiring({ alive: false }).wiring });
+    expect((await putPasskeyWindow(h, w.daemon, "never", w.passkey)).status).toBe(200);
+    const view = (await (
+      await h.api(w.daemon, `/api/projects/${w.project.id}/settings`)
+    ).json()) as {
+      settings: { mode: string };
+    };
+    const wider = { ...view.settings, mode: "autopilot" };
+    expect((await putSettings(h, w.daemon, w.project.id, wider)).status).toBe(200);
+    const audit = [...w.runtime.store.since(0)].flatMap((e) =>
+      e.type === "approval.confirmed" ? [`${e.scope}:${e.passkeyId}`] : [],
+    );
+    expect(audit).toContain("settings:policy:never");
   });
 
   it("lets the first passkey be added only while no agent runs", async () => {

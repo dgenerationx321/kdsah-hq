@@ -132,8 +132,28 @@ describe("ceremonies", () => {
     const proof = await confirmWithPasskey(api, request, credentials);
     expect(calls).toEqual([{ path: "/api/approvals/options", body: request }]);
     expect(asked).toHaveLength(1);
-    expect(proof.challengeId).toBe("apr_1");
-    expect(proof.response.response.signature).toBe("-vv8");
+    expect(proof?.challengeId).toBe("apr_1");
+    expect(proof?.response.response.signature).toBe("-vv8");
+  });
+
+  it("asks the device nothing when the user's passkey window covers the decision (ADR 0082)", async () => {
+    let asked = 0;
+    const api = {
+      send: () => Promise.resolve({ skip: true }),
+    } as unknown as Parameters<typeof confirmWithPasskey>[0];
+    const credentials = {
+      get: () => {
+        asked += 1;
+        return Promise.resolve(null);
+      },
+    } as unknown as Credentials;
+    const proof = await confirmWithPasskey(
+      api,
+      { projectId: "shop", actionId: "act_1", decision: "approve" },
+      credentials,
+    );
+    expect(proof).toBeUndefined();
+    expect(asked).toBe(0);
   });
 
   it("adds the first passkey directly, and a later one only after an existing passkey confirms", async () => {

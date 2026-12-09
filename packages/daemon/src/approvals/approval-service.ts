@@ -37,7 +37,9 @@ export type ApprovalBinding =
   /** A settings change that widens what HQ may do (ADR 0043): from exactly these settings to those. */
   | { kind: "settings"; projectId: string; fromHash: string; toHash: string }
   /** Decisions on detected stack domains that allow at least one (OQ-20, ADR 0065). */
-  | { kind: "stack-domains"; projectId: string; decisionsHash: string };
+  | { kind: "stack-domains"; projectId: string; decisionsHash: string }
+  /** Changing how long a passkey approval lasts (ADR 0082): always confirmed with the passkey. */
+  | { kind: "approval-policy"; window: string };
 
 export type { ApprovalProof };
 
@@ -93,6 +95,8 @@ const bindingKey = (b: ApprovalBinding): string => {
       return ["settings", b.projectId, b.fromHash, b.toHash].join("\u0000");
     case "stack-domains":
       return ["stack-domains", b.projectId, b.decisionsHash].join("\u0000");
+    case "approval-policy":
+      return ["approval-policy", b.window].join("\u0000");
     case "action":
       return ["action", b.projectId, b.actionId, b.decision, b.payloadHash, b.head ?? ""].join(
         "\u0000",
@@ -342,7 +346,9 @@ export const createApprovalService = (deps: {
             ? "This settings change"
             : binding.kind === "stack-domains"
               ? "Allowing these domains"
-              : "Adding a passkey";
+              : binding.kind === "approval-policy"
+                ? "Changing how long a passkey approval lasts"
+                : "Adding a passkey";
       if (service.tampered()) throw tamperError();
       if (proof === undefined) throw required(what);
       const entry = pending.get(proof.challengeId);

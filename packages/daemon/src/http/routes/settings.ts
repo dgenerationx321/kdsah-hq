@@ -8,7 +8,7 @@ import {
   type SettingsView,
 } from "@kdsah-hq/shared";
 import type { AgentSupervisor } from "../../agents/supervisor.js";
-import type { ApprovalService } from "../../approvals/approval-service.js";
+import type { WindowedApprovals } from "../../approvals/passkey-window.js";
 import type { ProjectRegistry } from "../../projects/registry.js";
 import { readFileSettings, settingsHash } from "../../projects/settings.js";
 
@@ -65,7 +65,7 @@ export const registerSettingsRoutes = (
   app: FastifyInstance,
   deps: {
     registry: ProjectRegistry;
-    approvals: ApprovalService;
+    approvals: WindowedApprovals;
     supervisor: AgentSupervisor | undefined;
   },
 ): void => {
@@ -102,7 +102,9 @@ export const registerSettingsRoutes = (
     const widening = wideningChanges(from, to);
     let passkeyId: string | undefined;
     if (widening.length > 0) {
-      if (body.approval === undefined) {
+      const binding = settingsBinding(project.id, from, to);
+      // Without a proof only the user's passkey window may let it through (ADR 0082).
+      if (body.approval === undefined && !approvals.skips(binding)) {
         throw new HqError(
           "APPROVAL_REQUIRED",
           `These changes need your passkey: ${widening.join("; ")}`,
@@ -111,10 +113,7 @@ export const registerSettingsRoutes = (
           },
         );
       }
-      ({ passkeyId } = await approvals.verify(
-        body.approval,
-        settingsBinding(project.id, from, to),
-      ));
+      ({ passkeyId } = await approvals.verify(body.approval, binding));
     }
     // Another change landed while the passkey was asked: this one was measured against old settings.
     if (settingsHash(currentSettings(registry, project.id)) !== settingsHash(from)) {
