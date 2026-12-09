@@ -61,7 +61,15 @@ export type FurnitureKind =
   | "gate"
   | "mainSign"
   | "costMeter"
-  | "clock";
+  | "clock"
+  /** Office v2 (V2): the war room's meeting table, the lounge's fridge and water cooler. */
+  | "meetingTable"
+  | "fridge"
+  | "waterCooler"
+  /**
+   * Decor hung on a wall tile (never walked on): 0 a chart screen, 1 a notice board, 2 to 4 pictures.
+   */
+  | "wallDecor";
 
 export interface Furniture {
   kind: FurnitureKind;

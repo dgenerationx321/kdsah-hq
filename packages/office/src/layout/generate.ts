@@ -36,6 +36,9 @@ const BLOCKS: ReadonlySet<FurnitureKind> = new Set([
   "serverRack",
   "lectern",
   "inboxDesk",
+  "meetingTable",
+  "fridge",
+  "waterCooler",
 ]);
 
 export interface LayoutInput {
@@ -158,6 +161,14 @@ export const generateLayout = (input: LayoutInput): Layout => {
     }
   }
   put("costMeter", dev.rect.x + Math.floor(devW / 2) - 3, 10);
+  // Pictures along the dev floor's north wall (Office v2), clear of its doors and the cost meter.
+  for (const [dx, v] of [
+    [4, 2],
+    [12, 3],
+    [16, 4],
+  ] as const) {
+    if (dx < devW - 2) put("wallDecor", dev.rect.x + dx, 10, v);
+  }
 
   // Named spots, set before decor so no plant ever stands on or beside one.
   const whiteboard = [
@@ -190,10 +201,13 @@ export const generateLayout = (input: LayoutInput): Layout => {
         (tiles[at(p.x, p.y)] !== TileKind.door && !keep.has(at(p.x, p.y))),
     );
 
-  // War room: the whiteboard on the north wall, a rug, plants in free corners.
+  // War room: the whiteboard on the north wall, a meeting table (four wide, leaving the door's side free
+  // so the way to the whiteboard stays open), a chart screen on the wall, plants in free corners.
   put("whiteboard", war.rect.x + 1, war.rect.y, 0, Math.min(4, warW - 2), 1);
   const warDecor = stream("war");
-  put("rug", war.rect.x + 1, war.rect.y + 2, warDecor.int(3), Math.min(5, warW - 2), 2);
+  warDecor.int(3); // the old rug's draw, kept so the corners' plants stay where they were
+  put("meetingTable", war.rect.x + 1, war.rect.y + 2, 0, Math.min(4, warW - 4), 2);
+  put("wallDecor", war.rect.x + warW - 3, war.rect.y - 1, 0);
   decorCorners(warDecor, war.rect, clear, put, { skipTopLeft: true });
   // The gate rooms.
   const gateDecor = stream("gates");
@@ -202,14 +216,25 @@ export const generateLayout = (input: LayoutInput): Layout => {
   put("serverRack", sec.rect.x + 2, sec.rect.y, 1);
   put("lectern", center(rev.rect), rev.rect.y + 1, 0);
   put("shelf", rev.rect.x, rev.rect.y, gateDecor.int(3));
+  // Wall decor over the gate rooms (Office v2): a notice board in QA, pictures in Security and Review.
+  put("wallDecor", qa.rect.x + qa.rect.w - 1, 0, 1);
+  put("wallDecor", sec.rect.x + sec.rect.w - 2, 0, 2);
+  put("wallDecor", center(rev.rect) - 1, 0, 3);
   // User's desk and inbox.
   put("inboxDesk", user.rect.x + 2, user.rect.y + 1, 0, 2, 1);
   put("plant", user.rect.x + user.rect.w - 1, user.rect.y, stream("user").int(3));
+  put("wallDecor", user.rect.x + user.rect.w - 2, user.rect.y - 1, 4);
   // Chai lounge: the counter right of the door (the tile below a door stays free), a clock on the north
   // wall, sofa seats along the south wall, a rug.
   const loungeDecor = stream("lounge");
   put("chaiCounter", lounge.rect.x + lounge.rect.w - 3, lounge.rect.y, 0, 3, 1);
-  put("clock", lounge.rect.x + 1, lounge.rect.y - 1);
+  // Above the free tile left of the door, clear of the fridge and the water cooler below.
+  put("clock", lounge.rect.x + 2, lounge.rect.y - 1);
+  // A fridge and a water cooler left of the door's free tile (Office v2).
+  if (loungeDoor.x - lounge.rect.x >= 3) {
+    put("fridge", lounge.rect.x, lounge.rect.y, 0);
+    put("waterCooler", lounge.rect.x + 1, lounge.rect.y, 0);
+  }
   const seatY = lounge.rect.y + lounge.rect.h - 1;
   const sofaSeats: Point[] = [];
   for (let x = lounge.rect.x + 1; x < lounge.rect.x + lounge.rect.w - 1; x += 1) {

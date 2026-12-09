@@ -105,7 +105,12 @@ export const roomFrames = (layout: Layout, x: number, y: number): RoomPiece[] =>
     if (!isWall(layout, x, y + 1) && !isBelt(layout, x, y + 1)) {
       const facing = facingRoom(layout, x, y + 1);
       const variant = String(Math.floor(roomNoise(x, y, 12) * FACE_VARIANTS));
-      const frame = `room2:face:${WAINSCOT_OF[facing]}:${faceKind(x, y)}:${variant}`;
+      const hangs = layout.furniture.some(
+        (f) => (f.kind === "wallDecor" || f.kind === "clock") && f.x === x && f.y === y,
+      );
+      // Decor hangs on a plain stretch of wall: no window or lamp behind it.
+      const look = hangs ? "plain" : faceKind(x, y);
+      const frame = `room2:face:${WAINSCOT_OF[facing]}:${look}:${variant}`;
       return [{ frame, pass: 1, dy: 0 }];
     }
     const pieces: RoomPiece[] = [{ frame: "room2:cap", pass: 0, dy: 0 }];

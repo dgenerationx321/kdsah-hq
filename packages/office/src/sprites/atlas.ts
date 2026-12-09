@@ -35,6 +35,26 @@ import {
   wallFaceImage,
   type Wainscot,
 } from "./room-art.js";
+import {
+  bookshelfImage,
+  chaiCounterImage,
+  chartScreenImage,
+  clockImage,
+  fridgeImage,
+  inboxDeskImage,
+  lecternImage,
+  meetingTableImage,
+  noticeBoardImage,
+  pictureImage,
+  PROP_WIDTHS,
+  rugImage,
+  RUG_SIZES,
+  serverRackImage,
+  sofaImage,
+  testBenchImage,
+  waterCoolerImage,
+  whiteboardImage,
+} from "./room-props.js";
 
 /** Every frame packed into one RGBA image (§1.16: one texture atlas), with each frame's rectangle. */
 export interface Atlas {
@@ -162,6 +182,37 @@ export const officeImages = (): Record<string, PixelImage> => {
   images["room2:door:along"] = doorImage(false);
   images["room2:shade:top"] = floorShadeImage("top");
   images["room2:shade:left"] = floorShadeImage("left");
+  // Office v2 props (§8, V2), drawn at half scale.
+  for (const n of PROP_WIDTHS.whiteboard)
+    images[`prop2:whiteboard:${String(n)}`] = whiteboardImage(n);
+  for (const n of PROP_WIDTHS.meetingTable)
+    images[`prop2:meetingTable:${String(n)}`] = meetingTableImage(n);
+  for (const n of PROP_WIDTHS.testBench) images[`prop2:testBench:${String(n)}`] = testBenchImage(n);
+  for (const n of PROP_WIDTHS.chaiCounter)
+    images[`prop2:chaiCounter:${String(n)}`] = chaiCounterImage(n);
+  for (let v = 0; v < 2; v += 1) images[`prop2:serverRack:${String(v)}`] = serverRackImage(v);
+  for (let v = 0; v < 3; v += 1) images[`prop2:shelf:${String(v)}`] = bookshelfImage(v);
+  images["prop2:lectern"] = lecternImage();
+  images["prop2:inboxDesk"] = inboxDeskImage();
+  images["prop2:fridge"] = fridgeImage();
+  images["prop2:waterCooler"] = waterCoolerImage();
+  images["prop2:clock"] = clockImage();
+  images["prop2:wallDecor:0"] = chartScreenImage();
+  images["prop2:wallDecor:1"] = noticeBoardImage();
+  for (let v = 0; v < 3; v += 1) images[`prop2:wallDecor:${String(v + 2)}`] = pictureImage(v);
+  for (let v = 0; v < 2; v += 1) {
+    for (const ends of ["", "L", "R", "LR"]) {
+      images[`prop2:sofa:${String(v)}:${ends}`] = sofaImage(
+        v,
+        ends.includes("L"),
+        ends.includes("R"),
+      );
+    }
+  }
+  for (const [w, h] of RUG_SIZES) {
+    for (let v = 0; v < 3; v += 1)
+      images[`prop2:rug:${String(w)}x${String(h)}:${String(v)}`] = rugImage(w, h, v);
+  }
   return images;
 };
 
@@ -190,6 +241,14 @@ export const furnitureFrame = (f: Furniture): string => {
     case "mainSign":
     case "clock":
       return `prop:${f.kind}`;
+    // Office v2 kinds have only 2x art: the room layer draws them at half scale through `propPiece`.
+    case "meetingTable":
+      return `prop2:meetingTable:${String(f.w)}`;
+    case "fridge":
+    case "waterCooler":
+      return `prop2:${f.kind}`;
+    case "wallDecor":
+      return `prop2:wallDecor:${v}`;
   }
 };
 

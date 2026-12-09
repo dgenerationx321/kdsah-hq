@@ -1,6 +1,7 @@
 import { Container, Sprite } from "pixi.js";
 import { TILE, TileKind, type Layout } from "../layout/types.js";
 import { furnitureFrame } from "../sprites/atlas.js";
+import { propPiece } from "./props.js";
 import { roomFrames } from "./room-plan.js";
 import type { OfficeTextures } from "./textures.js";
 
@@ -59,6 +60,15 @@ export const buildStaticLayer = (
       const s = new Sprite(textures.frame(deskFrame(Math.max(0, i))));
       s.scale.set(HALF);
       s.position.set(f.x * TILE, f.y * TILE - 4);
+      layer.addChild(s);
+      continue;
+    }
+    // Office v2 props (§8, V2): the redesign's scale, placed by `propPiece`.
+    const piece = propPiece(f, layout);
+    if (piece !== undefined) {
+      const s = new Sprite(textures.frame(piece.frame));
+      s.scale.set(HALF);
+      s.position.set(piece.x, piece.y);
       layer.addChild(s);
       continue;
     }

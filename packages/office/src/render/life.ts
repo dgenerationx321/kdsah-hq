@@ -382,7 +382,8 @@ export const createLife = (stage: Stage): Life => {
     }
     ticks.forEach((t, i) => {
       t.visible = i < shown;
-      if (board !== undefined) t.position.set(board.x * TILE + 2 + i * 7, board.y * TILE - 2);
+      // On the board's lower half (Office v2 hangs the board on the wall above its row, props.ts).
+      if (board !== undefined) t.position.set(board.x * TILE + 2 + i * 7, board.y * TILE - 10);
     });
     dot.visible = s.inboxDot;
     dot.position.set(l.spots.inboxDesk.x * TILE + 8, l.spots.inboxDesk.y * TILE - 6);
