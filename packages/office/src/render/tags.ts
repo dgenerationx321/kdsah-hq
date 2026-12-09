@@ -161,6 +161,11 @@ export const createTagLayer = (opts: {
   const declutter = (): void => {
     const shown: { x0: number; y0: number; x1: number; y1: number }[] = [];
     for (const [kind, sprite] of roomSprites) {
+      // Not placed yet (no room of that kind in this layout): not on show, never in the way.
+      if (!roomAnchor.has(kind)) {
+        sprite.visible = false;
+        continue;
+      }
       const w = roomWidth.get(kind) ?? 0;
       const box = {
         x0: sprite.x - 2,

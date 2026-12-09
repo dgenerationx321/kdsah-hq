@@ -11,6 +11,7 @@ import {
 } from "./agents.js";
 import { AGENT_FRAMES, PROP_ART } from "./art.js";
 import { buildOfficeAtlas, furnitureFrame, officeImages, packAtlas } from "./atlas.js";
+import { BUBBLE_H, BUBBLE_KINDS, BUBBLE_W } from "./bubbles.js";
 import { blank, paint } from "./image.js";
 import { VARIANTS } from "./palette.js";
 
@@ -114,5 +115,12 @@ describe("atlas", () => {
     const i = (r.y * packed.w + r.x) * 4;
     expect([...packed.data.subarray(i, i + 8)]).toEqual([255, 0, 0, 255, 255, 0, 0, 255]);
     expect(buildOfficeAtlas().frames).toEqual(buildOfficeAtlas().frames);
+  });
+
+  it("draws every office v2 bubble at its size (ADR 0088)", () => {
+    const images = officeImages();
+    for (const kind of BUBBLE_KINDS) {
+      expect(images[`bubble2:${kind}`], kind).toMatchObject({ w: BUBBLE_W, h: BUBBLE_H });
+    }
   });
 });
