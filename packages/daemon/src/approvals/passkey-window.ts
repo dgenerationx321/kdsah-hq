@@ -33,10 +33,11 @@ export type WindowedApprovals = Omit<ApprovalService, "approvalOptions"> & {
   /** The setting and whether a window is open now. */
   windowState(): PasskeyWindowState;
   /**
-   * Changes the setting (the caller has verified the passkey for exactly this value), saves it and
-   * closes any open window.
+   * Changes the setting (the caller has verified the passkey for exactly this value) and closes any
+   * open window, then saves it. The change holds in this run even when the file cannot be written
+   * (false), so a broken settings file never keeps the user from asking for the passkey again.
    */
-  setWindow(window: PasskeyWindow): void;
+  setWindow(window: PasskeyWindow): boolean;
 };
 
 export const withPasskeyWindow = (
@@ -104,8 +105,13 @@ export const withPasskeyWindow = (
       return { window: setting, ...(open ? { openUntil: new Date(openUntil).toISOString() } : {}) };
     },
     setWindow(window) {
-      deps.persist(window);
       forget(window);
+      try {
+        deps.persist(window);
+        return true;
+      } catch {
+        return false;
+      }
     },
   };
 };

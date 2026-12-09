@@ -185,7 +185,15 @@ export const startDaemon = async (options: StartDaemonOptions): Promise<RunningD
       globalDb.close();
     });
     let boundPortForApprovals = 0;
-    // How long one passkey approval lasts is this machine's setting (OQ-36, ADR 0082).
+    // How long one passkey approval lasts is this machine's setting (OQ-36, ADR 0082). Anything but
+    // "every time" is said in the log at each start: the file is read only now.
+    const initialWindow = readPasskeyWindow(home);
+    if (initialWindow !== "always") {
+      logger.port.warn(
+        { window: initialWindow },
+        "passkey approvals last longer than one decision",
+      );
+    }
     const approvals = withPasskeyWindow(
       createApprovalService({
         store: createPasskeyStore(globalDb),
@@ -195,7 +203,7 @@ export const startDaemon = async (options: StartDaemonOptions): Promise<RunningD
       }),
       {
         clock,
-        initial: readPasskeyWindow(home),
+        initial: initialWindow,
         persist: (window) => {
           updateMachineSettings(home, { approvals: { passkeyWindow: window } });
         },

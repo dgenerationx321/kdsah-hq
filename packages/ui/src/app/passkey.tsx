@@ -31,6 +31,12 @@ export interface PasskeyAction {
   reset(): void;
 }
 
+/** HQ refused because this decision needs a passkey confirmation (not any other refusal). */
+const needsConfirmation = (e: unknown): boolean =>
+  e instanceof ApiError &&
+  e.code === "APPROVAL_REQUIRED" &&
+  e.message.endsWith("needs a passkey confirmation");
+
 /** This browser cannot answer a challenge HQ asked for. */
 class Unsupported extends Error {
   constructor(readonly support: Exclude<PasskeySupport, "ok">) {
@@ -81,7 +87,7 @@ export const usePasskeyAction = (): PasskeyAction => {
           answer = await send(api, proof);
         } catch (e) {
           // The window ended between the two calls: ask once more, now with a confirmation.
-          if (proof !== undefined || !(e instanceof ApiError) || e.code !== "APPROVAL_REQUIRED") {
+          if (proof !== undefined || !needsConfirmation(e)) {
             throw e;
           }
           const again = await confirm();

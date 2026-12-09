@@ -101,6 +101,30 @@ describe("passkey window (OQ-36, ADR 0082)", () => {
     await expect(t.approvals.verify(undefined, action)).rejects.toThrow();
   });
 
+  it("holds a stricter setting in this run even when the file cannot be written", async () => {
+    let now = 0;
+    const approvals = withPasskeyWindow(
+      {
+        hasPasskey: () => true,
+        tampered: () => false,
+        verify: (p: unknown) =>
+          p === undefined
+            ? Promise.reject(new Error("passkey required"))
+            : Promise.resolve({ passkeyId: "pk_1" }),
+      } as unknown as ApprovalService,
+      {
+        initial: "never",
+        persist: () => {
+          throw new Error("settings.json is broken");
+        },
+        clock: { now: () => new Date((now += 1)) },
+      },
+    );
+    expect(approvals.setWindow("always")).toBe(false);
+    expect(approvals.windowState()).toEqual({ window: "always" });
+    await expect(approvals.verify(undefined, action)).rejects.toThrow();
+  });
+
   it("goes back to every time when every passkey is reset", async () => {
     const t = setup("never");
     t.approvals.reset();

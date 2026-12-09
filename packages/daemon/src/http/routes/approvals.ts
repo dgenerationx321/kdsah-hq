@@ -179,8 +179,13 @@ export const registerApprovalRoutes = (
   app.put("/api/approvals/policy", async (request) => {
     const body = parse(PutApprovalPolicyBody, request.body, "The passkey setting");
     await approvals.verify(body.approval, { kind: "approval-policy", window: body.window });
-    approvals.setWindow(body.window);
-    request.log.info({ window: body.window }, "passkey window changed");
+    const saved = approvals.setWindow(body.window);
+    if (saved) request.log.info({ window: body.window }, "passkey window changed");
+    else
+      request.log.warn(
+        { window: body.window },
+        "passkey window changed for this run only: settings.json could not be written",
+      );
     return approvals.windowState();
   });
 
