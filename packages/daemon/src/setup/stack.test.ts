@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { PublicKeyCredentialRequestOptionsJSON } from "@simplewebauthn/server";
 import { parseEvent, type RegisterProjectResult, type StackView } from "@kdsah-hq/shared";
 import { EVENT_FIXTURES } from "@kdsah-hq/shared/testing";
-import { addPasskey } from "../testing/approvals-kit.js";
+import { addPasskey, putPasskeyWindow } from "../testing/approvals-kit.js";
 import { createHarness } from "../testing/harness.js";
 
 /** Detected stack domains and their confirmation (§1.7, OQ-20, ADR 0065). */
@@ -98,6 +98,46 @@ describe("stack domains", () => {
       e.type === "approval.confirmed" ? `${e.type}:${e.scope}` : e.type,
     );
     expect(types).toContain("approval.confirmed:stack");
+  });
+
+  it("inside the user's passkey window, allowing needs no new confirmation (ADR 0082)", async () => {
+    const { daemon, id, call, view } = await start();
+    const auth = await addPasskey(h, daemon);
+    expect((await putPasskeyWindow(h, daemon, "15m", auth)).status).toBe(200);
+    // Nothing confirmed yet since the change: still asked.
+    expect((await call(`/api/projects/${id}/stack/domains`, { decisions: ALLOW })).status).toBe(
+      403,
+    );
+    const asked = await call("/api/approvals/options", {
+      projectId: id,
+      purpose: "stack-domains",
+      decisions: ALLOW,
+    });
+    const { challengeId, options } = asked.body as {
+      challengeId: string;
+      options: PublicKeyCredentialRequestOptionsJSON;
+    };
+    expect(
+      (
+        await call(`/api/projects/${id}/stack/domains`, {
+          decisions: ALLOW,
+          approval: { challengeId, response: auth.assert(options) },
+        })
+      ).status,
+    ).toBe(200);
+    // The window is open now: the next allow is let through without one.
+    const next = [{ domain: "api.stripe.com", stackId: "stripe", decision: "allow" }];
+    const skip = await call("/api/approvals/options", {
+      projectId: id,
+      purpose: "stack-domains",
+      decisions: next,
+    });
+    expect(skip.body).toEqual({ skip: true });
+    expect((await call(`/api/projects/${id}/stack/domains`, { decisions: next })).status).toBe(200);
+    const allowed = (await view()).domains
+      .filter((d) => d.status === "allowed")
+      .map((d) => d.domain);
+    expect(allowed).toEqual(expect.arrayContaining(["nextjs.org", "api.stripe.com"]));
   });
 
   it("a proof for other detected decisions is refused, and nothing is recorded", async () => {

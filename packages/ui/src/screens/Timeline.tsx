@@ -267,6 +267,23 @@ const subjectOf = (e: ClientEvent, state: ProjectState | undefined): string | un
  * The Timeline (§1.15, §1.16): every event in plain words, newest first, virtualised so 10,000 scroll
  * smoothly; filters by kind, agent and task; the audit view; replay to any event (read-only).
  */
+/**
+ * How a decision was confirmed, for the audit line (ADR 0045, ADR 0082): with a passkey, inside the window
+ * a passkey opened, or let through by the user's "never".
+ */
+const passkeyNote = (
+  t: ReturnType<typeof useT>,
+  passkeys: ReadonlyMap<string, string>,
+  id: string,
+): string => {
+  const nameOf = (key: string): string => passkeys.get(key) ?? t("timeline.removedPasskey");
+  if (id === "policy:never") return t("timeline.passkeyNever");
+  if (id.startsWith("window:")) {
+    return t("timeline.passkeyWindow", { name: nameOf(id.slice("window:".length)) });
+  }
+  return t("timeline.withPasskey", { name: nameOf(id) });
+};
+
 export const Timeline = ({ projectId }: { projectId: string }) => {
   const t = useT();
   const f = useFormat();
@@ -473,9 +490,7 @@ export const Timeline = ({ projectId }: { projectId: string }) => {
               }
               const subject = subjectOf(e, state);
               const passkey =
-                e.type === "approval.confirmed"
-                  ? (passkeys.get(e.passkeyId) ?? t("timeline.removedPasskey"))
-                  : undefined;
+                e.type === "approval.confirmed" ? passkeyNote(t, passkeys, e.passkeyId) : undefined;
               const actor = actorKey(e.actor);
               return (
                 <li
@@ -496,10 +511,7 @@ export const Timeline = ({ projectId }: { projectId: string }) => {
                       </span>
                     )}
                     {passkey === undefined ? null : (
-                      <span className="text-text-muted">
-                        {" "}
-                        {t("timeline.withPasskey", { name: passkey })}
-                      </span>
+                      <span className="text-text-muted"> {passkey}</span>
                     )}
                   </span>
                   <span className="hidden text-xs text-text-muted sm:inline">

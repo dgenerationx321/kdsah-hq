@@ -102,7 +102,9 @@ export const registerSettingsRoutes = (
     const widening = wideningChanges(from, to);
     let passkeyId: string | undefined;
     if (widening.length > 0) {
-      if (body.approval === undefined) {
+      const binding = settingsBinding(project.id, from, to);
+      // Without a proof only the user's passkey window may let it through (ADR 0082).
+      if (body.approval === undefined && !approvals.skips(binding)) {
         throw new HqError(
           "APPROVAL_REQUIRED",
           `These changes need your passkey: ${widening.join("; ")}`,
@@ -111,10 +113,7 @@ export const registerSettingsRoutes = (
           },
         );
       }
-      ({ passkeyId } = await approvals.verify(
-        body.approval,
-        settingsBinding(project.id, from, to),
-      ));
+      ({ passkeyId } = await approvals.verify(body.approval, binding));
     }
     // Another change landed while the passkey was asked: this one was measured against old settings.
     if (settingsHash(currentSettings(registry, project.id)) !== settingsHash(from)) {

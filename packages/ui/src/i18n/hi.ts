@@ -651,6 +651,8 @@ export const hi: Messages = {
   "timeline.count": "दिख रही घटनाएँ: {n}",
   "timeline.none": "इन फ़िल्टर से कोई घटना नहीं मिलती।",
   "timeline.withPasskey": "पासकी “{name}” से",
+  "timeline.passkeyWindow": "पासकी “{name}” की समय-सीमा के भीतर",
+  "timeline.passkeyNever": "बिना पासकी (कभी नहीं चुना गया)",
   "timeline.replay": "दोबारा चलाएँ",
   "timeline.replayHere": "प्रोजेक्ट को घटना #{id} तक दोबारा चलाएँ",
   "timeline.replay.title": "घटना #{id} के बाद प्रोजेक्ट",

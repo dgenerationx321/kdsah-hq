@@ -23,15 +23,23 @@ runs as the user and can read every file HQ writes, including the local token.
    - The window is kept in the daemon's memory only, never written to disk. A restart asks again.
 3. **`never`.** No decision asks for the passkey. Settings shows a plain warning that in Lite mode a
    faulty or hijacked agent could then approve its own work, and that sbx is the hard boundary.
-4. **What the setting never removes.**
+4. **Pinned while HQ runs.**
+   - The setting is read once at start and kept in memory, like the passkey list (ADR 0011 §5). A
+     running daemon changes it only through the passkey-confirmed route.
+   - An agent that edits `settings.json` changes nothing until the next restart. A restart with an
+     edited file is still possible: Lite's honest limit, the same one ADR 0011 states for code running
+     as the user.
+   - A passkey reset sets it back to every time.
+5. **What the setting never removes.**
    - Changing the setting always needs the passkey (`PUT /api/approvals/policy`, bound to the new
-     value). This way an agent holding the local token cannot switch the passkey off.
+     value). This way an agent holding the local token cannot switch the passkey off over HTTP.
    - Adding a passkey always needs one.
    - While the passkey list looks tampered with, nothing is skipped.
    - A settings file that cannot be read counts as `always`.
-5. **Audit.** Every decision still appends `approval.confirmed`. Its `passkeyId` is the passkey's id,
-   `window:<id of the passkey that opened the window>`, or `policy:never`.
-6. **Telegram** still only notifies and links to the browser.
+6. **Audit.** Every decision still appends `approval.confirmed`. Its `passkeyId` is the passkey's id,
+   `window:<id of the passkey that opened the window>`, or `policy:never`. The timeline says which.
+   If a window ends between asking and sending, the UI asks for the passkey once more.
+7. **Telegram** still only notifies and links to the browser.
 
 ## Consequences
 

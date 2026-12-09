@@ -16,8 +16,6 @@ import type { WindowedApprovals } from "../../approvals/passkey-window.js";
 import { actionBinding, openAction } from "../../approvals/binding.js";
 import type { AgentSupervisor } from "../../agents/supervisor.js";
 import type { ProjectRegistry } from "../../projects/registry.js";
-import type { HqHome } from "../../home.js";
-import { updateMachineSettings } from "../../settings/machine.js";
 import type { StackService } from "../../setup/stack.js";
 import { currentSettings, settingsBinding } from "./settings.js";
 
@@ -101,13 +99,11 @@ export const registerApprovalRoutes = (
   deps: {
     approvals: WindowedApprovals;
     registry: ProjectRegistry;
-    /** Where this machine's settings live (the passkey window, ADR 0082). */
-    home?: HqHome;
     supervisor: AgentSupervisor | undefined;
     stack?: StackService;
   },
 ): void => {
-  const { approvals, registry, supervisor, stack, home } = deps;
+  const { approvals, registry, supervisor, stack } = deps;
   // Asked of the session hosts, not the projections: a crashed hook can leave a stale state.
   const agentsAlive = async (): Promise<boolean> => (await supervisor?.agentsAlive()) ?? false;
 
@@ -182,10 +178,8 @@ export const registerApprovalRoutes = (
   // Changing it always needs the passkey, so no agent can turn the passkey off for the user.
   app.put("/api/approvals/policy", async (request) => {
     const body = parse(PutApprovalPolicyBody, request.body, "The passkey setting");
-    if (home === undefined) throw new HqError("INTERNAL", "This daemon has no settings home");
     await approvals.verify(body.approval, { kind: "approval-policy", window: body.window });
-    updateMachineSettings(home, { approvals: { passkeyWindow: body.window } });
-    approvals.closeWindow();
+    approvals.setWindow(body.window);
     request.log.info({ window: body.window }, "passkey window changed");
     return approvals.windowState();
   });

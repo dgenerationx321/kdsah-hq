@@ -4,7 +4,7 @@ import { HqError, type Clock, type SecretStore } from "@kdsah-hq/shared";
 import { createAccountRepository, type AccountRepository } from "../accounts/repository.js";
 import { createApprovalService } from "../approvals/approval-service.js";
 import { withPasskeyWindow, type WindowedApprovals } from "../approvals/passkey-window.js";
-import { readPasskeyWindow } from "../settings/machine.js";
+import { readPasskeyWindow, updateMachineSettings } from "../settings/machine.js";
 import { createPasskeyStore } from "../approvals/passkey-store.js";
 import { randomToken } from "../crypto.js";
 import { ensureHome, type HqHome } from "../home.js";
@@ -193,7 +193,13 @@ export const startDaemon = async (options: StartDaemonOptions): Promise<RunningD
         port: () => boundPortForApprovals,
         logger: logger.port,
       }),
-      { clock, window: () => readPasskeyWindow(home) },
+      {
+        clock,
+        initial: readPasskeyWindow(home),
+        persist: (window) => {
+          updateMachineSettings(home, { approvals: { passkeyWindow: window } });
+        },
+      },
     );
     const secretStore = options.secretStore ?? createKeychainSecretStore({ registry: secrets });
     const accounts = createAccountRepository({ globalDb, secrets: secretStore, clock });

@@ -1,12 +1,13 @@
 import { useCallback, useRef, useState } from "react";
 import type { ApprovalProof } from "@kdsah-hq/shared";
 import { Button, type ButtonVariant } from "../components/Button.js";
-import type { Api } from "../data/api.js";
+import { ApiError, type Api } from "../data/api.js";
 import {
   confirmWithPasskey,
   isCancelled,
   passkeySupport,
   type ApprovalRequest,
+  type PasskeySupport,
 } from "../data/passkey.js";
 import { useHq } from "../data/react.js";
 import { errorText, type ErrorText } from "./errors.js";
@@ -28,6 +29,13 @@ export interface PasskeyAction {
     send: (api: Api, proof: ApprovalProof | undefined) => Promise<R>,
   ): Promise<R | undefined>;
   reset(): void;
+}
+
+/** This browser cannot answer a challenge HQ asked for. */
+class Unsupported extends Error {
+  constructor(readonly support: Exclude<PasskeySupport, "ok">) {
+    super(support);
+  }
 }
 
 /**
@@ -54,25 +62,41 @@ export const usePasskeyAction = (): PasskeyAction => {
         setError({ lead: t("app.noToken") });
         return undefined;
       }
-      const support = passkeySupport();
-      if (support !== "ok") {
-        setPhase("error");
-        setError({
-          lead: t(support === "notLocalhost" ? "passkey.notLocalhost" : "passkey.unsupported"),
-        });
-        return undefined;
-      }
       running.current = true;
       setError(undefined);
-      setPhase("device");
+      setPhase("sending");
+      // The device is checked and asked only when HQ wants a confirmation: inside the user's passkey
+      // window no prompt shows (ADR 0082).
+      const confirm = () =>
+        confirmWithPasskey(api, request, undefined, () => {
+          const support = passkeySupport();
+          if (support !== "ok") throw new Unsupported(support);
+          setPhase("device");
+        });
       try {
-        const proof = await confirmWithPasskey(api, request);
+        const proof = await confirm();
         setPhase("sending");
-        const answer = await send(api, proof);
+        let answer: R;
+        try {
+          answer = await send(api, proof);
+        } catch (e) {
+          // The window ended between the two calls: ask once more, now with a confirmation.
+          if (proof !== undefined || !(e instanceof ApiError) || e.code !== "APPROVAL_REQUIRED") {
+            throw e;
+          }
+          const again = await confirm();
+          setPhase("sending");
+          answer = await send(api, again);
+        }
         setPhase("done");
         return answer;
       } catch (e) {
-        if (isCancelled(e)) {
+        if (e instanceof Unsupported) {
+          setPhase("error");
+          setError({
+            lead: t(e.support === "notLocalhost" ? "passkey.notLocalhost" : "passkey.unsupported"),
+          });
+        } else if (isCancelled(e)) {
           setPhase("cancelled");
         } else {
           setPhase("error");

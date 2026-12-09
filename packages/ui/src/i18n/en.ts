@@ -658,6 +658,8 @@ export const en = {
   "timeline.count": "Events shown: {n}",
   "timeline.none": "No event matches these filters.",
   "timeline.withPasskey": "with passkey “{name}”",
+  "timeline.passkeyWindow": "within the window of passkey “{name}”",
+  "timeline.passkeyNever": "without a passkey (set to Never)",
   "timeline.replay": "Replay",
   "timeline.replayHere": "Replay the project to event #{id}",
   "timeline.replay.title": "The project after event #{id}",

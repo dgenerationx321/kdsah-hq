@@ -17,7 +17,7 @@ const action: ApprovalBinding = {
 /** A fake passkey service: a proof always verifies, no proof never does. */
 const setup = (window: PasskeyWindow, opts: { tampered?: boolean } = {}) => {
   let now = Date.parse("2026-12-09T10:00:00Z");
-  let current = window;
+  const saved: PasskeyWindow[] = [];
   let challenges = 0;
   const inner = {
     hasPasskey: () => true,
@@ -36,7 +36,10 @@ const setup = (window: PasskeyWindow, opts: { tampered?: boolean } = {}) => {
         : Promise.resolve({ passkeyId: "pk_1" }),
   } as unknown as ApprovalService;
   const approvals = withPasskeyWindow(inner, {
-    window: () => current,
+    initial: window,
+    persist: (w) => {
+      saved.push(w);
+    },
     clock: { now: () => new Date(now) },
   });
   return {
@@ -44,9 +47,7 @@ const setup = (window: PasskeyWindow, opts: { tampered?: boolean } = {}) => {
     advance: (ms: number) => {
       now += ms;
     },
-    set: (w: PasskeyWindow) => {
-      current = w;
-    },
+    saved,
     challenges: () => challenges,
   };
 };
@@ -91,11 +92,19 @@ describe("passkey window (OQ-36, ADR 0082)", () => {
     await expect(approvals.verify(undefined, action)).rejects.toThrow();
   });
 
-  it("closes an open window when the setting changes", async () => {
+  it("closes an open window when the setting changes, and saves the new one", async () => {
     const t = setup("8h");
     await t.approvals.verify(proof, action);
-    t.approvals.closeWindow();
-    t.set("1h");
+    t.approvals.setWindow("1h");
+    expect(t.saved).toEqual(["1h"]);
+    expect(t.approvals.windowState()).toEqual({ window: "1h" });
+    await expect(t.approvals.verify(undefined, action)).rejects.toThrow();
+  });
+
+  it("goes back to every time when every passkey is reset", async () => {
+    const t = setup("never");
+    t.approvals.reset();
+    expect(t.saved).toEqual(["always"]);
     await expect(t.approvals.verify(undefined, action)).rejects.toThrow();
   });
 });

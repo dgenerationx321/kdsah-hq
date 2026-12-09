@@ -170,7 +170,6 @@ export const buildServer = async (deps: ServerDeps): Promise<FastifyInstance> =>
   registerApprovalRoutes(app, {
     approvals: deps.approvals,
     registry: deps.registry,
-    home: deps.home,
     supervisor: deps.supervisor,
     ...(deps.stack === undefined ? {} : { stack: deps.stack }),
   });

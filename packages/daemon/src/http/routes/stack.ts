@@ -38,12 +38,14 @@ export const registerStackRoutes = (
     const { widens } = stack.check(project.id, decisions);
     let passkeyId: string | undefined;
     if (widens) {
-      if (approval === undefined) {
+      const binding = stack.binding(project.id, decisions);
+      // Without a proof only the user's passkey window may let it through (ADR 0082).
+      if (approval === undefined && !approvals.skips(binding)) {
         throw new HqError("APPROVAL_REQUIRED", "Allowing these domains needs your passkey", {
           fix: "Confirm with your passkey (Windows Hello, Touch ID or a security key).",
         });
       }
-      ({ passkeyId } = await approvals.verify(approval, stack.binding(project.id, decisions)));
+      ({ passkeyId } = await approvals.verify(approval, binding));
       // Decided elsewhere while the passkey was asked: these decisions were measured against old state.
       if (!stack.check(project.id, decisions).widens) {
         throw new HqError("CONFLICT", "These domains were decided while you were confirming", {

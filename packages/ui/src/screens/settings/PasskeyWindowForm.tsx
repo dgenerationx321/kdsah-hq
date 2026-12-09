@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import type { PasskeyWindow } from "@kdsah-hq/shared";
 import { useFormat } from "../../app/format.js";
-import { PasskeyStatus, usePasskeyAction } from "../../app/passkey.js";
+import { errorText, type ErrorText } from "../../app/errors.js";
+import { ErrorNote, PasskeyStatus, usePasskeyAction } from "../../app/passkey.js";
 import { useT } from "../../app/prefs.js";
 import { Button } from "../../components/Button.js";
 import { DataPanel } from "../../components/Panel.js";
@@ -36,17 +37,38 @@ export const PasskeyWindowForm = () => {
   const passkey = usePasskeyAction();
   const [view, setView] = useState<PolicyView>();
   const [draft, setDraft] = useState<PasskeyWindow>();
+  const [loadError, setLoadError] = useState<ErrorText>();
   useEffect(() => {
-    void hq
-      .api()
-      ?.get<PolicyView>("/api/approvals/policy")
-      .then((v) => {
-        setView(v);
-        setDraft(v.window);
-      })
-      .catch(() => undefined);
-  }, [hq]);
-  if (view === undefined || draft === undefined) return null;
+    let live = true;
+    const load = (first: boolean) =>
+      hq
+        .api()
+        ?.get<PolicyView>("/api/approvals/policy")
+        .then((v) => {
+          if (!live) return;
+          setView(v);
+          // Only the first read sets the choice: a later one refreshes the open window, not the draft.
+          if (first) setDraft(v.window);
+          setLoadError(undefined);
+        })
+        .catch((e: unknown) => {
+          if (live) setLoadError(errorText(t, e));
+        });
+    void load(true);
+    // A decision elsewhere may open a window; the note follows it.
+    const timer = setInterval(() => void load(false), 30_000);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+  }, [hq, t]);
+  if (view === undefined || draft === undefined) {
+    return loadError === undefined ? null : (
+      <DataPanel title={t("settings.passkey")}>
+        <ErrorNote error={loadError} />
+      </DataPanel>
+    );
+  }
   const changed = draft !== view.window;
   return (
     <DataPanel title={t("settings.passkey")}>

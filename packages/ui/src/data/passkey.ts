@@ -211,6 +211,8 @@ export const confirmWithPasskey = async (
   api: Api,
   request: ApprovalRequest,
   credentials: Credentials = browserCredentials(),
+  /** Called once a challenge came back, before the device is asked (may throw to stop). */
+  onChallenge: () => void = () => undefined,
 ): Promise<ApprovalProof | undefined> => {
   const answer = await api.send<
     { challengeId: string; options: RequestOptionsJSON } | { skip: true }
@@ -218,6 +220,7 @@ export const confirmWithPasskey = async (
   // The user's passkey window (or "never") covers this decision: no prompt, no proof (ADR 0082).
   if ("skip" in answer) return undefined;
   const { challengeId, options } = answer;
+  onChallenge();
   const credential = await credentials.get({ publicKey: toRequestOptions(options) });
   if (credential === null) throw new Error("The device returned no passkey");
   return {
