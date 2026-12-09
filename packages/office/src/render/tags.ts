@@ -1,6 +1,6 @@
 import { Container, Rectangle, Sprite, Texture, type Point as PixiPoint } from "pixi.js";
 import type { RoomKind } from "../layout/types.js";
-import { TAG_LOOK, type TagStatus } from "./plan.js";
+import { ROOM_ICONS, TAG_LOOK, type TagStatus } from "./plan.js";
 
 /**
  * Name tags over the people and labels on the rooms (the redesign, R3b), drawn in screen space (not
@@ -29,7 +29,7 @@ export interface TagLayer {
   placeTag(id: string, at: PixiPoint | undefined): void;
   /** Room labels: text per room. */
   setRooms(labels: readonly { kind: RoomKind; text: string }[]): void;
-  /** Moves a room's label to a screen point (its top-left). */
+  /** Moves a room's label so its centre is at a screen point. */
   placeRoom(kind: RoomKind, at: PixiPoint): void;
   /** Each room label's centre on the canvas (CSS px), for tests and pointing. */
   roomCentres(): Partial<Record<RoomKind, { x: number; y: number }>>;
@@ -100,7 +100,9 @@ export const createTagLayer = (opts: {
   };
 
   const roomPiece = (kind: RoomKind, text: string): Piece => {
-    const w = width(text, 11, 600) + 12;
+    const icon = (ROOM_ICONS as Partial<Record<RoomKind, readonly string[]>>)[kind];
+    const iconW = icon === undefined ? 0 : 7 + 4;
+    const w = width(text, 11, 600) + 12 + iconW;
     return {
       key: `room:${kind}`,
       w,
@@ -116,10 +118,21 @@ export const createTagLayer = (opts: {
         ctx.lineWidth = SCALE;
         ctx.stroke();
         ctx.globalAlpha = 1;
+        // The room's pixel icon, then its name (the icon never stands alone: the name says it too).
+        if (icon !== undefined) {
+          ctx.fillStyle = ACCENT;
+          icon.forEach((row, iy) => {
+            for (let ix = 0; ix < row.length; ix += 1) {
+              if (row[ix] === "#") {
+                ctx.fillRect(x + (6 + ix) * SCALE, y + (5 + iy) * SCALE, SCALE, SCALE);
+              }
+            }
+          });
+        }
         ctx.fillStyle = TEXT;
         ctx.textBaseline = "middle";
         ctx.font = font(11, 600);
-        ctx.fillText(text, x + 6 * SCALE, y + 9 * SCALE);
+        ctx.fillText(text, x + (6 + iconW) * SCALE, y + 9 * SCALE);
       },
     };
   };
@@ -244,7 +257,9 @@ export const createTagLayer = (opts: {
       later();
     },
     placeRoom(kind, at) {
-      roomSprites.get(kind)?.position.set(Math.round(at.x), Math.round(at.y));
+      const text = roomState.get(kind);
+      const w = text === undefined ? 0 : roomPiece(kind, text).w;
+      roomSprites.get(kind)?.position.set(Math.round(at.x - w / 2), Math.round(at.y - ROOM_H / 2));
     },
     roomCentres() {
       return Object.fromEntries(

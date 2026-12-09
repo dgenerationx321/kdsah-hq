@@ -188,6 +188,21 @@ export const TAG_LOOK: Readonly<Record<TagStatus, { glyph: string; color: number
 };
 
 /** The rooms that get a label (the corridor is just the way through). */
+/**
+ * Each labelled room's pixel icon on its name pill (Office v2, V3): 7 by 7, "#" lit. A flag for the war
+ * room, a tick for QA, a shield for Security, a magnifier for Review, a screen for the dev floor, a tray
+ * for your desk, a cup for the lounge. Drawn in the accent colour; the name beside it says the same.
+ */
+export const ROOM_ICONS: Readonly<Record<(typeof LABELLED_ROOMS)[number], readonly string[]>> = {
+  warRoom: ["#......", "#####..", "######.", "#####..", "#......", "#......", "#......"],
+  qaLab: [".......", "......#", ".....##", "#...##.", "##.##..", ".###...", "..#...."],
+  securityRoom: ["###.###", "#######", "#######", "#######", ".#####.", "..###..", "...#..."],
+  reviewDesk: [".###...", "#...#..", "#...#..", "#...#..", ".###...", "....##.", ".....##"],
+  devFloor: ["#######", "#.....#", "#.....#", "#######", "...#...", "..###..", "......."],
+  userDesk: [".......", "#.....#", "#.....#", "#.###.#", "#######", "#######", "......."],
+  chaiLounge: [".#.#...", ".......", "#####..", "#####.#", "#####.#", ".###.#.", "......."],
+};
+
 export const LABELLED_ROOMS = [
   "warRoom",
   "qaLab",

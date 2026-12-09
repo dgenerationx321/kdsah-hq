@@ -27,6 +27,8 @@ import {
   FACE_VARIANTS,
   floorImage,
   floorShadeImage,
+  furnitureShadowImage,
+  windowLightImage,
   FLOOR_LOOKS,
   FLOOR_VARIANTS,
   WAINSCOTS,
@@ -182,6 +184,8 @@ export const officeImages = (): Record<string, PixelImage> => {
   images["room2:door:along"] = doorImage(false);
   images["room2:shade:top"] = floorShadeImage("top");
   images["room2:shade:left"] = floorShadeImage("left");
+  images["room2:shadow"] = furnitureShadowImage();
+  images["room2:light"] = windowLightImage();
   // Office v2 props (§8, V2), drawn at half scale.
   for (const n of PROP_WIDTHS.whiteboard)
     images[`prop2:whiteboard:${String(n)}`] = whiteboardImage(n);

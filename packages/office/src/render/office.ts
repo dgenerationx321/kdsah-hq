@@ -242,8 +242,8 @@ const build = (
   const placeRoomLabels = (): void => {
     for (const r of layout.rooms) {
       if (roomLabels[r.kind] === undefined) continue;
-      // On the wall above the room (its top-left), clear of what stands inside.
-      scratch.set(r.rect.x * TILE + 3, r.rect.y * TILE - 14);
+      // Centred over the room on the top edge of its wall (Office v2): above what hangs on the wall.
+      scratch.set((r.rect.x + r.rect.w / 2) * TILE, (r.rect.y - 1) * TILE - 2);
       tags.placeRoom(r.kind, world.toGlobal(scratch));
     }
   };
