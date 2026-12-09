@@ -27,17 +27,30 @@ merge is logged, and Copilot is unchanged.
      That path refuses a moved head and a conflict.
    - The lead's tools are unchanged: it still never merges.
 3. **What stays the user's.**
-   - A PR whose diff touches any of these: secrets and keys (`.env*`, `*.pem`, `*.key`, `id_*`,
-     `credentials*`, `secrets*`, `.npmrc` and similar), CI and git hooks (`.github/`, `.gitlab-ci.yml`,
-     `.circleci/`, `Jenkinsfile`, `.husky/`, `.gitattributes`, `.gitmodules`), or HQ's own settings,
-     budgets and roles (`.kdsah-hq/`).
+   - A PR whose diff touches any of these (the first path is named):
+     - **secrets and keys**, by the guards' own lists (`isSecretRepoPath`);
+     - **agent and HQ control files**: `.claude/`, `.codex/`, `.agents/`, `.mcp.json`, the role
+       file, and `.kdsah-hq/` (settings, budgets, roles);
+     - **CI, git hooks and files that run by themselves** in a checkout or an editor: `.github/`,
+       `.gitlab-ci.yml`, `.circleci/`, `.buildkite/`, `.travis.yml`, `bitbucket-pipelines.yml`,
+       `Jenkinsfile`, `.husky/`, `.githooks/`, `.vscode/`, `.devcontainer/`, `.envrc`, pre-commit and
+       lefthook configs, `CODEOWNERS`, `.gitattributes`, `.gitmodules`;
+     - **dependency manifests and lockfiles** (`package.json`, lockfiles, `requirements.txt`, `Cargo`,
+       `go.mod` and similar), whose install scripts and package sources run at the next install on the
+       user's machine, outside the checks' sandbox.
+   - Paths match case-insensitively and by bare name, so a symlink named `.github` counts too.
    - A diff HQ could not see whole, or the diff of another head.
    - A revert.
-   - Everything while the project is paused or emergency-stopped.
-   - A merge that fails (for example, a conflict).
-   - A held PR stays in the Inbox as before, and HQ writes the user a note with the reason and the path.
-     The same head is not looked at again.
-4. **Logged as Autopilot's.** The item's `action.resolved` is `by: "autopilot"` and the PR's `pr.merged`
+   - Everything while the project is paused or emergency-stopped. Pause, mode and setting are checked
+     again right before the merge, after the diff was read.
+   - A merge the provider refuses (a conflict, the PR not open). A provider that is briefly down is
+     tried again at the next poll.
+   - A held PR stays in the Inbox as before. HQ writes the user one note per PR head with the reason
+     and the path; it is not repeated after a restart.
+4. **Notified.** On Telegram, a merge item Autopilot will take is not announced. Each Autopilot merge
+   and each held PR is announced under a new choice, "Autopilot merged or held a pull request", which
+   is on by default, also in settings files saved before it existed.
+5. **Logged as Autopilot's.** The item's `action.resolved` is `by: "autopilot"` and the PR's `pr.merged`
    is `by: "auto"`, both with actor `hq`. The timeline shows them, and the user's own merges stay
    `user`.
 
@@ -47,3 +60,6 @@ merge is logged, and Copilot is unchanged.
   is still approved, by the user's standing, passkey-confirmed choice and HQ's checks and gates.
 - The phase gate's "four approval points in both modes" holds for Autopilot without the setting.
 - The risk list can grow. Anything that runs with the repo's power or holds a secret belongs on it.
+- Holding every dependency change is the safe default. Early PRs often add dependencies, so they wait
+  for the user. If the user wants fewer interruptions, a later setting can let Autopilot merge
+  dependency changes (OQ-37 note).

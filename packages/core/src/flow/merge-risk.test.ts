@@ -9,13 +9,22 @@ const risks = (paths: string[], truncated = false) =>
   ).map((r) => r.risk);
 
 describe("Autopilot merge risks", () => {
-  it("lets ordinary code, tests and docs through", () => {
+  it("lets ordinary code, tests, docs and build files through", () => {
     expect(
-      risks(["src/app.ts", "src/list/Todo.tsx", "README.md", "package.json", "test/a.test.ts"]),
+      risks([
+        "src/app.ts",
+        "src/list/Todo.tsx",
+        "README.md",
+        "test/a.test.ts",
+        "Dockerfile",
+        "Makefile",
+        "vite.config.ts",
+        "docs/guide.md",
+      ]),
     ).toEqual([]);
   });
 
-  it("holds secrets and keys, wherever they are", () => {
+  it("holds secrets and keys by the guards' own lists, wherever they are", () => {
     for (const p of [
       ".env",
       "config/.env.production",
@@ -23,28 +32,70 @@ describe("Autopilot merge risks", () => {
       "deploy/id_ed25519",
       "aws/credentials",
       ".npmrc",
-      "secrets.json",
+      ".git-credentials",
+      "auth.json",
+      ".pgpass",
+      "infra/.ssh/config",
+      "home/.aws/config",
     ]) {
-      expect(risks([p]), p).toEqual(["secrets"]);
+      expect(risks([p]), p).toContain("secrets");
     }
-    expect(risks(["src/environment.ts", "docs/keys.md", "src/secretary.ts"])).toEqual([]);
+    expect(
+      risks([".env.example", "src/environment.ts", "docs/keys.md", "src/secretary.ts"]),
+    ).toEqual([]);
   });
 
-  it("holds CI, git hooks and git settings", () => {
+  it("holds agent and HQ control files", () => {
+    for (const p of [
+      ".claude/settings.json",
+      ".codex/config.toml",
+      ".agents/x.md",
+      ".mcp.json",
+      ".kdsah-hq-role.md",
+    ]) {
+      expect(risks([p]), p).toContain("agent-config");
+    }
+    expect(risks([".kdsah-hq/project.json", ".kdsah-hq/roles/qa.yaml"])).toEqual(["hq-config"]);
+  });
+
+  it("holds CI, git hooks and files that run by themselves, also by a bare name and in any case", () => {
     for (const p of [
       ".github/workflows/ci.yml",
+      ".GitHub/workflows/ci.yml",
+      ".github",
       ".gitlab-ci.yml",
       ".circleci/config.yml",
       "Jenkinsfile",
       ".husky/pre-commit",
+      ".husky",
       ".gitattributes",
+      ".travis.yml",
+      "bitbucket-pipelines.yml",
+      ".vscode/tasks.json",
+      ".devcontainer/devcontainer.json",
+      ".envrc",
+      ".pre-commit-config.yaml",
+      "lefthook.yml",
+      "CODEOWNERS",
+      "docs/CODEOWNERS",
+      "./.github/workflows/x.yml",
     ]) {
-      expect(risks([p]), p).toEqual(["ci"]);
+      expect(risks([p]), p).toContain("ci");
     }
   });
 
-  it("holds HQ's own settings, budgets and roles", () => {
-    expect(risks([".kdsah-hq/project.json", ".kdsah-hq/roles/qa.yaml"])).toEqual(["hq-config"]);
+  it("holds dependency manifests and lockfiles (install scripts run at install)", () => {
+    for (const p of [
+      "package.json",
+      "apps/web/package.json",
+      "pnpm-lock.yaml",
+      "yarn.lock",
+      "requirements.txt",
+      "Cargo.lock",
+      "go.mod",
+    ]) {
+      expect(risks([p]), p).toEqual(["install"]);
+    }
   });
 
   it("holds a diff HQ could not see whole, and names the first path of each reason", () => {

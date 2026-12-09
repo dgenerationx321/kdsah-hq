@@ -1371,6 +1371,10 @@ describe("Autopilot merge (OQ-37, ADR 0086)", () => {
       e.type === "action.resolved" ? [{ by: e.by, actor: e.actor }] : [],
     );
     expect(resolved).toEqual([{ by: "autopilot", actor: "hq" }]);
+    const merged = [...s.runtime.store.since(0)].flatMap((e) =>
+      e.type === "pr.merged" ? [e.by] : [],
+    );
+    expect(merged).toEqual(["auto"]);
     // No passkey was asked for the merge: the only confirmation is the settings change.
     expect(
       [...s.runtime.store.since(0)].filter((e) => e.type === "approval.confirmed"),

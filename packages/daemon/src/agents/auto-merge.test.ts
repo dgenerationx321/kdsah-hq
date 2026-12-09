@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ActionRow, PrDiff } from "@kdsah-hq/shared";
+import { HqError, type ActionRow, type PrDiff } from "@kdsah-hq/shared";
 import type { ProjectRegistry } from "../projects/registry.js";
 import { createAutoMerger } from "./auto-merge.js";
 
@@ -15,7 +15,9 @@ const world = (opts: {
   truncated?: boolean;
   checkedSha?: string;
   ref?: string;
-  mergeFails?: boolean;
+  mergeFails?: "conflict" | "down";
+  /** Notes already said (another run of HQ). */
+  said?: string[];
   diffHead?: string;
 }) => {
   const appended: unknown[] = [];
@@ -29,7 +31,12 @@ const world = (opts: {
     taskId: "M1-T01",
     ...(opts.ref === undefined ? {} : { ref: opts.ref }),
   } as unknown as ActionRow;
+  const messages: Record<string, { fromId: string; toId: string; body: string }> = {};
+  for (const [i, body] of (opts.said ?? []).entries()) {
+    messages[`m${String(i)}`] = { fromId: "hq", toId: "user", body };
+  }
   const state = {
+    messages,
     actions: { act_1: action },
     pullRequests: { "7": { headSha: HEAD, checkedSha: opts.checkedSha ?? HEAD } },
   };
@@ -44,6 +51,8 @@ const world = (opts: {
       store: {
         append: (e: unknown) => {
           appended.push(e);
+          const m = e as { messageId: string; fromId: string; toId: string; body: string };
+          messages[m.messageId] = m;
         },
       },
     }),
@@ -66,7 +75,10 @@ const world = (opts: {
       } as PrDiff);
     },
     merge: (_p, id, head) => {
-      if (opts.mergeFails === true) return Promise.reject(new Error("conflict"));
+      if (opts.mergeFails === "conflict") {
+        return Promise.reject(new HqError("CONFLICT", "GitHub could not do the merge: conflict"));
+      }
+      if (opts.mergeFails === "down") return Promise.reject(new Error("socket hang up"));
       merged.push(`${id}@${head}`);
       return Promise.resolve(action);
     },
@@ -104,7 +116,7 @@ describe("Autopilot merge", () => {
     await w.merger.run("p");
     expect(w.merged).toEqual([]);
     expect(notes(w.appended)).toEqual([
-      "Autopilot left PR #7 for you to merge: it changes CI, git hooks or git settings (.github/workflows/ci.yml). It is in your Inbox.",
+      "Autopilot left PR #7 (at aaaaaaa) for you to merge: it changes CI, git hooks or files that run by themselves (.github/workflows/ci.yml). It is in your Inbox.",
     ]);
     const s = world({ files: [".env"] });
     await s.merger.run("p");
@@ -127,11 +139,29 @@ describe("Autopilot merge", () => {
     expect(revert.merged).toEqual([]);
   });
 
-  it("leaves a merge that fails to the user, and does not try the same head again", async () => {
-    const w = world({ mergeFails: true });
+  it("leaves a refused merge to the user with the reason, and does not try that head again", async () => {
+    const w = world({ mergeFails: "conflict" });
     await w.merger.run("p");
     await w.merger.run("p");
     expect(w.diffs()).toBe(1);
-    expect(w.merged).toEqual([]);
+    expect(notes(w.appended)[0]).toContain(
+      "the merge was refused (GitHub could not do the merge: conflict)",
+    );
+  });
+
+  it("tries again at the next poll when the provider was briefly down", async () => {
+    const w = world({ mergeFails: "down" });
+    await w.merger.run("p");
+    await w.merger.run("p");
+    expect(w.diffs()).toBe(2);
+    expect(w.appended).toEqual([]);
+  });
+
+  it("does not repeat a note an earlier run of HQ already left for this head", async () => {
+    const said =
+      "Autopilot left PR #7 (at aaaaaaa) for you to merge: it changes secrets or keys (.env). It is in your Inbox.";
+    const w = world({ files: [".env"], said: [said] });
+    await w.merger.run("p");
+    expect(w.appended).toEqual([]);
   });
 });

@@ -12,6 +12,8 @@ export const NOTIFY_EVENTS = [
   "budget",
   "rateLimit",
   "watchdog",
+  /** Autopilot merged a PR, or left one to the user (ADR 0086). */
+  "autoMerged",
 ] as const;
 export type NotifyEvent = (typeof NOTIFY_EVENTS)[number];
 
@@ -23,12 +25,16 @@ const ClockSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/u, { error: "mus
  * midnight). Telegram pairing (P3-12) reads them.
  */
 export const NotificationSettingsSchema = z.strictObject({
-  events: z.strictObject(
-    Object.fromEntries(NOTIFY_EVENTS.map((e) => [e, z.boolean()])) as Record<
-      NotifyEvent,
-      z.ZodBoolean
-    >,
-  ),
+  events: z.strictObject({
+    needsYou: z.boolean(),
+    milestoneDone: z.boolean(),
+    gateFailed: z.boolean(),
+    budget: z.boolean(),
+    rateLimit: z.boolean(),
+    watchdog: z.boolean(),
+    // Added later (ADR 0086): on when a file saved before it does not have it.
+    autoMerged: z.boolean().default(true),
+  } satisfies Record<NotifyEvent, z.ZodType<boolean, boolean | undefined>>),
   quietHours: z
     .strictObject({ from: ClockSchema, to: ClockSchema })
     .refine((q) => q.from !== q.to, { error: "quiet hours must start and end at different times" })

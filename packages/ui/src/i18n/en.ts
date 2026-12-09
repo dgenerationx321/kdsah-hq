@@ -802,6 +802,7 @@ export const en = {
   "settings.notify.budget": "Budget warnings",
   "settings.notify.rateLimit": "Paused by a rate limit",
   "settings.notify.watchdog": "Watchdog escalations",
+  "settings.notify.autoMerged": "Autopilot merged or held a pull request",
   "settings.quiet": "Quiet hours",
   "settings.quiet.from": "From",
   "settings.quiet.to": "To",

@@ -790,6 +790,7 @@ export const hi: Messages = {
   "settings.notify.budget": "बजट चेतावनियाँ",
   "settings.notify.rateLimit": "रेट लिमिट से रुका",
   "settings.notify.watchdog": "वॉचडॉग की चेतावनियाँ",
+  "settings.notify.autoMerged": "Autopilot ने पुल रिक्वेस्ट मर्ज किया या रोका",
   "settings.quiet": "शांत समय",
   "settings.quiet.from": "से",
   "settings.quiet.to": "तक",

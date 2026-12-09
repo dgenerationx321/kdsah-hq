@@ -883,6 +883,8 @@ export const createAgentSupervisor = (deps: {
     }
   };
 
+  /** Provider answers that say a merge did not happen (anything else may have merged). */
+  const REFUSED: ReadonlySet<string> = new Set(["CONFLICT", "PR_NOT_OPEN", "VALIDATION_FAILED"]);
   /** PRs Autopilot merged whose merge is not recorded yet, per project (ADR 0086). */
   const autoMerged = new Map<string, Set<number>>();
   const reconcileNow = async (projectId: string): Promise<void> => {
@@ -1225,14 +1227,25 @@ export const createAgentSupervisor = (deps: {
       }
       const mine = autoMerged.get(projectId) ?? new Set<number>();
       if (by === "autopilot") {
+        // Checked again right before the merge: a pause, an emergency stop or the user turning
+        // Autopilot merge off while the diff was read stops it (ADR 0086).
+        const config = registry.config(projectId);
+        if (
+          registry.get(projectId).status !== "active" ||
+          config?.mode !== "autopilot" ||
+          config.limits.autoMerge !== true
+        ) {
+          throw new HqError("CONFLICT", "Autopilot may not merge in this project now");
+        }
         mine.add(action.prNumber);
         autoMerged.set(projectId, mine);
       }
       try {
         await provider.merge(action.prNumber, checked);
       } catch (error) {
-        // Not merged: a later merge of this PR (the user's) must not be taken for Autopilot's.
-        mine.delete(action.prNumber);
+        // Not merged for sure only when the provider refused it; after a timeout it may have merged,
+        // so the mark stays and the next reconcile records whose merge it was.
+        if (error instanceof HqError && REFUSED.has(error.code)) mine.delete(action.prNumber);
         throw error;
       }
       try {

@@ -1,5 +1,5 @@
 import { mergeRisks, type MergeRisk } from "@kdsah-hq/core";
-import type { ActionRow, Logger, PrDiff } from "@kdsah-hq/shared";
+import { HqError, type ActionRow, type Logger, type PrDiff } from "@kdsah-hq/shared";
 import { newOpaqueId } from "../crypto.js";
 import type { ProjectRegistry } from "../projects/registry.js";
 
@@ -17,10 +17,15 @@ export interface AutoMerger {
   run(projectId: string): Promise<void>;
 }
 
+/** How every note Autopilot leaves the user starts (the notifier knows it by this). */
+export const AUTOPILOT_HOLD = "Autopilot left PR #";
+
 const REASON: Record<MergeRisk, string> = {
   secrets: "it changes secrets or keys",
-  ci: "it changes CI, git hooks or git settings",
+  "agent-config": "it changes agent settings (Claude Code, Codex, MCP)",
   "hq-config": "it changes HQ's own settings, budgets or roles",
+  ci: "it changes CI, git hooks or files that run by themselves",
+  install: "it changes dependencies (a manifest or lockfile runs code at install)",
   incomplete: "HQ could not see its whole diff",
 };
 
@@ -70,10 +75,17 @@ export const createAutoMerger = (deps: {
           seen.delete(key); // tried again at the next poll
           continue;
         }
-        if (risks.length > 0) {
-          const why = risks
-            .map((r) => (r.path === undefined ? REASON[r.risk] : `${REASON[r.risk]} (${r.path})`))
-            .join("; ");
+        /** Tells the user once per PR head, also across restarts (the note names the head). */
+        const note = (why: string): void => {
+          const body =
+            `${AUTOPILOT_HOLD}${String(prNumber)} (at ${pr.headSha.slice(0, 7)}) for you to merge: ${why}. It is in your Inbox.`.slice(
+              0,
+              4000,
+            );
+          const said = Object.values(runtime.engine.state("messages")).some(
+            (m) => m.fromId === "hq" && m.toId === "user" && m.body === body,
+          );
+          if (said) return;
           runtime.store.append(
             {
               type: "message.sent",
@@ -82,12 +94,16 @@ export const createAutoMerger = (deps: {
               fromId: "hq",
               toId: "user",
               kind: "info",
-              body: `Autopilot left PR #${String(prNumber)} for you to merge: ${why}. It is in your Inbox.`.slice(
-                0,
-                4000,
-              ),
+              body,
             },
             { actor: "hq" },
+          );
+        };
+        if (risks.length > 0) {
+          note(
+            risks
+              .map((r) => (r.path === undefined ? REASON[r.risk] : `${REASON[r.risk]} (${r.path})`))
+              .join("; "),
           );
           continue;
         }
@@ -95,11 +111,18 @@ export const createAutoMerger = (deps: {
           await deps.merge(projectId, action.id, pr.headSha);
           logger.info({ projectId, prNumber, head: pr.headSha }, "Autopilot merged a pull request");
         } catch (error) {
-          // The item stays open for the user (a conflict, the provider down, the PR moved).
-          logger.warn(
-            { err: error, projectId, prNumber },
-            "Autopilot could not merge; left for the user",
-          );
+          // A refusal (paused meanwhile, a conflict, the PR moved) stays the user's, with the reason; a
+          // provider that is briefly down is tried again at the next poll.
+          const message = error instanceof Error ? error.message : String(error);
+          if (
+            error instanceof HqError &&
+            ["CONFLICT", "PR_NOT_OPEN", "VALIDATION_FAILED"].includes(error.code)
+          ) {
+            note(`the merge was refused (${message.slice(0, 300)})`);
+          } else {
+            seen.delete(key);
+          }
+          logger.warn({ err: error, projectId, prNumber }, "Autopilot could not merge");
         }
       }
       // Forget items that are no longer open.
