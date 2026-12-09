@@ -180,6 +180,8 @@ Office v2 done. Speech bubbles keep their R4 art for now.
 
 **Autopilot merge (OQ-37, ADR 0086):** done, merged in #122.
 
-**Questions to the lead first (OQ-38, ADR 0087):** in `feat/questions-to-lead`.
+**Questions to the lead first (OQ-38, ADR 0087):** done, merged in #123.
 
-Stopped at: questions to the lead implemented; next, its PR. Then section 7 is complete; Phase 4 continues with its plan (P4-01 npm waits for the user).
+**Office v2 V4, bubbles and pills (ADR 0088):** in `feat/office-v2-bubbles`. The user put the 3D office idea on hold until the redesign is finished.
+
+Stopped at: V4 implemented; next, its PR. Then sections 7 and 8 are complete; Phase 4 continues with its plan (P4-01 npm waits for the user).

@@ -254,18 +254,11 @@ export const createLife = (stage: Stage): Life => {
       if (s !== undefined) s.visible = false;
       return;
     }
-    const frame =
-      kind === "alert"
-        ? "prop:bubble"
-        : kind === "key"
-          ? "prop:bubbleKey"
-          : kind === "clock"
-            ? "prop:bubbleClock"
-            : kind === "stuck"
-              ? "prop:bubbleStuck"
-              : "prop:bubbleTalk";
+    // Office v2 bubbles (V4): 2x art shown at half scale.
+    const frame = `bubble2:${kind}`;
     const sprite = s ?? new Sprite();
     if (s === undefined) {
+      sprite.scale.set(0.5);
       bubbleSprites.set(id, sprite);
       stage.bubbles.addChild(sprite);
     }
@@ -618,8 +611,8 @@ export const createLife = (stage: Stage): Life => {
       for (const [id, s] of bubbleSprites) {
         const at = stage.drawnAt(id);
         if (at === undefined || !s.visible) continue;
-        // Up and to the right of the head, clear of the monitor in front.
-        s.position.set(at.x + 7, at.y - 15);
+        // Beside the head on its right, below the name tag (Office v2 bubbles, V4).
+        s.position.set(at.x + 17, at.y - 12);
       }
       // Parcels roll along the belt, fly back, or leave.
       const speed = (PARCEL_TILES_PER_SECOND * TILE * deltaMs) / 1000;
