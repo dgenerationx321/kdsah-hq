@@ -41,7 +41,22 @@ const SPEC_TOOLS = [
   "submit_spec",
   // ADR 0040 (OQ-19)
   "submit_milestone_review",
+  // ADR 0087 (OQ-38)
+  "escalate_question",
 ];
+
+/** With the lead offline a teammate's question goes straight to the user (ADR 0087). */
+const leadAway = (w: Awaited<ReturnType<typeof createAgentWorld>>): void => {
+  w.runtime.store.append(
+    fixtureEvent("agent.state", {
+      agentId: "leela",
+      status: "offline",
+      reason: "session_lost",
+      resetAt: undefined,
+    }),
+    { actor: "hq" },
+  );
+};
 
 interface Sent {
   messageId: string;
@@ -179,6 +194,7 @@ describe("messaging", () => {
 describe("ask_user → answer", () => {
   it("opens an Inbox question, and the answer comes back to the agent as a message", async () => {
     const w = await createAgentWorld(h);
+    leadAway(w);
     const meera = call(await w.mcp(w.tokens.meera));
     await meera("get_my_task");
     const asked = resultJson<{ actionId: string; threadId: string }>(
@@ -396,6 +412,104 @@ describe("wake nudge (§1.6)", () => {
   });
 });
 
+describe("questions go to the lead first (OQ-38, ADR 0087)", () => {
+  it("the lead answers a teammate's question in its thread, and the teammate goes on", async () => {
+    const w = await createAgentWorld(h);
+    const meera = call(await w.mcp(w.tokens.meera));
+    const leela = call(await w.mcp(w.tokens.lead));
+    await meera("get_my_task");
+    const asked = resultJson<{ threadId: string; actionId?: string }>(
+      await meera("ask_user", { question: "Should prices include GST?", options: ["Yes", "No"] }),
+    );
+    // No Inbox item: the lead has it.
+    expect(asked.actionId).toBeUndefined();
+    expect(
+      Object.values(w.runtime.engine.state("actions")).filter((a) => a.kind === "question"),
+    ).toEqual([]);
+    expect(w.runtime.engine.state("agents").meera).toMatchObject({ status: "needs_input" });
+    const lead = resultJson<Inbox>(await leela("check_inbox"));
+    expect(lead.messages).toEqual([
+      expect.objectContaining({ from: "meera", kind: "question", threadId: asked.threadId }),
+    ]);
+    expect(lead.messages[0]?.body).toContain("[M1-T01] Should prices include GST?");
+    await leela("send_message", {
+      to: "meera",
+      kind: "decision",
+      body: "Yes: the spec says prices include GST.",
+      threadId: asked.threadId,
+    });
+    expect(w.runtime.engine.state("agents").meera?.status).toBe("idle");
+    const inbox = resultJson<Inbox>(await meera("check_inbox"));
+    expect(inbox.messages).toEqual([
+      expect.objectContaining({ from: "leela", kind: "decision", threadId: asked.threadId }),
+    ]);
+  });
+
+  it("the lead passes a product decision to the user, whose answer goes to the teammate", async () => {
+    const w = await createAgentWorld(h);
+    const meera = call(await w.mcp(w.tokens.meera));
+    const leela = call(await w.mcp(w.tokens.lead));
+    await meera("get_my_task");
+    const asked = resultJson<{ threadId: string }>(
+      await meera("ask_user", {
+        question: "Should guests be able to check out without an account?",
+      }),
+    );
+    const passed = resultJson<{ actionId: string }>(
+      await leela("escalate_question", {
+        threadId: asked.threadId,
+        note: "The spec is silent; I suggest yes, with an email.",
+      }),
+    );
+    const item = w.runtime.engine.state("actions")[passed.actionId];
+    expect(item).toMatchObject({ kind: "question", status: "open", agentId: "meera" });
+    expect(item?.body).toContain(
+      "From the lead: The spec is silent; I suggest yes, with an email.",
+    );
+    // Passing it twice is refused.
+    expect(resultText(await leela("escalate_question", { threadId: asked.threadId }))).toContain(
+      "already in the user's Inbox",
+    );
+    const answered = await w.resolve(passed.actionId, {
+      decision: "answer",
+      payload: { text: "Yes, guests may check out." },
+    });
+    expect(answered.status).toBe(200);
+    expect(w.runtime.engine.state("agents").meera?.status).toBe("idle");
+    const inbox = resultJson<Inbox>(await meera("check_inbox"));
+    expect(inbox.messages.map((m) => [m.from, m.kind])).toEqual(
+      expect.arrayContaining([
+        ["user", "decision"],
+        ["leela", "info"],
+      ]),
+    );
+  });
+
+  it("only the lead may pass a question on, and only a teammate's question to it", async () => {
+    const w = await createAgentWorld(h);
+    const meera = call(await w.mcp(w.tokens.meera));
+    const leela = call(await w.mcp(w.tokens.lead));
+    const asked = resultJson<{ threadId: string }>(
+      await meera("ask_user", { question: "Which colour is the primary button?" }),
+    );
+    expect(resultText(await meera("escalate_question", { threadId: asked.threadId }))).toMatch(
+      /may not call/u,
+    );
+    expect(resultText(await leela("escalate_question", { threadId: "thr_nothere1" }))).toContain(
+      "has no teammate's question for you",
+    );
+  });
+
+  it("the lead's own questions still go to the user", async () => {
+    const w = await createAgentWorld(h);
+    const leela = call(await w.mcp(w.tokens.lead));
+    const asked = resultJson<{ actionId: string }>(
+      await leela("ask_user", { question: "May the team use a paid map API?" }),
+    );
+    expect(w.runtime.engine.state("actions")[asked.actionId]).toMatchObject({ kind: "question" });
+  });
+});
+
 describe("states HQ set are respected (P1-03 review)", () => {
   const pause = (w: Awaited<ReturnType<typeof createAgentWorld>>, agentId: string) => {
     w.runtime.store.append(
@@ -421,6 +535,7 @@ describe("states HQ set are respected (P1-03 review)", () => {
 
   it("keeps a paused agent paused when it asks the user, and after the answer", async () => {
     const w = await createAgentWorld(h);
+    leadAway(w);
     pause(w, "meera");
     const meera = call(await w.mcp(w.tokens.meera));
     const asked = resultJson<{ actionId: string }>(
@@ -463,6 +578,7 @@ describe("wake wiring (P1-03 review)", () => {
     await settle();
     expect(written).toEqual([["ravi", WAKE_NUDGE]]);
 
+    leadAway(w);
     const asked = resultJson<{ actionId: string }>(
       await meera("ask_user", { question: "Ship it today?" }),
     );

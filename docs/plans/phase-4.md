@@ -178,6 +178,8 @@ static layer or the shared atlas, never one texture per object.
 
 Office v2 done. Speech bubbles keep their R4 art for now.
 
-**Autopilot merge (OQ-37, ADR 0086):** in `feat/autopilot-merge`.
+**Autopilot merge (OQ-37, ADR 0086):** done, merged in #122.
 
-Stopped at: Autopilot merge implemented; next, its PR, then OQ-38 (questions to the lead first).
+**Questions to the lead first (OQ-38, ADR 0087):** in `feat/questions-to-lead`.
+
+Stopped at: questions to the lead implemented; next, its PR. Then section 7 is complete; Phase 4 continues with its plan (P4-01 npm waits for the user).

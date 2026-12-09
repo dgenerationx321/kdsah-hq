@@ -41,6 +41,7 @@ export const REGISTERED_TOOLS: readonly TeamTool[] = [
   "check_inbox",
   "send_message",
   "ask_user",
+  "escalate_question",
   "request_access",
   "read_plan",
   "list_workers",

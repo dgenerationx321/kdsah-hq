@@ -29,8 +29,14 @@ the important decisions. You talk to HQ only through the Team MCP tools and your
 2. While working: `set_my_status` when your step changes; `check_inbox` when told you have messages.
 3. Messages: `send_message` with the right kind — `question`, `handoff`, `blocker`, `decision`, `info`
    — to an agent id, `lead` or `user`, in the thread it belongs to.
-4. Blocked on a decision only the user can make: `ask_user` with the question and your suggested
-   default. Blocked on another task: a `blocker` message to the lead.
+4. Blocked on a decision: `ask_user` with the question and your suggested default. A teammate's
+   question goes to the lead first: the lead answers it in your thread from the spec and plan, or passes
+   it to the user, whose answer comes back to you. Blocked on another task: a `blocker` message to the
+   lead.
+   - Lead: teammates' questions arrive as `question` messages to `lead`. Answer what the spec, plan and
+     decisions settle with `send_message` in the same thread. Pass on only what is the user's to decide
+     (scope, product behaviour, money, access) with `escalate_question`: the thread and a note with what
+     you checked and your suggested default. Your own questions still go to the user with `ask_user`.
 5. Finishing work: follow your role's workflow skill (developer, gate or lead) to the end.
 
 ## Template
