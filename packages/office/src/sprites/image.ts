@@ -57,51 +57,6 @@ export const paint = (
 const T = 16;
 const O = INK;
 
-/** A floor tile: two tones in a quiet checker of 8 px squares (variant shifts which tone leads). */
-export const floorTile = (tones: readonly [Rgba, Rgba], variant: number): PixelImage => {
-  const img = blank(T, T);
-  const [a, b] = variant % 2 === 0 ? tones : [tones[1], tones[0]];
-  for (let y = 0; y < T; y += 1) {
-    for (let x = 0; x < T; x += 1) setPixel(img, x, y, (x >> 3) ^ (y >> 3) ? b : a);
-  }
-  return img;
-};
-
-/** Wood planks: long boards with seams. */
-export const woodTile = (variant: number): PixelImage => {
-  const img = blank(T, T);
-  const [a, b] = SURFACES.wood;
-  for (let y = 0; y < T; y += 1) {
-    const board = y >> 2;
-    fill(img, 0, y, T, 1, (board + variant) % 2 === 0 ? a : b);
-  }
-  for (let board = 0; board < 4; board += 1) {
-    const seam = (board * 5 + variant * 3) % T;
-    fill(img, seam, board * 4, 1, 4, SURFACES.woodSeam);
-    fill(img, 0, board * 4 + 3, T, 1, b);
-  }
-  return img;
-};
-
-/** A wall: dark top, lighter face with a line, seen from above at a slight angle. */
-export const wallTile = (): PixelImage => {
-  const img = blank(T, T);
-  fill(img, 0, 0, T, 10, SURFACES.wallTop);
-  fill(img, 0, 10, T, 6, SURFACES.wallFace);
-  fill(img, 0, 10, T, 1, SURFACES.wallLine);
-  return img;
-};
-
-/** An open doorway: a wooden threshold. */
-export const doorTile = (): PixelImage => {
-  const img = blank(T, T);
-  fill(img, 0, 0, T, T, SURFACES.floor[0]);
-  fill(img, 1, 6, 14, 4, SURFACES.door);
-  fill(img, 1, 6, 14, 1, O);
-  fill(img, 1, 9, 14, 1, O);
-  return img;
-};
-
 /** A belt segment; the two frames move the rollers so the belt seems to run. */
 export const beltTile = (frame: number): PixelImage => {
   const img = blank(T, T);
