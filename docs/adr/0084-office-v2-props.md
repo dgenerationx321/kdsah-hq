@@ -26,7 +26,7 @@ still sparse, with small 16 px props.
    - **`fridge` and `waterCooler`** in the lounge, left of the tile below the door (that tile stays free).
      They block walking.
    - **`wallDecor`** on wall tiles only, never walked on: a chart screen in the war room, a notice board
-     in QA, and pictures in Security, Review, on the dev floor, at your desk and in the lounge. A wall
+     in QA, and pictures in Security, Review, on the dev floor and at your desk. The lounge clock moves one tile right, above the free tile, and no hung piece is hidden behind standing furniture (tested). The milestone ticks sit on the board's lower half. A wall
      with decor shows no window or lamp behind it.
 3. **Placement** is pure (`render/props.ts`). Floor pieces stand on the bottom of their tiles, centred
    across them. Hung pieces sit on the wall's plaster band.

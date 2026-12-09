@@ -207,7 +207,7 @@ export const generateLayout = (input: LayoutInput): Layout => {
   const warDecor = stream("war");
   warDecor.int(3); // the old rug's draw, kept so the corners' plants stay where they were
   put("meetingTable", war.rect.x + 1, war.rect.y + 2, 0, Math.min(4, warW - 4), 2);
-  put("wallDecor", war.rect.x + warW - 2, war.rect.y - 1, 0);
+  put("wallDecor", war.rect.x + warW - 3, war.rect.y - 1, 0);
   decorCorners(warDecor, war.rect, clear, put, { skipTopLeft: true });
   // The gate rooms.
   const gateDecor = stream("gates");
@@ -228,13 +228,13 @@ export const generateLayout = (input: LayoutInput): Layout => {
   // wall, sofa seats along the south wall, a rug.
   const loungeDecor = stream("lounge");
   put("chaiCounter", lounge.rect.x + lounge.rect.w - 3, lounge.rect.y, 0, 3, 1);
-  put("clock", lounge.rect.x + 1, lounge.rect.y - 1);
-  // A fridge and a water cooler left of the door's free tile (Office v2), a picture on the wall.
+  // Above the free tile left of the door, clear of the fridge and the water cooler below.
+  put("clock", lounge.rect.x + 2, lounge.rect.y - 1);
+  // A fridge and a water cooler left of the door's free tile (Office v2).
   if (loungeDoor.x - lounge.rect.x >= 3) {
     put("fridge", lounge.rect.x, lounge.rect.y, 0);
     put("waterCooler", lounge.rect.x + 1, lounge.rect.y, 0);
   }
-  put("wallDecor", lounge.rect.x + lounge.rect.w - 2, lounge.rect.y - 1, 2);
   const seatY = lounge.rect.y + lounge.rect.h - 1;
   const sofaSeats: Point[] = [];
   for (let x = lounge.rect.x + 1; x < lounge.rect.x + lounge.rect.w - 1; x += 1) {

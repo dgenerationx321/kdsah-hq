@@ -44,11 +44,9 @@ export const whiteboardImage = (tiles: number): PixelImage => {
   const s = createSurface(w, 34);
   s.rect(1, 1, w - 2, 28, METAL_LIGHT);
   s.rect(3, 3, w - 6, 24, WHITE);
-  for (let i = 0; i < 3; i += 1)
-    s.rect(16, 8 + i * 6, Math.floor((w - 32) * (1 - i * 0.2)), 2, hex("#9aa4c0"));
-  s.rect(7, 11, 2, 2, SCREEN);
-  s.rect(9, 12, 2, 2, SCREEN);
-  s.rect(11, 9, 2, 3, SCREEN);
+  // Two lines of notes at the top; the lower half is where the milestone ticks appear (life.ts).
+  s.rect(7, 6, w - 30, 2, hex("#9aa4c0"));
+  s.rect(7, 10, Math.floor((w - 30) * 0.6), 2, hex("#9aa4c0"));
   s.rect(4, 29, w - 8, 3, METAL);
   s.rect(w - 22, 27, 8, 2, CORAL); // a marker on the tray
   s.outline();

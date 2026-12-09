@@ -241,6 +241,7 @@ export const furnitureFrame = (f: Furniture): string => {
     case "mainSign":
     case "clock":
       return `prop:${f.kind}`;
+    // Office v2 kinds have only 2x art: the room layer draws them at half scale through `propPiece`.
     case "meetingTable":
       return `prop2:meetingTable:${String(f.w)}`;
     case "fridge":
