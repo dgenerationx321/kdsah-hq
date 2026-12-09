@@ -13,6 +13,9 @@ import { withSqliteErrors } from "../../storage/sqlite/errors.js";
  * which keeps delivered messages too (ADR 0008).
  */
 
+/** How long "replying" may show for one message. */
+const REPLYING_MS = 10 * 60_000;
+
 const SendBody = z.strictObject({
   body: z.string().trim().min(1, { error: "must not be empty" }).max(4000),
 });
@@ -55,6 +58,8 @@ export const registerLeadChatRoutes = (
     const agents = Object.values(runtime.engine.state("agents"));
     const leadIds = agents.filter((a) => a.role === "lead").map((a) => a.id);
     const marks = leadIds.map(() => ", ?").join("");
+    // Only the chat: the user's chat messages (the only questions the user sends the lead), and the
+    // lead's answers in those threads. Approvals, send-backs and passed-on questions stay out.
     const rows = withSqliteErrors(
       "reading the chat with the lead",
       () =>
@@ -63,8 +68,10 @@ export const registerLeadChatRoutes = (
             `SELECT id AS messageId, thread_id AS threadId, from_id AS fromId, body, at,
                     delivered_at AS readAt
              FROM messages
-             WHERE (from_id = 'user' AND to_id = 'lead')
-                OR (to_id = 'user' AND from_id IN ('lead'${marks}))
+             WHERE (from_id = 'user' AND to_id = 'lead' AND kind = 'question')
+                OR (to_id = 'user' AND from_id IN ('lead'${marks}) AND thread_id IN (
+                  SELECT thread_id FROM messages
+                  WHERE from_id = 'user' AND to_id = 'lead' AND kind = 'question'))
              ORDER BY at DESC, rowid DESC LIMIT ?`,
           )
           .all(...leadIds, parsed.data.limit) as Row[],
@@ -77,13 +84,14 @@ export const registerLeadChatRoutes = (
       at: r.at,
       ...(r.fromId === "user" && r.readAt !== null ? { readAt: r.readAt } : {}),
     }));
-    // Whether the lead is on it: the user's newest message has no reply yet and the lead is at work.
+    // "Replying" only while the lead is at work on the user's newest, unanswered message, and not for
+    // ever: a lead that read it and went idle without answering shows nothing.
     const lead = agents.find((a) => a.role === "lead" && a.status !== "stopped");
     const last = messages.at(-1);
-    const replying =
-      last?.from === "user" &&
-      lead !== undefined &&
-      !["paused", "stuck", "offline", "stopped"].includes(lead.status);
+    const fresh =
+      last !== undefined &&
+      runtime.clock.now().getTime() - new Date(last.at).getTime() < REPLYING_MS;
+    const replying = last?.from === "user" && fresh && lead?.status === "working";
     return { messages, replying, ...(lead === undefined ? {} : { lead: lead.name }) };
   });
 

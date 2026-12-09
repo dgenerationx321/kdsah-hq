@@ -39,6 +39,7 @@ const useLeadChat = (projectId: string) => {
   const asked = useRef(0);
   useEffect(() => {
     const wait = Math.max(0, lastRead.current + 1000 - Date.now());
+    let again: ReturnType<typeof setTimeout> | undefined;
     const timer = setTimeout(() => {
       lastRead.current = Date.now();
       const api = hq.api();
@@ -51,36 +52,56 @@ const useLeadChat = (projectId: string) => {
           setLoadError(undefined);
         },
         (e: unknown) => {
-          if (mine === asked.current) setLoadError(e);
-          setTimeout(() => {
+          if (mine !== asked.current) return;
+          setLoadError(e);
+          again = setTimeout(() => {
             setRetry((n) => n + 1);
           }, 5000);
         },
       );
     }, wait);
+    // The effect owns its timers: cleared on every change and on unmount.
     return () => {
       clearTimeout(timer);
+      if (again !== undefined) clearTimeout(again);
     };
   }, [hq, projectId, lastEventId, retry]);
-  return { view, setView, loadError };
+  return { view, loadError };
 };
+
+/** Whether a time is today here (older messages show their date too). */
+const sameDay = (iso: string): boolean =>
+  new Date(iso).toDateString() === new Date().toDateString();
 
 export const LeadChat = ({ projectId, leadName }: { projectId: string; leadName: string }) => {
   const t = useT();
   const f = useFormat();
   const hq = useHq();
-  const { view, setView, loadError } = useLeadChat(projectId);
+  const { view, loadError } = useLeadChat(projectId);
+  // Sent but not yet in a read from HQ: shown until HQ lists them (a read already under way when the
+  // message was sent would otherwise drop it for a moment).
+  const [pending, setPending] = useState<ChatMessage[]>([]);
+  const listed = new Set(view.messages.map((m) => m.messageId));
+  const shown = [...view.messages, ...pending.filter((m) => !listed.has(m.messageId))];
+  useEffect(() => {
+    setPending((p) =>
+      p.some((m) => listed.has(m.messageId)) ? p.filter((m) => !listed.has(m.messageId)) : p,
+    );
+    // Re-run when HQ's list changes (`listed` is derived from it).
+  }, [view.messages]);
+  const replying = view.replying || pending.some((m) => !listed.has(m.messageId));
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<ErrorText>();
   const [wide, setWide] = useState(false);
   const log = useRef<HTMLDivElement>(null);
-  const count = view.messages.length;
-  // The newest message in view, like any messenger.
+  const newest = shown.at(-1)?.messageId;
+  /** Whether the reader is at the bottom (or close): only then a new message scrolls into view. */
+  const atBottom = useRef(true);
   useEffect(() => {
     const el = log.current;
-    if (el !== null) el.scrollTop = el.scrollHeight;
-  }, [count, view.replying, wide]);
+    if (el !== null && atBottom.current) el.scrollTop = el.scrollHeight;
+  }, [newest, replying, wide]);
 
   const send = (): void => {
     const body = draft.trim();
@@ -97,15 +118,9 @@ export const LeadChat = ({ projectId, leadName }: { projectId: string; leadName:
       .then(
         (sent) => {
           setDraft("");
+          atBottom.current = true;
           // Shown at once; the next read brings the ticks and the answer.
-          setView((v) => ({
-            ...v,
-            replying: true,
-            messages: [
-              ...v.messages,
-              { ...sent, from: "user", body, at: new Date().toISOString() },
-            ],
-          }));
+          setPending((p) => [...p, { ...sent, from: "user", body, at: new Date().toISOString() }]);
         },
         (e: unknown) => {
           setError(errorText(t, e));
@@ -144,14 +159,18 @@ export const LeadChat = ({ projectId, leadName }: { projectId: string; leadName:
         role="log"
         aria-live="polite"
         tabIndex={0}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+        }}
         className={`flex flex-col gap-2 overflow-y-auto rounded-sm border-2 border-border bg-surface p-2 ${
           wide ? "max-h-[60vh] min-h-64" : "max-h-64 min-h-32"
         }`}
       >
-        {count === 0 ? (
+        {shown.length === 0 ? (
           <p className="text-xs text-text-muted">{t("chat.empty", { name })}</p>
         ) : (
-          view.messages.map((m) => (
+          shown.map((m) => (
             <div
               key={m.messageId}
               className={`flex max-w-[85%] flex-col gap-0.5 rounded-sm px-2 py-1 text-sm ${
@@ -164,21 +183,23 @@ export const LeadChat = ({ projectId, leadName }: { projectId: string; leadName:
               <span className="sr-only">{m.from === "user" ? t("chat.you") : name}</span>
               <span className="whitespace-pre-wrap break-words">{m.body}</span>
               <span className="self-end text-[0.7rem] text-text-muted">
-                <time dateTime={m.at}>{f.time(m.at)}</time>
+                <time dateTime={m.at}>{sameDay(m.at) ? f.time(m.at) : f.dateTime(m.at)}</time>
                 {m.from === "user" ? (
                   <span
                     className="ml-1"
-                    aria-label={t(m.readAt === undefined ? "chat.sent" : "chat.read", { name })}
                     title={t(m.readAt === undefined ? "chat.sent" : "chat.read", { name })}
                   >
-                    {m.readAt === undefined ? "✓" : "✓✓"}
+                    <span aria-hidden="true">{m.readAt === undefined ? "✓" : "✓✓"}</span>
+                    <span className="sr-only">
+                      {t(m.readAt === undefined ? "chat.sent" : "chat.read", { name })}
+                    </span>
                   </span>
                 ) : null}
               </span>
             </div>
           ))
         )}
-        {view.replying ? (
+        {replying ? (
           <p className="self-start text-xs text-text-muted">{t("chat.replying", { name })}</p>
         ) : null}
       </div>

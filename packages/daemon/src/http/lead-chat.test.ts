@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { createAgentWorld, resultJson } from "../testing/agent-world.js";
+import { createAgentWorld, fixtureEvent, resultJson } from "../testing/agent-world.js";
 import { createHarness } from "../testing/harness.js";
 
 /** The user's chat with the lead (OQ-39, ADR 0089). */
@@ -38,6 +38,18 @@ describe("lead chat", () => {
     ]);
     chat = (await (await h.api(w.daemon, url)).json()) as Chat;
     expect(chat.messages[0]?.readAt).toBeDefined(); // two ticks
+    // Read and not at work on it: no "replying"; at work: replying.
+    expect(chat.replying).toBe(false);
+    w.runtime.store.append(
+      fixtureEvent("agent.state", {
+        agentId: "leela",
+        status: "working",
+        reason: undefined,
+        resetAt: undefined,
+      }),
+      { actor: "hq" },
+    );
+    chat = (await (await h.api(w.daemon, url)).json()) as Chat;
     expect(chat.replying).toBe(true);
 
     await lead.callTool({
@@ -56,6 +68,38 @@ describe("lead chat", () => {
     ]);
     expect(chat.replying).toBe(false);
     expect(chat.lead).toBe("leela");
+  });
+
+  it("shows only the chat: no approval decisions, send-backs or passed-on questions", async () => {
+    const w = await createAgentWorld(h);
+    const url = `/api/projects/${w.project.id}/lead-chat`;
+    // What approvals send the lead (a decision), and a question the lead passes to the user.
+    w.runtime.store.appendMany(
+      [
+        {
+          type: "message.sent",
+          messageId: "msg_decision01",
+          threadId: "thr_decision01",
+          fromId: "user",
+          toId: "lead",
+          kind: "decision",
+          body: "The user sent the spec back: add guest checkout.",
+        },
+        {
+          type: "message.sent",
+          messageId: "msg_passedon01",
+          threadId: "thr_passedon01",
+          fromId: "leela" as never,
+          toId: "user",
+          kind: "question",
+          body: "Should guests check out without an account?",
+        },
+      ],
+      { actor: "hq" },
+    );
+    await h.api(w.daemon, url, { body: { body: "Status please." } });
+    const chat = (await (await h.api(w.daemon, url)).json()) as Chat;
+    expect(chat.messages.map((m) => m.body)).toEqual(["Status please."]);
   });
 
   it("refuses an empty message, and talks to no one before there is a lead", async () => {

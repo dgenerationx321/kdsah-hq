@@ -18,7 +18,11 @@ out like a messenger.
    - The user's messages are on the right: one tick when sent, two once the lead has read them
      (`check_inbox` marks delivery).
    - The lead's answers are on the left. Every message shows its time.
-   - "… is replying" shows while the user's newest message has no answer and the lead can work.
+   - "… is replying" shows while the user's newest message has no answer and the lead is at work, for
+     at most 10 minutes.
+   - Only the chat is listed: the user's chat messages (the only questions the user sends the lead) and
+     the lead's answers in those threads. Approval decisions, send-backs and questions the lead passes on
+     stay in the Inbox. An index on the messages' sender and recipient keeps the read cheap.
    - Enter sends and Shift+Enter starts a new line. The log is announced politely.
    - Light and dark themes, Hindi and English.
 3. **API.**

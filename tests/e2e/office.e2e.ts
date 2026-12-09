@@ -346,8 +346,9 @@ test("the owner talks to the lead in a chat, like a messenger (ADR 0089)", async
   const mine = chat.locator('[data-from="user"]').last();
   await expect(mine).toContainText("How far is the work?");
   await expect(mine).toContainText("Who is on the cart?");
-  await expect(mine.getByLabel("Sent")).toBeVisible();
-  await expect(chat).toContainText("Asha is replying…");
+  await expect(mine).toContainText("Sent"); // the tick, said for screen readers
+  // "Replying" shows only while the lead is at work on it (it is idle here), never for ever.
+  await expect(chat).not.toContainText("Asha is replying…");
   await expect(box).toHaveValue("");
   await panel.screenshot({ path: `${SHOTS}office-chat-dark-en.png` });
   expect(await violations()).toEqual([]);

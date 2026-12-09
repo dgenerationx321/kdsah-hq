@@ -77,7 +77,13 @@ CREATE INDEX idx_messages_thread ON messages(thread_id, at);
 CREATE INDEX idx_messages_inbox ON messages(to_id, delivered_at);
 `;
 
+/** Migration 3 (ADR 0089): the owner's chat with the lead reads its messages by sender and recipient. */
+const v3 = `
+CREATE INDEX idx_messages_pair ON messages(from_id, to_id, kind, at);
+`;
+
 export const PROJECT_DB_MIGRATIONS: readonly Migration[] = [
   { version: 1, sql: v1 },
   { version: 2, sql: v2 },
+  { version: 3, sql: v3 },
 ];
