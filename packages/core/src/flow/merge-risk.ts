@@ -76,7 +76,15 @@ const INSTALL_FILES = new Set([
   "build.gradle.kts",
   "settings.gradle",
   "settings.gradle.kts",
+  ".pnpmfile.cjs",
+  "gradlew",
+  "gradlew.bat",
+  "mvnw",
+  "mvnw.cmd",
+  "build.rs",
 ]);
+/** Folders whose files run at install or build: Yarn's own release and plugins, build tool wrappers. */
+const INSTALL_DIRS = [".yarn/releases/", ".yarn/plugins/", "gradle/wrapper/", ".mvn/"];
 
 const segments = (path: string): string[] => path.toLowerCase().split("/");
 
@@ -90,7 +98,13 @@ const RULES: readonly {
     risk: "agent-config",
     test: (p) => {
       const first = segments(p)[0] ?? "";
-      return first !== ".kdsah-hq" && first !== ".git" && PROTECTED.includes(first);
+      const name = segments(p).at(-1) ?? "";
+      // MCP and role files are read wherever they are; the folders count at the root.
+      return (
+        (first !== ".kdsah-hq" && first !== ".git" && PROTECTED.includes(first)) ||
+        name === ".mcp.json" ||
+        name === ".kdsah-hq-role.md"
+      );
     },
   },
   {
@@ -100,13 +114,26 @@ const RULES: readonly {
       const name = parts.at(-1) ?? "";
       return (
         AUTO_RUN_DIRS.includes(parts[0] ?? "") ||
+        parts.includes(".husky") ||
+        parts.includes(".githooks") ||
         AUTO_RUN_FILES.has(name) ||
         parts[0] === ".git" ||
         (parts.length === 2 && parts[0] === "docs" && name === "codeowners")
       );
     },
   },
-  { risk: "install", test: (p) => INSTALL_FILES.has(segments(p).at(-1) ?? "") },
+  {
+    risk: "install",
+    test: (p) => {
+      const lower = p.toLowerCase();
+      const name = segments(p).at(-1) ?? "";
+      return (
+        INSTALL_FILES.has(name) ||
+        /^requirements[-_.].*\.txt$/u.test(name) ||
+        INSTALL_DIRS.some((d) => lower.startsWith(d) || lower.includes(`/${d}`))
+      );
+    },
+  },
 ];
 
 /**

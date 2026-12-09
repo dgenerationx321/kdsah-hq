@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { createAutoMerger } from "./auto-merge.js";
+import { AUTOPILOT_OFF, createAutoMerger, MERGE_REFUSED } from "./auto-merge.js";
 import { basename, dirname, extname, join } from "node:path";
 import {
   eventsForChecks,
@@ -883,8 +883,6 @@ export const createAgentSupervisor = (deps: {
     }
   };
 
-  /** Provider answers that say a merge did not happen (anything else may have merged). */
-  const REFUSED: ReadonlySet<string> = new Set(["CONFLICT", "PR_NOT_OPEN", "VALIDATION_FAILED"]);
   /** PRs Autopilot merged whose merge is not recorded yet, per project (ADR 0086). */
   const autoMerged = new Map<string, Set<number>>();
   const reconcileNow = async (projectId: string): Promise<void> => {
@@ -1235,17 +1233,20 @@ export const createAgentSupervisor = (deps: {
           config?.mode !== "autopilot" ||
           config.limits.autoMerge !== true
         ) {
-          throw new HqError("CONFLICT", "Autopilot may not merge in this project now");
+          throw new HqError("CONFLICT", AUTOPILOT_OFF);
         }
         mine.add(action.prNumber);
         autoMerged.set(projectId, mine);
+      } else {
+        // The user's own merge is theirs, even after an Autopilot try that timed out.
+        mine.delete(action.prNumber);
       }
       try {
         await provider.merge(action.prNumber, checked);
       } catch (error) {
         // Not merged for sure only when the provider refused it; after a timeout it may have merged,
         // so the mark stays and the next reconcile records whose merge it was.
-        if (error instanceof HqError && REFUSED.has(error.code)) mine.delete(action.prNumber);
+        if (error instanceof HqError && MERGE_REFUSED.has(error.code)) mine.delete(action.prNumber);
         throw error;
       }
       try {

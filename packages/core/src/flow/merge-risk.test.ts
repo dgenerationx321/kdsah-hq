@@ -56,6 +56,8 @@ describe("Autopilot merge risks", () => {
       expect(risks([p]), p).toContain("agent-config");
     }
     expect(risks([".kdsah-hq/project.json", ".kdsah-hq/roles/qa.yaml"])).toEqual(["hq-config"]);
+    // MCP files are read wherever they are.
+    expect(risks(["apps/web/.mcp.json"])).toContain("agent-config");
   });
 
   it("holds CI, git hooks and files that run by themselves, also by a bare name and in any case", () => {
@@ -68,6 +70,7 @@ describe("Autopilot merge risks", () => {
       "Jenkinsfile",
       ".husky/pre-commit",
       ".husky",
+      "packages/web/.husky/pre-commit",
       ".gitattributes",
       ".travis.yml",
       "bitbucket-pipelines.yml",

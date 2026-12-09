@@ -17,6 +17,21 @@ export interface AutoMerger {
   run(projectId: string): Promise<void>;
 }
 
+/**
+ * Provider answers that say a merge did not happen and will not by trying again (anything else may have
+ * merged, or may work at the next poll).
+ */
+export const MERGE_REFUSED: ReadonlySet<string> = new Set([
+  "CONFLICT",
+  "PR_NOT_OPEN",
+  "VALIDATION_FAILED",
+  "FORBIDDEN",
+  "UNAUTHORIZED",
+]);
+
+/** The re-check right before a merge stopped it (paused, mode or setting changed): tried again later. */
+export const AUTOPILOT_OFF = "Autopilot may not merge in this project now";
+
 /** How every note Autopilot leaves the user starts (the notifier knows it by this). */
 export const AUTOPILOT_HOLD = "Autopilot left PR #";
 
@@ -114,10 +129,10 @@ export const createAutoMerger = (deps: {
           // A refusal (paused meanwhile, a conflict, the PR moved) stays the user's, with the reason; a
           // provider that is briefly down is tried again at the next poll.
           const message = error instanceof Error ? error.message : String(error);
-          if (
-            error instanceof HqError &&
-            ["CONFLICT", "PR_NOT_OPEN", "VALIDATION_FAILED"].includes(error.code)
-          ) {
+          if (error instanceof HqError && error.message === AUTOPILOT_OFF) {
+            // Paused, or Autopilot merge turned off while the diff was read: no note, looked at again.
+            seen.delete(key);
+          } else if (error instanceof HqError && MERGE_REFUSED.has(error.code)) {
             note(`the merge was refused (${message.slice(0, 300)})`);
           } else {
             seen.delete(key);

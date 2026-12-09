@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { HqError, type ActionRow, type PrDiff } from "@kdsah-hq/shared";
 import type { ProjectRegistry } from "../projects/registry.js";
-import { createAutoMerger } from "./auto-merge.js";
+import { AUTOPILOT_OFF, createAutoMerger } from "./auto-merge.js";
 
 /** OQ-37, ADR 0086: what Autopilot merges and what it leaves to the user. */
 
@@ -15,7 +15,7 @@ const world = (opts: {
   truncated?: boolean;
   checkedSha?: string;
   ref?: string;
-  mergeFails?: "conflict" | "down";
+  mergeFails?: "conflict" | "down" | "forbidden" | "off";
   /** Notes already said (another run of HQ). */
   said?: string[];
   diffHead?: string;
@@ -79,6 +79,10 @@ const world = (opts: {
         return Promise.reject(new HqError("CONFLICT", "GitHub could not do the merge: conflict"));
       }
       if (opts.mergeFails === "down") return Promise.reject(new Error("socket hang up"));
+      if (opts.mergeFails === "forbidden") {
+        return Promise.reject(new HqError("FORBIDDEN", "The token may not merge"));
+      }
+      if (opts.mergeFails === "off") return Promise.reject(new HqError("CONFLICT", AUTOPILOT_OFF));
       merged.push(`${id}@${head}`);
       return Promise.resolve(action);
     },
@@ -155,6 +159,22 @@ describe("Autopilot merge", () => {
     await w.merger.run("p");
     expect(w.diffs()).toBe(2);
     expect(w.appended).toEqual([]);
+  });
+
+  it("tells the user when the provider forbids the merge, once", async () => {
+    const w = world({ mergeFails: "forbidden" });
+    await w.merger.run("p");
+    await w.merger.run("p");
+    expect(w.diffs()).toBe(1);
+    expect(notes(w.appended)[0]).toContain("The token may not merge");
+  });
+
+  it("says nothing and looks again when a pause or the setting stopped it at the last check", async () => {
+    const w = world({ mergeFails: "off" });
+    await w.merger.run("p");
+    await w.merger.run("p");
+    expect(w.appended).toEqual([]);
+    expect(w.diffs()).toBe(2);
   });
 
   it("does not repeat a note an earlier run of HQ already left for this head", async () => {
