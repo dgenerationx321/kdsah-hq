@@ -13,26 +13,32 @@ everything is logged.
 
 1. **Routing.** A teammate's `ask_user` (any role but the lead) becomes a `question` message to the
    lead in a new thread, prefixed with the asker's task id. The lead is woken, and the asker waits
-   (`needs_input`, as before). No Inbox item is created.
-2. **The lead answers** with `send_message` in that thread. The asker stops waiting, unless the user
-   still has another of its questions open.
+   (`needs_input` with the new reason `ask_lead`). No Inbox item is created. The UI shows "Waiting for
+   the lead" with no Needs you mark or alert, because there is nothing for the user to do yet.
+2. **The lead answers** with `send_message` in that thread. The asker stops waiting only for an answer
+   (not an `info` note) in the thread of its newest question to the lead, if that question was not
+   passed to the user.
 3. **The lead passes it on** with a new lead-only tool, `escalate_question(threadId, note)`.
    - It creates the Inbox question for the asker, with the lead's note (what it checked, its suggested
      default).
    - It tells the asker in the thread. The user's answer goes straight to the asker, as before.
-   - Passing on a question that is already open, or a thread with no teammate's question to the lead,
-     is refused.
+   - It also works for a question sent to the lead's own id. Passing on one that is already in the
+     Inbox, one from a stopped teammate, or a thread with no question to the lead is refused.
+   - The Inbox item keeps the task the question was asked about.
 4. **Straight to the user**, as before:
    - the lead's own questions;
-   - any question while there is no active lead (none hired, stopped, or offline).
-5. **Logged.** Every question, answer and hand-over is a `message.sent` event in the thread, shown on
+   - any question while the lead cannot answer now: none hired, or stopped, offline, paused, stuck or
+     waiting on the user itself.
+5. **Never stuck.** A question the lead leaves unanswered for 10 minutes (read and forgotten, or never
+   reached) is passed to the user by HQ, once, with a note saying so. The check runs on each scheduler
+   tick.
+6. **Logged.** Every question, answer and hand-over is a `message.sent` event in the thread, shown on
    the timeline. Questions read from the messages table, so a question the lead already read with
    `check_inbox` can still be answered or passed on.
-6. The `hq-protocol` skill tells every agent how this works, and tells the lead what to answer and what
+7. The `hq-protocol` skill tells every agent how this works, and tells the lead what to answer and what
    to pass on: scope, product behaviour, money and access are the user's.
 
 ## Consequences
 
 - Fewer Inbox items: the user sees only what the lead could not settle, with the lead's suggestion.
-- If the lead is slow, a question waits on it. The lead's unread-mail nudge (ADR 0073) wakes it, and an
-  offline lead sends questions straight to the user.
+- If the lead is slow, a question waits on it for at most 10 minutes; then the user gets it.

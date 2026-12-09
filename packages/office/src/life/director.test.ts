@@ -88,6 +88,13 @@ describe("sceneOf: the §2.1 looks", () => {
     expect(scene.agents[0]).toEqual({ id: "a", ...look });
   });
 
+  it("an agent waiting on the lead's answer shows no alert (ADR 0087)", () => {
+    const scene = sceneOf(
+      base({ agents: { a: agent("a", "backend-dev", "needs_input", { reason: "ask_lead" }) } }),
+    );
+    expect(scene.agents[0]).toEqual({ id: "a", place: "desk", pose: "typing" });
+  });
+
   it("leaves stopped agents out and keeps hiring order", () => {
     const scene = sceneOf(
       base({

@@ -40,7 +40,12 @@ export const answerQuestion = (
       body: text,
     },
   ];
-  if (agent?.status === "needs_input" && agent.reason === "ask_user" && !otherOpen) {
+  // Waiting on the user directly, or on a question the lead passed on (ADR 0087).
+  if (
+    agent?.status === "needs_input" &&
+    (agent.reason === "ask_user" || agent.reason === "ask_lead") &&
+    !otherOpen
+  ) {
     events.push({ type: "agent.state", agentId, status: "idle" });
   }
   runtime.store.appendMany(events, { actor: "user" });

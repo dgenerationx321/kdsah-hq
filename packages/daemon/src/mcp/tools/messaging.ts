@@ -16,7 +16,8 @@ import {
 } from "@kdsah-hq/shared";
 import { currentTask, HOOK_MOVABLE, type AgentCaller } from "../../agents/identify.js";
 import { newOpaqueId } from "../../crypto.js";
-import { questionToLead, threadParticipants } from "../../storage/sqlite/messages-queries.js";
+import { threadParticipants } from "../../storage/sqlite/messages-queries.js";
+import { passToUserEvents, questionInThread, replyEndsWait } from "../../actions/lead-questions.js";
 import { ok, shorten, type Guard, type ToolContext } from "./common.js";
 
 const messageView = (m: MessageRow) => ({
@@ -73,7 +74,15 @@ const resolveRecipient = (caller: AgentCaller, to: string): Recipient => {
  */
 const answeringLead = (caller: AgentCaller): AgentRow | undefined => {
   if (caller.agent.role === "lead") return undefined;
-  return activeAgents(caller).find((a) => a.role === "lead" && a.status !== "offline");
+  // Only a lead that can answer now: paused, stuck or waiting on the user itself, it would hold them.
+  return activeAgents(caller).find(
+    (a) =>
+      a.role === "lead" &&
+      (a.status === "idle" ||
+        a.status === "working" ||
+        a.status === "provisioning" ||
+        a.status === "signing_in"),
+  );
 };
 
 /** `check_inbox`, `send_message`, `ask_user`, `escalate_question` (§1.8, §1.6, §1.12, ADR 0087). */
@@ -140,30 +149,18 @@ export const registerMessagingTools = (
         },
         { actor: agent.id },
       );
-      // The lead's answer to a teammate's question (ADR 0087): the asker waits no longer, unless the
-      // user still has another of its questions open.
+      // The lead's answer to a teammate's question ends its wait (ADR 0087).
       if (
         isLead &&
         args.threadId !== undefined &&
         recipient.toId !== "user" &&
-        recipient.toId !== "lead"
+        recipient.toId !== "lead" &&
+        replyEndsWait(runtime, threadId, recipient.toId, args.kind)
       ) {
-        const asked = questionToLead(runtime.db, threadId);
-        const asker = runtime.engine.state("agents")[recipient.toId];
-        const otherOpen = Object.values(runtime.engine.state("actions")).some(
-          (a) => a.kind === "question" && a.agentId === recipient.toId && a.status === "open",
+        runtime.store.append(
+          { type: "agent.state", agentId: recipient.toId, status: "idle" },
+          { actor: agent.id },
         );
-        if (
-          asked?.fromId === recipient.toId &&
-          asker?.status === "needs_input" &&
-          asker.reason === "ask_user" &&
-          !otherOpen
-        ) {
-          runtime.store.append(
-            { type: "agent.state", agentId: asker.id, status: "idle" },
-            { actor: agent.id },
-          );
-        }
       }
       if (recipient.wake !== undefined) ctx.wake(recipient.wake);
       return ok({ messageId, threadId });
@@ -201,9 +198,11 @@ export const registerMessagingTools = (
             },
           ]
         : [];
-      // A teammate's question goes to the lead first (OQ-38, ADR 0087).
+      // A teammate's question goes to the lead first (OQ-38, ADR 0087); it waits on the lead, not on
+      // the user (shown as such, never as "waiting for you").
       const lead = answeringLead(caller);
       if (lead !== undefined) {
+        const onLead = waiting.map((e) => ({ ...e, reason: "ask_lead" as const }));
         runtime.store.appendMany(
           [
             {
@@ -215,7 +214,7 @@ export const registerMessagingTools = (
               kind: "question",
               body: task === undefined ? body : `[${task.id}] ${body}`,
             },
-            ...waiting,
+            ...onLead,
           ],
           { actor: agent.id },
         );
@@ -267,67 +266,21 @@ export const registerMessagingTools = (
       inputSchema: escalateQuestion.shape,
     },
     guarded("escalate_question", ({ threadId, note }: EscalateQuestionInput) => {
-      const asked = questionToLead(runtime.db, threadId);
+      const asked = questionInThread(runtime, threadId, agent.id);
       if (asked === undefined) {
         throw new HqError("NOT_FOUND", `Thread ${threadId} has no teammate's question for you`, {
           fix: "Use the threadId of a question message from check_inbox.",
         });
       }
-      const ref = `thread:${threadId}`;
-      const open = Object.values(runtime.engine.state("actions")).some(
-        (a) => a.kind === "question" && a.ref === ref && a.status === "open",
+      const { events, actionId, askerId } = passToUserEvents(
+        runtime,
+        asked,
+        agent.id,
+        note.trim() === "" ? "" : `From the lead: ${note.trim()}`,
+        (body) => shorten(body, 200),
       );
-      if (open) {
-        throw new HqError("CONFLICT", "This question is already in the user's Inbox");
-      }
-      const asker = runtime.engine.state("agents")[asked.fromId];
-      if (asker === undefined) {
-        throw new HqError(
-          "NOT_FOUND",
-          `The teammate who asked (${asked.fromId}) is not on the team`,
-        );
-      }
-      const body = (
-        note.trim() === "" ? asked.body : `${asked.body}\n\nFrom the lead: ${note.trim()}`
-      ).slice(0, 4000);
-      const actionId = newOpaqueId("act");
-      const task = Object.values(runtime.engine.state("tasks")).find(
-        (t) => t.assignee === asked.fromId && t.status === "in_progress",
-      );
-      runtime.store.appendMany(
-        [
-          {
-            type: "message.sent",
-            messageId: newOpaqueId("msg"),
-            threadId,
-            fromId: agent.id,
-            toId: "user",
-            kind: "question",
-            body,
-          },
-          {
-            type: "action.created",
-            actionId,
-            kind: "question",
-            title: shorten(asked.body, 200),
-            body,
-            agentId: asker.id,
-            ...(task === undefined ? {} : { taskId: task.id }),
-            ref,
-          },
-          {
-            type: "message.sent",
-            messageId: newOpaqueId("msg"),
-            threadId,
-            fromId: agent.id,
-            toId: asker.id,
-            kind: "info",
-            body: "I passed your question to the user; their answer will come to you in this thread.",
-          },
-        ],
-        { actor: agent.id },
-      );
-      ctx.wake(asker.id);
+      runtime.store.appendMany(events, { actor: agent.id });
+      ctx.wake(askerId);
       return ok({
         actionId,
         message: "The question is in the user's Inbox; the answer goes to the teammate.",

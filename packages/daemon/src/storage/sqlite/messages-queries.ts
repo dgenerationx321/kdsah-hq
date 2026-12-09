@@ -13,20 +13,3 @@ export const threadParticipants = (db: ProjectDb, threadId: string): Set<string>
       .all(threadId) as { a: string; b: string }[];
     return new Set(rows.flatMap((row) => [row.a, row.b]));
   });
-
-/**
- * The newest teammate's question to the lead in `threadId` (OQ-38, ADR 0087), delivered or not: the
- * lead answers or passes on what it read with check_inbox.
- */
-export const questionToLead = (
-  db: ProjectDb,
-  threadId: string,
-): { fromId: string; body: string } | undefined =>
-  withSqliteErrors("reading a question to the lead", () => {
-    const row = db.sqlite
-      .prepare(
-        "SELECT from_id AS fromId, body FROM messages WHERE thread_id = ? AND to_id = 'lead' AND kind = 'question' ORDER BY at DESC, rowid DESC LIMIT 1",
-      )
-      .get(threadId) as { fromId: string; body: string } | undefined;
-    return row;
-  });

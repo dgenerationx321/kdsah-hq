@@ -7,6 +7,7 @@ import {
 } from "@kdsah-hq/shared";
 import { createAgentSupervisor, type AgentWiring } from "../agents/supervisor.js";
 import { mintAgentToken } from "../agents/tokens.js";
+import { passStaleQuestions } from "../actions/lead-questions.js";
 import { createAgentWorld, fixtureEvent, resultJson, resultText } from "../testing/agent-world.js";
 import { passThroughGateRunner } from "../flow/pass-through-gates.js";
 import { createHarness } from "../testing/harness.js";
@@ -426,7 +427,11 @@ describe("questions go to the lead first (OQ-38, ADR 0087)", () => {
     expect(
       Object.values(w.runtime.engine.state("actions")).filter((a) => a.kind === "question"),
     ).toEqual([]);
-    expect(w.runtime.engine.state("agents").meera).toMatchObject({ status: "needs_input" });
+    // Waiting on the lead, not on the user.
+    expect(w.runtime.engine.state("agents").meera).toMatchObject({
+      status: "needs_input",
+      reason: "ask_lead",
+    });
     const lead = resultJson<Inbox>(await leela("check_inbox"));
     expect(lead.messages).toEqual([
       expect.objectContaining({ from: "meera", kind: "question", threadId: asked.threadId }),
@@ -498,6 +503,127 @@ describe("questions go to the lead first (OQ-38, ADR 0087)", () => {
     expect(resultText(await leela("escalate_question", { threadId: "thr_nothere1" }))).toContain(
       "has no teammate's question for you",
     );
+  });
+
+  it("only an answer in the asker's newest question thread ends its wait", async () => {
+    const w = await createAgentWorld(h);
+    const meera = call(await w.mcp(w.tokens.meera));
+    const leela = call(await w.mcp(w.tokens.lead));
+    const first = resultJson<{ threadId: string }>(
+      await meera("ask_user", { question: "Is the cart shared between tabs?" }),
+    );
+    await leela("send_message", {
+      to: "meera",
+      kind: "decision",
+      body: "Yes.",
+      threadId: first.threadId,
+    });
+    const second = resultJson<{ threadId: string }>(
+      await meera("ask_user", { question: "Should the cart expire after a day?" }),
+    );
+    // A follow-up in the old thread, or a "checking" note in the new one, keeps it waiting.
+    await leela("send_message", {
+      to: "meera",
+      kind: "info",
+      body: "One more thing.",
+      threadId: first.threadId,
+    });
+    await leela("send_message", {
+      to: "meera",
+      kind: "info",
+      body: "Checking the spec.",
+      threadId: second.threadId,
+    });
+    expect(w.runtime.engine.state("agents").meera?.reason).toBe("ask_lead");
+    await leela("send_message", {
+      to: "meera",
+      kind: "decision",
+      body: "No expiry.",
+      threadId: second.threadId,
+    });
+    expect(w.runtime.engine.state("agents").meera?.status).toBe("idle");
+  });
+
+  it("goes straight to the user while the lead is paused (it could not answer)", async () => {
+    const w = await createAgentWorld(h);
+    w.runtime.store.append(
+      fixtureEvent("agent.state", {
+        agentId: "leela",
+        status: "paused",
+        reason: "user",
+        resetAt: undefined,
+      }),
+      { actor: "hq" },
+    );
+    const meera = call(await w.mcp(w.tokens.meera));
+    const asked = resultJson<{ actionId?: string }>(
+      await meera("ask_user", { question: "Which payment provider should we use?" }),
+    );
+    expect(asked.actionId).toBeDefined();
+    expect(w.runtime.engine.state("agents").meera?.reason).toBe("ask_user");
+  });
+
+  it("the lead can pass on a question sent to its own id, never one between teammates", async () => {
+    const w = await createAgentWorld(h);
+    const meera = call(await w.mcp(w.tokens.meera));
+    const leela = call(await w.mcp(w.tokens.lead));
+    const direct = resultJson<Sent>(
+      await meera("send_message", {
+        to: "leela",
+        kind: "question",
+        body: "Do we support refunds?",
+      }),
+    );
+    expect(
+      resultJson<{ actionId: string }>(
+        await leela("escalate_question", { threadId: direct.threadId }),
+      ).actionId,
+    ).toBeDefined();
+    const peer = resultJson<Sent>(
+      await meera("send_message", {
+        to: "ravi",
+        kind: "question",
+        body: "Which port does the API use?",
+      }),
+    );
+    expect(resultText(await leela("escalate_question", { threadId: peer.threadId }))).toContain(
+      "has no teammate's question for you",
+    );
+  });
+
+  it("HQ passes on a question the lead let wait over ten minutes, once, and says so", async () => {
+    const w = await createAgentWorld(h);
+    const meera = call(await w.mcp(w.tokens.meera));
+    const leela = call(await w.mcp(w.tokens.lead));
+    await meera("get_my_task");
+    await meera("ask_user", { question: "Should the list be sorted by date?" });
+    await leela("check_inbox"); // read, then forgotten
+    const later = new Date(Date.now() + 11 * 60_000);
+    expect(passStaleQuestions(w.runtime, new Date(), (b) => b)).toEqual([]);
+    expect(passStaleQuestions(w.runtime, later, (b) => b)).toEqual(["meera"]);
+    expect(passStaleQuestions(w.runtime, later, (b) => b)).toEqual([]);
+    const items = Object.values(w.runtime.engine.state("actions")).filter(
+      (a) => a.kind === "question",
+    );
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ agentId: "meera", taskId: "M1-T01" });
+    expect(items[0]?.body).toContain("The lead did not answer within 10 minutes");
+  });
+
+  it("HQ leaves a question alone once the lead answered it", async () => {
+    const w = await createAgentWorld(h);
+    const meera = call(await w.mcp(w.tokens.meera));
+    const leela = call(await w.mcp(w.tokens.lead));
+    const asked = resultJson<{ threadId: string }>(
+      await meera("ask_user", { question: "Should the list be sorted by date?" }),
+    );
+    await leela("send_message", {
+      to: "meera",
+      kind: "decision",
+      body: "Yes.",
+      threadId: asked.threadId,
+    });
+    expect(passStaleQuestions(w.runtime, new Date(Date.now() + 11 * 60_000), (b) => b)).toEqual([]);
   });
 
   it("the lead's own questions still go to the user", async () => {

@@ -38,6 +38,8 @@ export const AgentStateReasonSchema = z.enum([
   "auth",
   "permission_prompt",
   "ask_user",
+  /** Waiting on the lead's answer to its question (ADR 0087). */
+  "ask_lead",
   "watchdog",
   "session_lost",
   /** Retired from the team by an approved team change (ADR 0037). */
