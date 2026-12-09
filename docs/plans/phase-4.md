@@ -94,10 +94,16 @@ Found later in the same run (Lite), all fixed and merged on 2026-12-08:
 - **Lost folder trust (#107, ADR 0075).** A Lite agent could wait at Claude Code's trust question because
   another Claude Code session rewrote `~/.claude.json` and dropped its entry. HQ now restarts it, which
   writes the entry again.
-- **Windows test flake, under investigation (not weakened).** The same ADR 0047 test ("also on a full machine") fails about 1 run in 5 locally and was seen once on CI. It fails with `EPERM` or `EBUSY` while removing its temp folder, and no process of its own is still running. Turning off recovery's restarts did not change the rate. Next: find what holds the folder (Defender, an inherited handle, a child process's working directory).
-- **Local test flake, kept as it is.** The ADR 0047 test "also on a full machine" sometimes fails at
-  cleanup on this Windows machine (`EPERM` on its temp folder). The same commit passed 4 of 4 runs in
-  another worktree, and the GitHub Windows runner passes it.
+- **Windows test flake (ADR 0047), root cause found and fixed 2026-12-09 (no test weakened).**
+  - Tests that clone or fetch from a local bare `remote.git` start `git-upload-pack`. When its
+    `git` parent dies mid-transfer, it lives on for hours inside the test's temp folder.
+  - Its parent is gone, so the cleanup's process list never showed it, and the folder stayed busy
+    (`EBUSY` or `EPERM`).
+  - It failed about half the runs of `task-flow.test.ts` locally, on master too, and twice in a row
+    on CI for #118.
+  - Fix: the test cleanup ends the processes whose command line names that test's own temp folder,
+    then retries. After the fix it failed 0 of 6 runs.
+  - The product never starts upload-pack: real remotes are https.
 
 ## 7. Less approval friction (the user's requests, 2026-12-09)
 
