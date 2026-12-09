@@ -10,6 +10,7 @@ import { StatusBadge, type Status } from "../../components/StatusGlyph.js";
 import { teamOrder, type ProjectState } from "../../data/selectors.js";
 import type { MessageKey } from "../../i18n/en.js";
 import { agentStatusLabel, agentStatusShape } from "../../shell/agent-status.js";
+import { LeadChat } from "./LeadChat.js";
 
 /**
  * The office's right panel (the redesign, R5): the team at a glance, the lead's card and the quick
@@ -144,6 +145,7 @@ const LeadCard = ({ projectId, state }: { projectId: string; state: ProjectState
           {t("panel.lead.waiting")}
         </Link>
       ) : null}
+      <LeadChat projectId={projectId} leadName={lead.name} />
     </div>
   );
 };
@@ -160,6 +162,18 @@ const QuickActions = ({ projectId }: { projectId: string }) => {
       <Link href={projectPath(projectId, "inbox")} className={link}>
         {t("panel.actions.inbox")}
       </Link>
+      <button
+        type="button"
+        className={link}
+        onClick={() => {
+          // To the chat in the lead's card (ADR 0089).
+          const box = document.getElementById(`chat-${projectId}`);
+          box?.scrollIntoView({ block: "nearest" });
+          box?.focus();
+        }}
+      >
+        {t("panel.actions.chat")}
+      </button>
       <RunToggle projectId={projectId} size="sm" />
       <Button
         size="sm"

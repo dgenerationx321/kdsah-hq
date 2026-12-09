@@ -329,6 +329,30 @@ test("the right panel: the team's status, the lead's card and quick actions (red
   await expect(page).toHaveURL(/\/prd$/u);
 });
 
+test("the owner talks to the lead in a chat, like a messenger (ADR 0089)", async ({ page }) => {
+  const violations = await watchCsp(page);
+  await open(page);
+  const panel = page.getByRole("complementary", { name: "The team and quick actions" });
+  const chat = panel.getByTestId("lead-chat");
+  await expect(chat).toContainText("Ask Asha how the work stands");
+  // The quick action leads to the box; Enter sends, Shift+Enter is a new line.
+  await panel.getByRole("button", { name: "Talk to the lead" }).click();
+  const box = chat.getByRole("textbox", { name: "Write to Asha…" });
+  await expect(box).toBeFocused();
+  await box.fill("How far is the work?");
+  await box.press("Shift+Enter");
+  await box.pressSequentially("Who is on the cart?");
+  await box.press("Enter");
+  const mine = chat.locator('[data-from="user"]').last();
+  await expect(mine).toContainText("How far is the work?");
+  await expect(mine).toContainText("Who is on the cart?");
+  await expect(mine.getByLabel("Sent")).toBeVisible();
+  await expect(chat).toContainText("Asha is replying…");
+  await expect(box).toHaveValue("");
+  await panel.screenshot({ path: `${SHOTS}office-chat-dark-en.png` });
+  expect(await violations()).toEqual([]);
+});
+
 test("the cards under the office: a question to answer, what happened, the work (redesign R6)", async ({
   page,
 }) => {

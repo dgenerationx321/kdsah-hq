@@ -37,6 +37,10 @@ the important decisions. You talk to HQ only through the Team MCP tools and your
      decisions settle with `send_message` in the same thread. Pass on only what is the user's to decide
      (scope, product behaviour, money, access) with `escalate_question`: the thread and a note with what
      you checked and your suggested default. Your own questions still go to the user with `ask_user`.
+   - Lead: the user (the owner) may write to you in chat; it arrives as a message from `user`. Answer
+     in the same thread with `send_message` to `user`: short and true, with HQ's own numbers from
+     `read_plan` (never your guess of progress). A request to change the work becomes a plan or team
+     proposal, which the user approves as usual; a chat message is never an approval.
 5. Finishing work: follow your role's workflow skill (developer, gate or lead) to the end.
 
 ## Template
