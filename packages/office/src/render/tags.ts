@@ -137,6 +137,22 @@ export const createTagLayer = (opts: {
     };
   };
 
+  /** Each room label's centre as last asked (screen px), and its painted width (CSS px). */
+  const roomAnchor = new Map<RoomKind, { x: number; y: number }>();
+  const roomWidth = new Map<RoomKind, number>();
+  /**
+   * Puts a room label centred on its anchor, never above the canvas's top edge (the top rooms' wall
+   * lies at the office's very top).
+   */
+  const positionRoom = (kind: RoomKind): void => {
+    const at = roomAnchor.get(kind);
+    const s = roomSprites.get(kind);
+    if (at === undefined || s === undefined) return;
+    const w = roomWidth.get(kind) ?? 0;
+    const y = Math.max(at.y, ROOM_H / 2 + 2);
+    s.position.set(Math.round(at.x - w / 2), Math.round(y - ROOM_H / 2));
+  };
+
   /** The one canvas and texture, kept while their size fits (a repaint then only re-uploads it). */
   let canvas: HTMLCanvasElement | undefined;
 
@@ -184,6 +200,11 @@ export const createTagLayer = (opts: {
     }
     for (const [id, s] of tagSprites) s.texture = frames.get(`tag:${id}`) ?? Texture.EMPTY;
     for (const [kind, s] of roomSprites) s.texture = frames.get(`room:${kind}`) ?? Texture.EMPTY;
+    // Widths change with the font (a web font arriving, another language): centre the labels again.
+    for (const p of pieces) {
+      if (p.key.startsWith("room:")) roomWidth.set(p.key.slice(5) as RoomKind, p.w);
+    }
+    for (const kind of roomSprites.keys()) positionRoom(kind);
   };
 
   /** Repaints at most once per frame, however many tags changed. */
@@ -237,8 +258,11 @@ export const createTagLayer = (opts: {
         s.destroy();
         roomSprites.delete(kind);
         roomState.delete(kind);
+        roomAnchor.delete(kind);
+        roomWidth.delete(kind);
       }
       for (const { kind, text } of labels) {
+        if (roomState.get(kind) !== text) roomWidth.delete(kind);
         roomState.set(kind, text);
         if (roomSprites.has(kind)) continue;
         const s = new Sprite();
@@ -257,9 +281,12 @@ export const createTagLayer = (opts: {
       later();
     },
     placeRoom(kind, at) {
-      const text = roomState.get(kind);
-      const w = text === undefined ? 0 : roomPiece(kind, text).w;
-      roomSprites.get(kind)?.position.set(Math.round(at.x - w / 2), Math.round(at.y - ROOM_H / 2));
+      roomAnchor.set(kind, { x: at.x, y: at.y });
+      if (!roomWidth.has(kind)) {
+        const text = roomState.get(kind);
+        if (text !== undefined) roomWidth.set(kind, roomPiece(kind, text).w);
+      }
+      positionRoom(kind);
     },
     roomCentres() {
       return Object.fromEntries(

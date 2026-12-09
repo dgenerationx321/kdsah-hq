@@ -73,8 +73,9 @@ export const buildStaticLayer = (
   for (const f of pieces) {
     if (!CASTS.has(f.kind)) continue;
     const s = new Sprite(textures.frame("room2:shadow"));
-    s.scale.set((f.w * TILE) / 32 + 0.15, HALF);
-    s.position.set(f.x * TILE - 1, (f.y + f.h) * TILE - 4);
+    // Two px wider than the footprint on each side, centred on it.
+    s.scale.set((f.w * TILE + 4) / 32, HALF);
+    s.position.set(f.x * TILE - 2, (f.y + f.h) * TILE - 4);
     layer.addChild(s);
   }
   for (const f of pieces) {

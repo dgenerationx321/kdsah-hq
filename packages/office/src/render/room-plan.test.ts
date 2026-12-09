@@ -137,6 +137,11 @@ describe("office v2 room art", () => {
     }
     expect(everyTile().some(([x, y]) => frames(x, y).includes("room2:light"))).toBe(true);
     expect(images["room2:light"]).toBeDefined();
+    // Where decor hangs there is no window, so no daylight below it.
+    for (const f of layout.furniture.filter((f) => f.kind === "wallDecor" && f.y === 0)) {
+      expect(frames(f.x, 0)[0]).toMatch(/:plain:/u);
+      expect(frames(f.x, 1)).not.toContain("room2:light");
+    }
     expect(images["room2:shadow"]).toBeDefined();
   });
 

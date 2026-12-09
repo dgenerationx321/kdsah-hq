@@ -236,6 +236,12 @@ test("rooms are labelled and open their screen; the view zooms and moves (redesi
   // The wheel above scrolled the page: measure the canvas again.
   const now = await canvas.boundingBox();
   if (now === null) throw new Error("no canvas");
+  // Every label lies inside the canvas, the top rooms' too (their wall is the office's top edge).
+  for (const c of Object.values(await rooms())) {
+    expect(c.y).toBeGreaterThan(0);
+    expect(c.x).toBeGreaterThan(0);
+    expect(c.x).toBeLessThan(now.width);
+  }
   await page.mouse.click(now.x + war.x, now.y + war.y);
   await expect(page).toHaveURL(/\/plan$/u);
 });
