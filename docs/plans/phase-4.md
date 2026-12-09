@@ -107,7 +107,7 @@ Found later in the same run (Lite), all fixed and merged on 2026-12-08:
 
 ## 7. Less approval friction (the user's requests, 2026-12-09)
 
-1. **Passkey window (OQ-36, ADR 0082).** Done in `feat/passkey-window`.
+1. **Passkey window (OQ-36, ADR 0082).** Done, merged in #118 (2026-12-09).
    - Settings has "How often to ask for the passkey": every time, 15 min, 1 h, 8 h or never.
    - Covered by unit tests (window, never, tamper, add-passkey) and an HTTP test (the local token alone
      cannot switch it off; never is audited).
@@ -117,4 +117,61 @@ Found later in the same run (Lite), all fixed and merged on 2026-12-08:
    - our colours (no purple), the spec's seven rooms.
 3. **Autopilot merge (OQ-37)**, then **questions to the lead first (OQ-38)**.
 
-Stopped at: passkey window implemented and tested; next, open its PR, then office v2.
+## 8. Office v2: the rooms themselves (the user's request, 2026-12-09)
+
+The user found that R1 to R6 changed the avatars, the top bar and the panels, but the rooms still look
+flat and empty next to their reference.
+
+**The user's choices:**
+
+- Our own colours in the reference's style. No purple. Light and dark.
+- The spec's seven rooms. No game or chill zone.
+
+The art is our own, drawn in code like R1. Nothing is copied from the image.
+
+**What changes** (layout, seats, paths and the belt stay as they are, so behaviour and tests keep holding):
+
+1. **Walls in 3/4 view (V1).**
+   - A wall row shows its top edge and a tall face (a wainscot band, skirting, light trim).
+   - North walls carry windows and wall lights.
+   - Doors become openings with a frame and a threshold.
+   - The static layer draws them once, at cache resolution 2.
+2. **Floors per room (V1).**
+   - Warm planks with grain and seams on the dev floor and in Review.
+   - Large tiles with grout in QA and Security.
+   - Carpet with a woven texture and a border in the war room and at your desk.
+   - Polished stone in the corridor.
+   - All of it with a deterministic per-tile variation.
+3. **Props per room (V2), drawn in R1's mask style at 2x:**
+   - **War room:** a meeting table with chairs, and a wall screen that shows the milestone chart.
+   - **QA lab:** test benches with screens and a device rack.
+   - **Security:** a server rack with lights and a locked cabinet.
+   - **Review:** a reading desk, bookshelves and a lamp.
+   - **Your desk:** a desk with two monitors, a bookshelf and a rug.
+   - **Chai lounge:** a counter with a chai urn and cups, a fridge, a sofa, a low table and a water
+     cooler.
+   - **Dev floor:** pods with plants and desk clutter.
+   - **Everywhere:** bigger plants and wall art.
+4. **Room name pills with icons (V3).**
+   - Each room gets a pill in screen space with a pixel icon and the localised name (one texture, like
+     the tags).
+   - Speech bubbles for talk and questions above agents use the same pill look.
+5. **Light and depth (V3).**
+   - A soft drop shadow under furniture and people.
+   - Window light patches on the floors.
+   - The dark theme dims the lights. Reduced motion keeps everything still.
+
+**Tasks** (one PR each: design check against the reference, both themes, fps budget kept, all 5 CI jobs):
+
+- V1: walls and floors.
+- V2: room props.
+- V3: name pills, bubbles, light and shadow.
+
+**Budgets:** the office fps floor and first-load size stay as they are. New art goes into the cached
+static layer or the shared atlas, never one texture per object.
+
+**Status:**
+
+- V1 walls and floors: in `feat/office-v2-walls` (ADR 0083).
+
+Stopped at: V1 implemented; next, its PR, then V2 room props.

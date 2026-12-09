@@ -13,18 +13,28 @@ import {
   bench,
   blank,
   costMeter,
-  doorTile,
-  floorTile,
   gateTile,
   mainSign,
   paint,
   rug,
-  wallTile,
   whiteboard,
-  woodTile,
   type PixelImage,
 } from "./image.js";
 import { COLORS, PROP_VARIANTS, SURFACES, VARIANTS } from "./palette.js";
+import {
+  doorImage,
+  FACE_KINDS,
+  FACE_VARIANTS,
+  floorImage,
+  floorShadeImage,
+  FLOOR_LOOKS,
+  FLOOR_VARIANTS,
+  WAINSCOTS,
+  wallCapImage,
+  wallEdgeImage,
+  wallFaceImage,
+  type Wainscot,
+} from "./room-art.js";
 
 /** Every frame packed into one RGBA image (§1.16: one texture atlas), with each frame's rectangle. */
 export interface Atlas {
@@ -108,15 +118,9 @@ export const officeImages = (): Record<string, PixelImage> => {
     });
   }
   for (let v = 0; v < 2; v += 1) {
-    images[`tile:floor:${String(v)}`] = floorTile(SURFACES.floor, v);
-    images[`tile:carpet:${String(v)}`] = floorTile(SURFACES.carpet, v);
-    images[`tile:tile:${String(v)}`] = floorTile(SURFACES.tile, v);
-    images[`tile:wood:${String(v)}`] = woodTile(v);
     images[`tile:belt:${String(v)}`] = beltTile(v);
     images[`prop:testBench:${String(v)}`] = bench(3, "lab", v);
   }
-  images["tile:wall"] = wallTile();
-  images["tile:door"] = doorTile();
   for (const lamp of ["off", "amber", "green", "red"] as const) {
     images[`prop:gate:${lamp}`] = gateTile(lamp);
   }
@@ -138,6 +142,26 @@ export const officeImages = (): Record<string, PixelImage> => {
   images["chair2:back"] = chairBackImage();
   images["plant2:0"] = plantImage(0);
   images["plant2:1"] = plantImage(1);
+  // Office v2 rooms (phase-4.md §8): walls in 3/4 view and a floor per room, drawn at half scale.
+  for (const look of FLOOR_LOOKS) {
+    for (let v = 0; v < FLOOR_VARIANTS; v += 1) {
+      images[`room2:floor:${look}:${String(v)}`] = floorImage(look, v);
+    }
+  }
+  for (const wainscot of Object.keys(WAINSCOTS) as Wainscot[]) {
+    for (const kind of FACE_KINDS) {
+      for (let v = 0; v < FACE_VARIANTS; v += 1) {
+        images[`room2:face:${wainscot}:${kind}:${String(v)}`] = wallFaceImage(wainscot, kind, v);
+      }
+    }
+  }
+  images["room2:cap"] = wallCapImage();
+  images["room2:edge:left"] = wallEdgeImage("left");
+  images["room2:edge:right"] = wallEdgeImage("right");
+  images["room2:door:across"] = doorImage(true);
+  images["room2:door:along"] = doorImage(false);
+  images["room2:shade:top"] = floorShadeImage("top");
+  images["room2:shade:left"] = floorShadeImage("left");
   return images;
 };
 

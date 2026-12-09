@@ -1,6 +1,7 @@
 import { Container, Sprite } from "pixi.js";
 import { TILE, TileKind, type Layout } from "../layout/types.js";
 import { furnitureFrame } from "../sprites/atlas.js";
+import { roomFrames } from "./room-plan.js";
 import type { OfficeTextures } from "./textures.js";
 
 /** Chairs move with their agent (turned away) and sit over it: drawn among the people (R3). */
@@ -8,27 +9,9 @@ const LIVE: ReadonlySet<string> = new Set(["chair"]);
 /** The redesign's art is drawn at half scale (ART_SCALE in plan.ts). */
 const HALF = 0.5;
 
-/** The floor frame for a tile (quiet two-tone patterns alternate by position). */
-const tileFrame = (kind: number, x: number, y: number): string | undefined => {
-  switch (kind) {
-    case TileKind.wall:
-      return "tile:wall";
-    case TileKind.door:
-      return "tile:door";
-    case TileKind.floor:
-      return `tile:floor:${String((x + y) % 2)}`;
-    case TileKind.carpet:
-      return "tile:carpet:0";
-    case TileKind.tile:
-      return `tile:tile:${String((x + y) % 2)}`;
-    case TileKind.wood:
-      return `tile:wood:${String(y % 2)}`;
-    case TileKind.belt:
-      return "tile:belt:0";
-    default:
-      return undefined;
-  }
-};
+/** Tiles the room art leaves to the old 16 px art: the belt (its rollers are animated elsewhere). */
+const tileFrame = (kind: number): string | undefined =>
+  kind === TileKind.belt ? "tile:belt:0" : undefined;
 
 /**
  * Everything that does not move (§1.16: static layers rendered once and cached): floors, walls and
@@ -42,15 +25,29 @@ export const buildStaticLayer = (
   deskFrame: (desk: number) => string,
 ): Container => {
   const layer = new Container({ label: "office-static", cullable: true });
+  // Office v2 rooms (§8): floors, caps and doors; then the wall faces, which reach into the row in
+  // front; then the shadows walls cast. Belt tiles keep their own art.
+  const passes: Sprite[][] = [[], [], []];
   for (let y = 0; y < layout.rows; y += 1) {
     for (let x = 0; x < layout.cols; x += 1) {
-      const frame = tileFrame(layout.tiles[y * layout.cols + x] ?? 0, x, y);
-      if (frame === undefined) continue;
-      const s = new Sprite(textures.frame(frame));
-      s.position.set(x * TILE, y * TILE);
-      layer.addChild(s);
+      const pieces = roomFrames(layout, x, y);
+      if (pieces.length === 0) {
+        const frame = tileFrame(layout.tiles[y * layout.cols + x] ?? 0);
+        if (frame === undefined) continue;
+        const s = new Sprite(textures.frame(frame));
+        s.position.set(x * TILE, y * TILE);
+        passes[0]?.push(s);
+        continue;
+      }
+      for (const piece of pieces) {
+        const s = new Sprite(textures.frame(piece.frame));
+        s.scale.set(HALF);
+        s.position.set(x * TILE, y * TILE + piece.dy);
+        passes[piece.pass]?.push(s);
+      }
     }
   }
+  for (const pass of passes) for (const s of pass) layer.addChild(s);
   // Desks (screens off; a desk at work gets its lit screens drawn over it) and plants are the redesign's
   // art at half scale, in this cached layer: one quad for the room however many there are (R3).
   const pieces = [...layout.furniture]
