@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { HqError } from "../errors.js";
 import { parseDaemonJson } from "./daemon-json.js";
+import { NotificationSettingsSchema } from "./settings-json.js";
 import { parseNetworkYaml } from "./network-yaml.js";
 import { parsePrices } from "./prices.js";
 import { migrateProjectJson, parseProjectJson } from "./project-json.js";
@@ -217,5 +218,28 @@ describe("prices.json (§1.14)", () => {
       () => parsePrices(JSON.stringify({ ...prices, models: { x: { input: -1, output: 1 } } })),
       "CONFIG_INVALID",
     );
+  });
+});
+
+describe("notification choices (ADR 0086)", () => {
+  const old = {
+    needsYou: true,
+    milestoneDone: false,
+    gateFailed: true,
+    budget: true,
+    rateLimit: true,
+    watchdog: true,
+  };
+  it("a file saved before Autopilot merge existed gets its notice on", () => {
+    expect(NotificationSettingsSchema.parse({ events: old }).events).toEqual({
+      ...old,
+      autoMerged: true,
+    });
+  });
+  it("still refuses a choice it does not know", () => {
+    expect(
+      NotificationSettingsSchema.safeParse({ events: { ...old, autoMerged: false, other: true } })
+        .success,
+    ).toBe(false);
   });
 });

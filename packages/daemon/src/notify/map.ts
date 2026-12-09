@@ -1,10 +1,13 @@
 import type { Notification, StoredEvent } from "@kdsah-hq/shared";
+import { AUTOPILOT_HOLD } from "../agents/auto-merge.js";
 
 /** The project a notification is about, as the user knows it. */
 export interface NotifyProject {
   id: string;
   name: string;
   status: "active" | "paused";
+  /** Autopilot merges this project's PRs (ADR 0086): their merge items are not announced. */
+  autoMerge?: boolean;
 }
 
 /** The event types that can become a notification (checked before anything else is read). */
@@ -13,6 +16,8 @@ export const SENT_TYPES: ReadonlySet<string> = new Set([
   "milestone.completed",
   "budget.warning",
   "ratelimit.paused",
+  "pr.merged",
+  "message.sent",
 ]);
 
 const path = (projectId: string, screen: string): string =>
@@ -35,6 +40,14 @@ export const notificationFor = (
   switch (e.type) {
     case "action.created": {
       if (e.kind === "budget") return undefined;
+      // Autopilot takes it, or says why it left it (the note below links the Inbox).
+      if (
+        e.kind === "merge" &&
+        project.autoMerge === true &&
+        e.ref?.startsWith("revert:") !== true
+      ) {
+        return undefined;
+      }
       const escalation = e.kind === "escalation";
       const watchdog = escalation && e.ref?.startsWith("watchdog:") === true;
       return {
@@ -68,6 +81,28 @@ export const notificationFor = (
             : `${String(e.level)} % of the ${e.scope === "daily" ? "daily" : "project"} budget is spent`,
         body: `$${e.spentUsd.toFixed(2)} of $${e.limitUsd.toFixed(2)}.`,
         link: path(project.id, "cost"),
+      };
+    case "pr.merged":
+      if (e.by !== "auto") return undefined;
+      return {
+        ...base,
+        kind: "alert",
+        event: "autoMerged",
+        title: `Autopilot merged PR #${String(e.prNumber)}`,
+        body: e.taskId === undefined ? "" : `Task ${e.taskId} is done.`,
+        link: path(project.id, "timeline"),
+      };
+    case "message.sent":
+      if (e.fromId !== "hq" || e.toId !== "user" || !e.body.startsWith(AUTOPILOT_HOLD)) {
+        return undefined;
+      }
+      return {
+        ...base,
+        kind: "alert",
+        event: "autoMerged",
+        title: "Autopilot left a pull request for you",
+        body: e.body,
+        link: path(project.id, "inbox"),
       };
     case "ratelimit.paused":
       return {

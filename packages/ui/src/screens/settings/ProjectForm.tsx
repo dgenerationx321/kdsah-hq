@@ -8,6 +8,7 @@ import { Button } from "../../components/Button.js";
 import { Field } from "../../components/Field.js";
 import { DataPanel } from "../../components/Panel.js";
 import { Segmented } from "../../components/Segmented.js";
+import { Switch } from "../../components/Switch.js";
 import { TextArea } from "../../components/TextArea.js";
 import type { Api } from "../../data/api.js";
 import { useHq } from "../../data/react.js";
@@ -269,6 +270,14 @@ export const ProjectForm = ({
               error={err("roles")}
             />
           </div>
+          <Switch
+            label={t("settings.autoMerge")}
+            checked={draft.autoMerge}
+            onChange={(v) => {
+              set("autoMerge", v);
+            }}
+          />
+          <p className="max-w-prose text-xs text-text-muted">{t("settings.autoMerge.hint")}</p>
         </fieldset>
         <fieldset className="flex flex-col gap-3">
           <legend className="mb-1 text-sm font-medium">{t("settings.network")}</legend>

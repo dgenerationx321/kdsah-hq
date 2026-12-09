@@ -24,6 +24,7 @@ const EVENT_LABEL: Record<NotifyEvent, MessageKey> = {
   budget: "settings.notify.budget",
   rateLimit: "settings.notify.rateLimit",
   watchdog: "settings.notify.watchdog",
+  autoMerged: "settings.notify.autoMerged",
 };
 
 /**

@@ -10,6 +10,7 @@ export { createSubscriberHub, type SubscriberHub } from "./events/subscribers.js
 export * from "./projections/index.js";
 export * from "./projections/view.js";
 export { eventsForChecks, eventsForGates } from "./flow/gate-flow.js";
+export { mergeRisks, type MergeRisk } from "./flow/merge-risk.js";
 export { reconcilePrs, taskIdFromTitle, type ReconcileState } from "./flow/reconcile-prs.js";
 export { planRecovery, resumePrompt, type RecoveryAction } from "./recovery/plan.js";
 export { deliveryEvents, formatForAgent, inboxFor } from "./messaging/inbox.js";

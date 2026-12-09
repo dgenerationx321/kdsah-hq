@@ -37,6 +37,10 @@ describe("wideningChanges", () => {
     ["the project budget raised or removed", change({ limits: { projectBudgetUsd: 200 } })],
     ["Autopilot may approve larger teams", change({ limits: { maxAgents: 6 } })],
     [
+      "Autopilot may merge pull requests that pass every gate",
+      change({ limits: { autoMerge: true } }),
+    ],
+    [
       "Autopilot may add the roles security-engineer",
       change({ limits: { allowedOnDemandRoles: ["qa", "security-engineer"] } }),
     ],
@@ -55,6 +59,12 @@ describe("wideningChanges", () => {
       "Autopilot may approve larger teams",
     ]);
     expect(wideningChanges(BASE, change({ limits: { maxAgents: undefined } }))).toEqual([]);
+  });
+
+  it("turning Autopilot merge off narrows (OQ-37, ADR 0086)", () => {
+    const on = change({ limits: { autoMerge: true } });
+    expect(wideningChanges(on, BASE)).toEqual([]);
+    expect(wideningChanges(on, change({ limits: { autoMerge: false } }))).toEqual([]);
   });
 
   it("a budget that was unlimited stays a narrowing change when one is set", () => {

@@ -14,6 +14,7 @@ export type Widening =
   | { kind: "dailyBudget" }
   | { kind: "projectBudget" }
   | { kind: "maxAgents" }
+  | { kind: "autoMerge" }
   | { kind: "roles"; roles: string[] }
   | { kind: "preset"; preset: NetworkPreset }
   | { kind: "domains"; domains: string[] };
@@ -35,6 +36,8 @@ export const wideningReasons = (from: ProjectSettings, to: ProjectSettings): Wid
   if (b.maxAgents !== undefined && (a.maxAgents === undefined || b.maxAgents > a.maxAgents)) {
     out.push({ kind: "maxAgents" });
   }
+  // Autopilot merging PRs by itself (OQ-37, ADR 0086).
+  if (b.autoMerge === true && a.autoMerge !== true) out.push({ kind: "autoMerge" });
   const roles = b.allowedOnDemandRoles.filter((r) => !a.allowedOnDemandRoles.includes(r));
   if (roles.length > 0) out.push({ kind: "roles", roles });
   if (PRESET_ORDER.indexOf(to.network.preset) > PRESET_ORDER.indexOf(from.network.preset)) {
@@ -59,6 +62,8 @@ const describe = (w: Widening): string => {
       return "the project budget raised or removed";
     case "maxAgents":
       return "Autopilot may approve larger teams";
+    case "autoMerge":
+      return "Autopilot may merge pull requests that pass every gate";
     case "roles":
       return `Autopilot may add the roles ${w.roles.join(", ")}`;
     case "preset":

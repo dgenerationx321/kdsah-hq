@@ -161,6 +161,10 @@ export const createTelegramService = (options: TelegramServiceOptions): Telegram
         id: current.id,
         name: current.name,
         status: current.status === "paused" ? "paused" : "active",
+        autoMerge: (() => {
+          const config = registry.config(projectId);
+          return config?.mode === "autopilot" && config.limits.autoMerge === true;
+        })(),
       });
       if (n !== undefined) void notifier.send(n);
     });

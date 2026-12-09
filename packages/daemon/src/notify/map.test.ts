@@ -63,6 +63,39 @@ describe("notificationFor", () => {
     expect(notificationFor(ev("usage.recorded"), PROJECT)).toBeUndefined();
   });
 
+  it("Autopilot merge (ADR 0086): no ping for an item it takes, one for its merge and for a hold", () => {
+    const auto: NotifyProject = { ...PROJECT, autoMerge: true };
+    expect(notificationFor(ev("action.created", { kind: "merge" }), auto)).toBeUndefined();
+    // A revert is still the user's to merge: announced as before.
+    expect(
+      notificationFor(
+        ev("action.created", { kind: "merge", ref: `revert:M1-T01:${"a".repeat(40)}` }),
+        auto,
+      ),
+    ).toMatchObject({ event: "needsYou" });
+    expect(notificationFor(ev("pr.merged", { by: "auto", prNumber: 7 }), auto)).toMatchObject({
+      kind: "alert",
+      event: "autoMerged",
+      title: "Autopilot merged PR #7",
+      link: "/p/shop-7f3a2c/timeline",
+    });
+    expect(notificationFor(ev("pr.merged", { by: "user" }), auto)).toBeUndefined();
+    const hold =
+      "Autopilot left PR #7 (at aaaaaaa) for you to merge: it changes secrets or keys (.env). It is in your Inbox.";
+    expect(
+      notificationFor(
+        ev("message.sent", { fromId: "hq", toId: "user", kind: "info", body: hold }),
+        auto,
+      ),
+    ).toMatchObject({ event: "autoMerged", body: hold, link: "/p/shop-7f3a2c/inbox" });
+    expect(
+      notificationFor(
+        ev("message.sent", { fromId: "hq", toId: "user", kind: "info", body: "Something else" }),
+        auto,
+      ),
+    ).toBeUndefined();
+  });
+
   it("only the types in SENT_TYPES can become a notification (the daemon checks it first)", () => {
     for (const type of Object.keys(EVENT_FIXTURES) as (keyof typeof EVENT_FIXTURES)[]) {
       if (!SENT_TYPES.has(type)) expect(notificationFor(ev(type), PROJECT), type).toBeUndefined();

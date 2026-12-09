@@ -437,7 +437,7 @@ Validation: roles must exist in the role catalog (a new role is flagged as custo
 
 **Progress** is computed, never self-reported: task progress = merged task size ÷ total size; feature progress = passing acceptance tests ÷ total acceptance criteria.
 
-**Control modes.** Copilot asks the user at every plan or team change. Autopilot auto-approves changes inside user-set limits (max agents, daily budget, allowed on-demand roles) and only notifies; anything outside the limits still waits. In every mode the lead can never raise budgets, grant access, read secrets or merge to the default branch.
+**Control modes.** Copilot asks the user at every plan or team change. Autopilot auto-approves changes inside user-set limits (max agents, daily budget, allowed on-demand roles) and only notifies; anything outside the limits still waits. In every mode the lead can never raise budgets, grant access, read secrets or merge to the default branch. If the user turns on Autopilot merge (passkey), HQ itself merges a PR once its checks and every gate pass, except PRs touching secrets, CI or HQ's settings, reverts and anything while paused; those still wait for the user (ADR 0086, OQ-37).
 
 ## 1.10 Roles, skills and knowledge
 
@@ -919,7 +919,7 @@ Gate: real Claude Code and Codex agents each open a PR/MR on GitHub and GitLab i
 - [ ] Seven role files, core skills (`packages/skills`), skill layers + lock file, stack registry, `knowledge/` folder
 - [ ] Cost: usage parsing, price table, budgets
 
-Gate: a sample e-commerce PRD goes from upload to two merged milestones with exactly the four approval points, in both Copilot and Autopilot.
+Gate: a sample e-commerce PRD goes from upload to two merged milestones with exactly the four approval points, in both Copilot and Autopilot (Autopilot merge off; with it on, ordinary merges need no approval, ADR 0086).
 
 **Phase 3 — Experience**
 

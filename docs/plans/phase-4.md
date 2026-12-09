@@ -174,6 +174,10 @@ static layer or the shared atlas, never one texture per object.
 
 - V1 walls and floors: done, merged in #119 (ADR 0083).
 - V2 room props: done, merged in #120 (ADR 0084).
-- V3 name pills with icons, shadows and daylight: in `feat/office-v2-light` (ADR 0085).
+- V3 name pills with icons, shadows and daylight: done, merged in #121 (ADR 0085).
 
-Stopped at: V3 implemented; next, its PR, then OQ-37 (Autopilot merge) and OQ-38 (questions to the lead first). Speech bubbles keep their R4 art for now.
+Office v2 done. Speech bubbles keep their R4 art for now.
+
+**Autopilot merge (OQ-37, ADR 0086):** in `feat/autopilot-merge`.
+
+Stopped at: Autopilot merge implemented; next, its PR, then OQ-38 (questions to the lead first).

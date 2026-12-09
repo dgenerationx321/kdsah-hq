@@ -23,6 +23,11 @@ export const ProjectLimitsSchema = z.strictObject({
   maxAgents: z.number().int().min(1).optional(),
   /** Autopilot: on-demand roles the lead may add without asking. */
   allowedOnDemandRoles: z.array(z.string().regex(/^[a-z][a-z0-9-]{1,39}$/u)).default([]),
+  /**
+   * Autopilot: HQ merges a PR by itself once its checks and gates pass, unless it touches risky files
+   * (OQ-37, ADR 0086). Unset or false: every merge waits for the user.
+   */
+  autoMerge: z.boolean().optional(),
 });
 export type ProjectLimits = z.infer<typeof ProjectLimitsSchema>;
 

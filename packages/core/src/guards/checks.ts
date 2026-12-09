@@ -139,6 +139,17 @@ const SECRET_SAMPLES = [
 
 const fold = (s: string, ctx: GuardContext) => (ctx.paths.caseInsensitive ? s.toLowerCase() : s);
 
+/**
+ * A repository path (relative, `/`-separated) that names a secret by the guards' own lists: Autopilot
+ * leaves PRs touching one to the user (ADR 0086). Case-insensitive, like Windows and macOS.
+ */
+export const isSecretRepoPath = (rel: string): boolean => {
+  const lower = rel.toLowerCase();
+  const name = lower.slice(lower.lastIndexOf("/") + 1);
+  if (SECRET_EXAMPLES.test(name)) return false;
+  return SECRET_NAMES.some((re) => re.test(name)) || SECRET_DIRS.test(lower);
+};
+
 const isSecretPath = (abs: string, ctx: GuardContext): boolean => {
   const name = fold(baseName(abs), ctx);
   if (SECRET_EXAMPLES.test(name)) return false;

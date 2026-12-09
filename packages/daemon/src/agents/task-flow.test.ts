@@ -1346,3 +1346,48 @@ describe("an assigned agent left idle (ADR 0047)", () => {
     expect(task(s.daemon, s.projectId)?.status).toBe("assigned");
   });
 });
+
+describe("Autopilot merge (OQ-37, ADR 0086)", () => {
+  const autopilot = async (s: Awaited<ReturnType<typeof setup>>, autoMerge: boolean) => {
+    const view = (await (
+      await h.api(s.daemon, `/api/projects/${s.projectId}/settings`)
+    ).json()) as { settings: { mode: string; limits: Record<string, unknown> } };
+    const settings = {
+      ...view.settings,
+      mode: "autopilot",
+      limits: { ...view.settings.limits, ...(autoMerge ? { autoMerge: true } : {}) },
+    };
+    const res = await putSettings(h, s.daemon, s.projectId, settings, s.passkey);
+    expect(res.status).toBe(200);
+  };
+
+  it("merges a PR that passed its checks without the user, recorded as Autopilot's", async () => {
+    const s = await setup();
+    await autopilot(s, true);
+    await s.daemon.supervisor?.startAgent(s.projectId, "meera");
+    await until(() => task(s.daemon, s.projectId)?.status === "done", "Autopilot's merge");
+    expect((await runGit(["show", "main:src/hello.txt"], { cwd: s.bare })).stdout).toBe("hello\n");
+    const resolved = [...s.runtime.store.since(0)].flatMap((e) =>
+      e.type === "action.resolved" ? [{ by: e.by, actor: e.actor }] : [],
+    );
+    expect(resolved).toEqual([{ by: "autopilot", actor: "hq" }]);
+    const merged = [...s.runtime.store.since(0)].flatMap((e) =>
+      e.type === "pr.merged" ? [e.by] : [],
+    );
+    expect(merged).toEqual(["auto"]);
+    // No passkey was asked for the merge: the only confirmation is the settings change.
+    expect(
+      [...s.runtime.store.since(0)].filter((e) => e.type === "approval.confirmed"),
+    ).toHaveLength(1);
+  });
+
+  it("leaves the merge to the user in Autopilot without the setting", async () => {
+    const s = await setup();
+    await autopilot(s, false);
+    const item = await toReady(s);
+    // Several polls later the item is still the user's.
+    await new Promise((r) => setTimeout(r, 1500));
+    expect(s.runtime.engine.state("actions")[item.id]?.status).toBe("open");
+    expect(task(s.daemon, s.projectId)?.status).toBe("ready_to_merge");
+  });
+});
