@@ -18,6 +18,8 @@ export interface ProjectRuntime {
   store: EventStore;
   engine: ProjectionEngine<HqProjections>;
   db: ProjectDb;
+  /** The clock events are stamped with (ADR 0087: time checks compare against it). */
+  clock: Clock;
   lastEventId(): number;
   close(): void;
 }
@@ -61,6 +63,7 @@ export const openProjectRuntime = (deps: {
       store,
       engine,
       db,
+      clock,
       lastEventId: () => (lastId.get() as { id: number }).id,
       close: () => {
         db.close();

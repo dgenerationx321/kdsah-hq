@@ -175,6 +175,7 @@ export const en = {
   "agent.idle": "Idle",
   "agent.working": "Working",
   "agent.needs_input": "Waiting for you",
+  "agent.askLead": "Waiting for the lead",
   "agent.paused": "Paused",
   "agent.stuck": "Stuck",
   "agent.offline": "Offline",

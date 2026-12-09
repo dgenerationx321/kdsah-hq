@@ -3,18 +3,21 @@ import { deliveryEvents, inboxFor } from "@kdsah-hq/core";
 import {
   askUser,
   checkInbox,
+  escalateQuestion,
   HqError,
   sendMessage,
   type AgentId,
   type AgentRow,
   type AskUserInput,
   type CheckInboxInput,
+  type EscalateQuestionInput,
   type MessageRow,
   type SendMessageInput,
 } from "@kdsah-hq/shared";
 import { currentTask, HOOK_MOVABLE, type AgentCaller } from "../../agents/identify.js";
 import { newOpaqueId } from "../../crypto.js";
 import { threadParticipants } from "../../storage/sqlite/messages-queries.js";
+import { passToUserEvents, questionInThread, replyEndsWait } from "../../actions/lead-questions.js";
 import { ok, shorten, type Guard, type ToolContext } from "./common.js";
 
 const messageView = (m: MessageRow) => ({
@@ -65,7 +68,24 @@ const resolveRecipient = (caller: AgentCaller, to: string): Recipient => {
   return { toId: target.id, wake: target.id };
 };
 
-/** `check_inbox`, `send_message`, `ask_user` (§1.8, §1.6, §1.12). */
+/**
+ * The lead that answers teammates' questions first (OQ-38, ADR 0087): an active lead that can be woken.
+ * Without one (none hired, stopped, offline) a question goes straight to the user.
+ */
+const answeringLead = (caller: AgentCaller): AgentRow | undefined => {
+  if (caller.agent.role === "lead") return undefined;
+  // Only a lead that can answer now: paused, stuck or waiting on the user itself, it would hold them.
+  return activeAgents(caller).find(
+    (a) =>
+      a.role === "lead" &&
+      (a.status === "idle" ||
+        a.status === "working" ||
+        a.status === "provisioning" ||
+        a.status === "signing_in"),
+  );
+};
+
+/** `check_inbox`, `send_message`, `ask_user`, `escalate_question` (§1.8, §1.6, §1.12, ADR 0087). */
 export const registerMessagingTools = (
   server: McpServer,
   ctx: ToolContext,
@@ -129,6 +149,19 @@ export const registerMessagingTools = (
         },
         { actor: agent.id },
       );
+      // The lead's answer to a teammate's question ends its wait (ADR 0087).
+      if (
+        isLead &&
+        args.threadId !== undefined &&
+        recipient.toId !== "user" &&
+        recipient.toId !== "lead" &&
+        replyEndsWait(runtime, threadId, recipient.toId, args.kind)
+      ) {
+        runtime.store.append(
+          { type: "agent.state", agentId: recipient.toId, status: "idle" },
+          { actor: agent.id },
+        );
+      }
       if (recipient.wake !== undefined) ctx.wake(recipient.wake);
       return ok({ messageId, threadId });
     }),
@@ -154,6 +187,44 @@ export const registerMessagingTools = (
         args.options.length === 0
           ? args.question
           : `${args.question}\n\nOptions:\n${args.options.map((o) => `- ${o}`).join("\n")}`;
+      // A state HQ set (paused, stuck…) is never replaced by an agent's own question.
+      const waiting = HOOK_MOVABLE.includes(agent.status)
+        ? [
+            {
+              type: "agent.state" as const,
+              agentId: agent.id,
+              status: "needs_input" as const,
+              reason: "ask_user" as const,
+            },
+          ]
+        : [];
+      // A teammate's question goes to the lead first (OQ-38, ADR 0087); it waits on the lead, not on
+      // the user (shown as such, never as "waiting for you").
+      const lead = answeringLead(caller);
+      if (lead !== undefined) {
+        const onLead = waiting.map((e) => ({ ...e, reason: "ask_lead" as const }));
+        runtime.store.appendMany(
+          [
+            {
+              type: "message.sent",
+              messageId: newOpaqueId("msg"),
+              threadId,
+              fromId: agent.id,
+              toId: "lead",
+              kind: "question",
+              body: task === undefined ? body : `[${task.id}] ${body}`,
+            },
+            ...onLead,
+          ],
+          { actor: agent.id },
+        );
+        ctx.wake(lead.id);
+        return ok({
+          threadId,
+          message:
+            "Your question went to your lead, who answers it or passes it to the user. The answer will arrive as a message in this thread (check_inbox).",
+        });
+      }
       runtime.store.appendMany(
         [
           {
@@ -175,17 +246,7 @@ export const registerMessagingTools = (
             ...(task === undefined ? {} : { taskId: task.id }),
             ref: `thread:${threadId}`,
           },
-          // A state HQ set (paused, stuck…) is never replaced by an agent's own question.
-          ...(HOOK_MOVABLE.includes(agent.status)
-            ? [
-                {
-                  type: "agent.state" as const,
-                  agentId: agent.id,
-                  status: "needs_input" as const,
-                  reason: "ask_user" as const,
-                },
-              ]
-            : []),
+          ...waiting,
         ],
         { actor: agent.id },
       );
@@ -193,6 +254,36 @@ export const registerMessagingTools = (
         actionId,
         threadId,
         message: "Your question is in the user's Inbox. The answer will arrive as a message.",
+      });
+    }),
+  );
+
+  server.registerTool(
+    "escalate_question",
+    {
+      description:
+        "Lead only: passes a teammate's question (its threadId from check_inbox) to the user, with your note (what you checked, your suggested default). The user's answer goes back to the teammate.",
+      inputSchema: escalateQuestion.shape,
+    },
+    guarded("escalate_question", ({ threadId, note }: EscalateQuestionInput) => {
+      const asked = questionInThread(runtime, threadId, agent.id);
+      if (asked === undefined) {
+        throw new HqError("NOT_FOUND", `Thread ${threadId} has no teammate's question for you`, {
+          fix: "Use the threadId of a question message from check_inbox.",
+        });
+      }
+      const { events, actionId, askerId } = passToUserEvents(
+        runtime,
+        asked,
+        agent.id,
+        note.trim() === "" ? "" : `From the lead: ${note.trim()}`,
+        (body) => shorten(body, 200),
+      );
+      runtime.store.appendMany(events, { actor: agent.id });
+      ctx.wake(askerId);
+      return ok({
+        actionId,
+        message: "The question is in the user's Inbox; the answer goes to the teammate.",
       });
     }),
   );

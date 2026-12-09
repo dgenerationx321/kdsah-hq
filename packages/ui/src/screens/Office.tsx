@@ -22,6 +22,7 @@ import { Button } from "../components/Button.js";
 import { Kbd } from "../components/Kbd.js";
 import { DataPanel } from "../components/Panel.js";
 import { useHqState } from "../data/react.js";
+import { officeStatusOf } from "../shell/agent-status.js";
 import { ChunkFailed } from "../shell/ChunkFailed.js";
 import { budgets } from "./cost/model.js";
 import { Home } from "./Home.js";
@@ -148,7 +149,7 @@ export const Office = ({ projectId }: { projectId: string }) => {
   // Agents waiting on something the user has not seen in the Inbox wave until it is seen (R4).
   const unseen = useUnseenAgents(projectId, state?.actions);
   const statusKey = Object.values(agents ?? {})
-    .map((a) => `${a.id}:${a.status}`)
+    .map((a) => `${a.id}:${officeStatusOf(a)}`)
     .sort()
     .join(" ");
   const statuses = useMemo<Record<string, AgentStatus>>(

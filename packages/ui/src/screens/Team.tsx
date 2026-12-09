@@ -12,7 +12,7 @@ import { StatusBadge } from "../components/StatusGlyph.js";
 import { useHq, useHqState } from "../data/react.js";
 import type { ProjectState } from "../data/selectors.js";
 import type { MessageKey } from "../i18n/en.js";
-import { AGENT_STATUS, STATUS_LABEL } from "../shell/agent-status.js";
+import { agentStatusLabel, agentStatusShape } from "../shell/agent-status.js";
 import { ConnectAccount } from "./team/ConnectAccount.js";
 import { agentCost, currentTask, teamByRole, toHire } from "./team/model.js";
 
@@ -82,8 +82,8 @@ const AgentRowButton = ({
           <span className="font-medium">{agent.name}</span>
           <span className="self-start">
             <StatusBadge
-              status={AGENT_STATUS[agent.status] ?? "stopped"}
-              label={t(STATUS_LABEL[agent.status])}
+              status={agentStatusShape(agent) ?? "stopped"}
+              label={t(agentStatusLabel(agent))}
             />
           </span>
         </span>

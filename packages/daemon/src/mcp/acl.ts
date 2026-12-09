@@ -29,6 +29,7 @@ export const TOOL_ACL = {
   write_handoff: WORKER_ROLES,
   open_pr: [...WORKER_ROLES, "lead"],
   ask_user: ALL_ROLES,
+  escalate_question: LEAD,
   request_access: ALL_ROLES,
   read_plan: ALL_ROLES,
   list_workers: LEAD,

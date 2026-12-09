@@ -9,7 +9,7 @@ import { DataPanel } from "../../components/Panel.js";
 import { StatusBadge, type Status } from "../../components/StatusGlyph.js";
 import { teamOrder, type ProjectState } from "../../data/selectors.js";
 import type { MessageKey } from "../../i18n/en.js";
-import { AGENT_STATUS, STATUS_LABEL } from "../../shell/agent-status.js";
+import { agentStatusLabel, agentStatusShape } from "../../shell/agent-status.js";
 
 /**
  * The office's right panel (the redesign, R5): the team at a glance, the lead's card and the quick
@@ -87,10 +87,7 @@ const TeamList = ({
                 {a.role}
               </span>
             </span>
-            <StatusBadge
-              status={AGENT_STATUS[a.status] ?? "stopped"}
-              label={t(STATUS_LABEL[a.status])}
-            />
+            <StatusBadge status={agentStatusShape(a) ?? "stopped"} label={t(agentStatusLabel(a))} />
           </button>
         </li>
       ))}
@@ -122,8 +119,8 @@ const LeadCard = ({ projectId, state }: { projectId: string; state: ProjectState
           {lead.name}
         </button>
         <StatusBadge
-          status={AGENT_STATUS[lead.status] ?? "stopped"}
-          label={t(STATUS_LABEL[lead.status])}
+          status={agentStatusShape(lead) ?? "stopped"}
+          label={t(agentStatusLabel(lead))}
         />
       </div>
       <p className="text-sm text-text-muted">{words ?? t("panel.lead.quiet")}</p>

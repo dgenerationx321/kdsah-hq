@@ -174,6 +174,7 @@ export const hi: Messages = {
   "agent.idle": "खाली",
   "agent.working": "काम पर",
   "agent.needs_input": "आपका इंतज़ार",
+  "agent.askLead": "लीड का इंतज़ार",
   "agent.paused": "रुका हुआ",
   "agent.stuck": "अटका हुआ",
   "agent.offline": "ऑफ़लाइन",

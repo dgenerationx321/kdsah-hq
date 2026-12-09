@@ -5,7 +5,7 @@ import { Link, projectPath } from "../app/router.js";
 import { Kbd } from "../components/Kbd.js";
 import { DataPanel } from "../components/Panel.js";
 import { StatusGlyph } from "../components/StatusGlyph.js";
-import { AGENT_STATUS, STATUS_LABEL } from "../shell/agent-status.js";
+import { agentStatusLabel, agentStatusShape } from "../shell/agent-status.js";
 import { useHqState } from "../data/react.js";
 import {
   idleReason,
@@ -82,7 +82,7 @@ const Now = ({ projectId, state }: { projectId: string; state: ProjectState }) =
                   )}
                   <span className="flex min-w-0 flex-1 flex-col">
                     <span className="flex items-center gap-2">
-                      <StatusGlyph status={AGENT_STATUS[agent.status] ?? "waiting"} />
+                      <StatusGlyph status={agentStatusShape(agent) ?? "waiting"} />
                       <span className="font-medium">{agent.name}</span>
                       <span className="text-xs text-text-muted">{agent.role}</span>
                     </span>
@@ -94,7 +94,7 @@ const Now = ({ projectId, state }: { projectId: string; state: ProjectState }) =
                       ) : working ? (
                         t("home.noTask")
                       ) : (
-                        t(STATUS_LABEL[agent.status])
+                        t(agentStatusLabel(agent))
                       )}
                     </span>
                   </span>

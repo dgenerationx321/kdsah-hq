@@ -119,6 +119,8 @@ const lookOf = (agent: LifeInput["agents"][string], needsUser: boolean): Omit<Ag
     case "working":
       return { place: "desk", pose: "typing", ...alert };
     case "needs_input":
+      // Waiting on the lead's answer is not waiting for the user (ADR 0087): no alert.
+      if (agent.reason === "ask_lead") return { place: "desk", pose: "typing", ...alert };
       return { place: "desk", pose: "typing", bubble: "alert" };
     case "paused":
       return {

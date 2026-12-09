@@ -327,7 +327,8 @@ Agents talk to HQ only through the Team MCP server and lifecycle hooks; HQ check
 | `send_message`                                   | All                    | Typed message (`question`, `handoff`, `blocker`, `decision`, `info`) in a thread |
 | `write_handoff`                                  | Workers                | Structured handoff packet attached to the task and PR                            |
 | `open_pr`                                        | Workers (and the lead for the setup test run) | HQ opens the PR/MR for the caller's task from its branch, with the user's token (ADR 0066) |
-| `ask_user`                                       | All                    | Question to the user; becomes an action item                                     |
+| `ask_user`                                       | All                    | Question to the user; becomes an action item. A teammate's question goes to the lead first, who answers it or passes it on (ADR 0087) |
+| `escalate_question`                              | Lead                   | Passes a teammate's question to the user with the lead's note; the answer goes to the teammate (ADR 0087) |
 | `request_access`                                 | All                    | Asks for a secret, domain or account; user grants in the Inbox                   |
 | `read_plan`                                      | All                    | Milestones and tasks (read-only)                                                 |
 | `list_workers`                                   | Lead                   | Team, roles, status and load                                                     |

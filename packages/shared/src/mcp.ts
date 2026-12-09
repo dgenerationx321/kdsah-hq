@@ -284,6 +284,18 @@ export const askUser = z.object({
 });
 export type AskUserInput = z.infer<typeof askUser>;
 
+/**
+ * The lead passes a teammate's question to the user (OQ-38, ADR 0087): the user's answer goes back to
+ * the teammate who asked, in their thread.
+ */
+export const escalateQuestion = z.object({
+  /** The thread of the teammate's question (from check_inbox). */
+  threadId: z.string().min(1).max(100),
+  /** What the lead adds for the user: what they checked, and their suggested default. */
+  note: z.string().max(2000, { error: "must be at most 2000 characters" }).default(""),
+});
+export type EscalateQuestionInput = z.infer<typeof escalateQuestion>;
+
 export const readPlan = z.object({
   milestoneId: MilestoneIdSchema.optional(),
 });

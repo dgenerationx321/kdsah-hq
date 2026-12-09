@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { passStaleQuestions } from "../actions/lead-questions.js";
 import { AUTOPILOT_OFF, createAutoMerger, MERGE_REFUSED } from "./auto-merge.js";
 import { basename, dirname, extname, join } from "node:path";
 import {
@@ -2041,12 +2042,22 @@ export const createAgentSupervisor = (deps: {
       scheduler ??= setInterval(() => {
         for (const projectId of wiredProjects()) {
           if (pendingRecovery.has(projectId)) continue;
-          void onceQueued(projectId, "tick", () => assignNow(projectId))?.catch(
-            (error: unknown) => {
-              if (!stopping)
-                logger.warn({ err: error, projectId }, "scheduling failed; will retry");
-            },
-          );
+          void onceQueued(projectId, "tick", async () => {
+            // Questions the lead let wait too long go to the user (ADR 0087), even when assigning fails.
+            const runtime = registry.runtime(projectId);
+            const woken = passStaleQuestions(
+              runtime,
+              runtime.clock.now(),
+              (body) => (body.length <= 200 ? body : `${body.slice(0, 199)}…`),
+              (error, agentId) => {
+                logger.warn({ err: error, projectId, agentId }, "could not pass a question on");
+              },
+            );
+            for (const agentId of woken) supervisor.wake(projectId, agentId);
+            await assignNow(projectId);
+          })?.catch((error: unknown) => {
+            if (!stopping) logger.warn({ err: error, projectId }, "scheduling failed; will retry");
+          });
         }
       }, wiring.scheduleMs ?? 5_000);
       scheduler.unref();

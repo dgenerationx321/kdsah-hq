@@ -1,4 +1,4 @@
-import type { AgentStatus } from "@kdsah-hq/shared";
+import type { AgentRow, AgentStatus } from "@kdsah-hq/shared";
 import type { Status } from "../components/StatusGlyph.js";
 import type { MessageKey } from "../i18n/en.js";
 
@@ -26,3 +26,22 @@ export const STATUS_LABEL: Record<AgentStatus, MessageKey> = {
   offline: "agent.offline",
   stopped: "agent.stopped",
 };
+
+/**
+ * Waiting on the lead's answer (ADR 0087) is not waiting for the user: shown as "Waiting for the lead",
+ * never as Needs you.
+ */
+const onLead = (a: Pick<AgentRow, "status" | "reason">): boolean =>
+  a.status === "needs_input" && a.reason === "ask_lead";
+
+/** An agent's status shape, reading its reason. */
+export const agentStatusShape = (a: Pick<AgentRow, "status" | "reason">): Status | undefined =>
+  onLead(a) ? "waiting" : AGENT_STATUS[a.status];
+
+/** An agent's status in words, reading its reason. */
+export const agentStatusLabel = (a: Pick<AgentRow, "status" | "reason">): MessageKey =>
+  onLead(a) ? "agent.askLead" : STATUS_LABEL[a.status];
+
+/** The status the office draws for an agent (its name tag): waiting on the lead reads as working. */
+export const officeStatusOf = (a: Pick<AgentRow, "status" | "reason">): AgentStatus =>
+  onLead(a) ? "working" : a.status;
