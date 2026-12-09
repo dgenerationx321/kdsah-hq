@@ -2043,12 +2043,18 @@ export const createAgentSupervisor = (deps: {
         for (const projectId of wiredProjects()) {
           if (pendingRecovery.has(projectId)) continue;
           void onceQueued(projectId, "tick", async () => {
-            await assignNow(projectId);
-            // Questions the lead let wait too long go to the user (ADR 0087).
-            const woken = passStaleQuestions(registry.runtime(projectId), new Date(), (body) =>
-              body.length <= 200 ? body : `${body.slice(0, 199)}…`,
+            // Questions the lead let wait too long go to the user (ADR 0087), even when assigning fails.
+            const runtime = registry.runtime(projectId);
+            const woken = passStaleQuestions(
+              runtime,
+              runtime.clock.now(),
+              (body) => (body.length <= 200 ? body : `${body.slice(0, 199)}…`),
+              (error, agentId) => {
+                logger.warn({ err: error, projectId, agentId }, "could not pass a question on");
+              },
             );
             for (const agentId of woken) supervisor.wake(projectId, agentId);
+            await assignNow(projectId);
           })?.catch((error: unknown) => {
             if (!stopping) logger.warn({ err: error, projectId }, "scheduling failed; will retry");
           });

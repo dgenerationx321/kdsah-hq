@@ -50,18 +50,6 @@ const newestQuestionOf = (runtime: ProjectRuntime, agentId: string): LeadQuestio
         .get(agentId) as LeadQuestion | undefined,
   );
 
-/** Whether anyone answered in the thread after the question (the lead, or the user through HQ). */
-const answeredAfter = (runtime: ProjectRuntime, q: LeadQuestion): boolean =>
-  withSqliteErrors(
-    "reading a thread",
-    () =>
-      runtime.db.sqlite
-        .prepare(
-          "SELECT 1 FROM messages WHERE thread_id = ? AND at >= ? AND to_id = ? AND kind <> 'info' LIMIT 1",
-        )
-        .get(q.threadId, q.at, q.fromId) !== undefined,
-  );
-
 const passedOn = (runtime: ProjectRuntime, threadId: string): boolean =>
   Object.values(runtime.engine.state("actions")).some(
     (a) => a.kind === "question" && a.ref === `thread:${threadId}`,
@@ -139,6 +127,17 @@ export const passToUserEvents = (
         kind: "info",
         body: "Your question was passed to the user; their answer will come to you in this thread.",
       },
+      // Now waiting on the user, and shown so (Needs you), until the user answers.
+      ...(asker.status === "needs_input" && asker.reason === "ask_lead"
+        ? [
+            {
+              type: "agent.state" as const,
+              agentId: asker.id,
+              status: "needs_input" as const,
+              reason: "ask_user" as const,
+            },
+          ]
+        : []),
     ],
   };
 };
@@ -151,6 +150,7 @@ export const passStaleQuestions = (
   runtime: ProjectRuntime,
   now: Date,
   title: (body: string) => string,
+  onError: (error: unknown, agentId: string) => void = () => undefined,
 ): AgentId[] => {
   const before = new Date(now.getTime() - LEAD_ANSWER_MS).toISOString();
   const waiting = Object.values(runtime.engine.state("agents")).filter(
@@ -160,16 +160,22 @@ export const passStaleQuestions = (
   for (const agent of waiting) {
     const q = newestQuestionOf(runtime, agent.id);
     if (q === undefined || q.at > before) continue;
-    if (passedOn(runtime, q.threadId) || answeredAfter(runtime, q)) continue;
-    const { events, askerId } = passToUserEvents(
-      runtime,
-      q,
-      "hq",
-      `The lead did not answer within ${String(LEAD_ANSWER_MS / 60_000)} minutes, so HQ passed this on.`,
-      title,
-    );
-    runtime.store.appendMany(events, { actor: "hq" });
-    woken.push(askerId);
+    // The lead's answer already ended the wait (replyEndsWait), so a waiting asker is unanswered.
+    if (passedOn(runtime, q.threadId)) continue;
+    // One asker's trouble never stops the others.
+    try {
+      const { events, askerId } = passToUserEvents(
+        runtime,
+        q,
+        "hq",
+        `The lead did not answer within ${String(LEAD_ANSWER_MS / 60_000)} minutes, so HQ passed this on.`,
+        title,
+      );
+      runtime.store.appendMany(events, { actor: "hq" });
+      woken.push(askerId);
+    } catch (error) {
+      onError(error, agent.id);
+    }
   }
   return woken;
 };

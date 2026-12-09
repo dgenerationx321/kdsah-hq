@@ -468,6 +468,11 @@ describe("questions go to the lead first (OQ-38, ADR 0087)", () => {
     );
     const item = w.runtime.engine.state("actions")[passed.actionId];
     expect(item).toMatchObject({ kind: "question", status: "open", agentId: "meera" });
+    // Now it waits on the user, and shows so.
+    expect(w.runtime.engine.state("agents").meera).toMatchObject({
+      status: "needs_input",
+      reason: "ask_user",
+    });
     expect(item?.body).toContain(
       "From the lead: The spec is silent; I suggest yes, with an email.",
     );
@@ -521,11 +526,11 @@ describe("questions go to the lead first (OQ-38, ADR 0087)", () => {
     const second = resultJson<{ threadId: string }>(
       await meera("ask_user", { question: "Should the cart expire after a day?" }),
     );
-    // A follow-up in the old thread, or a "checking" note in the new one, keeps it waiting.
+    // A follow-up answer in the old thread, or a "checking" note in the new one, keeps it waiting.
     await leela("send_message", {
       to: "meera",
-      kind: "info",
-      body: "One more thing.",
+      kind: "decision",
+      body: "Also: keep it per tab.",
       threadId: first.threadId,
     });
     await leela("send_message", {
@@ -608,9 +613,10 @@ describe("questions go to the lead first (OQ-38, ADR 0087)", () => {
     expect(items).toHaveLength(1);
     expect(items[0]).toMatchObject({ agentId: "meera", taskId: "M1-T01" });
     expect(items[0]?.body).toContain("The lead did not answer within 10 minutes");
+    expect(w.runtime.engine.state("agents").meera?.reason).toBe("ask_user");
   });
 
-  it("HQ leaves a question alone once the lead answered it", async () => {
+  it("HQ leaves a question alone once the lead answered it (the asker went on)", async () => {
     const w = await createAgentWorld(h);
     const meera = call(await w.mcp(w.tokens.meera));
     const leela = call(await w.mcp(w.tokens.lead));
@@ -623,6 +629,7 @@ describe("questions go to the lead first (OQ-38, ADR 0087)", () => {
       body: "Yes.",
       threadId: asked.threadId,
     });
+    expect(w.runtime.engine.state("agents").meera?.status).toBe("idle");
     expect(passStaleQuestions(w.runtime, new Date(Date.now() + 11 * 60_000), (b) => b)).toEqual([]);
   });
 

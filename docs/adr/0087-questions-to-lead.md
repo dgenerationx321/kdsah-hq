@@ -24,14 +24,16 @@ everything is logged.
    - It tells the asker in the thread. The user's answer goes straight to the asker, as before.
    - It also works for a question sent to the lead's own id. Passing on one that is already in the
      Inbox, one from a stopped teammate, or a thread with no question to the lead is refused.
-   - The Inbox item keeps the task the question was asked about.
+   - The Inbox item keeps the task the question was asked about, and the asker now waits on the user
+     (reason `ask_user`, shown as Needs you).
 4. **Straight to the user**, as before:
    - the lead's own questions;
    - any question while the lead cannot answer now: none hired, or stopped, offline, paused, stuck or
      waiting on the user itself.
 5. **Never stuck.** A question the lead leaves unanswered for 10 minutes (read and forgotten, or never
    reached) is passed to the user by HQ, once, with a note saying so. The check runs on each scheduler
-   tick.
+   tick, before and apart from assigning, against the clock events are stamped with; one asker's trouble
+   is logged and never stops the others.
 6. **Logged.** Every question, answer and hand-over is a `message.sent` event in the thread, shown on
    the timeline. Questions read from the messages table, so a question the lead already read with
    `check_inbox` can still be answered or passed on.

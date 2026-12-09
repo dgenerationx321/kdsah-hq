@@ -479,7 +479,11 @@ export const Timeline = ({ projectId }: { projectId: string }) => {
               }
               if (e.type === "agent.state" && typeof vars.status === "string") {
                 const labels: Partial<Record<string, MessageKey>> = STATUS_LABEL;
-                const label = labels[vars.status];
+                // Waiting on the lead is not waiting for the user (ADR 0087).
+                const label =
+                  e.status === "needs_input" && e.reason === "ask_lead"
+                    ? "agent.askLead"
+                    : labels[vars.status];
                 if (label !== undefined) vars.status = t(label);
               }
               if (e.type === "budget.warning") vars.spent = f.usd(e.spentUsd);
